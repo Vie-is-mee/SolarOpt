@@ -22,7 +22,7 @@ from app.billing import router as billing_router, ProjectQuota, chat_block, chec
 from fastapi import Request
 from app.database import init_db, list_versions, save_version, get_version
 from app.schemas import (
-    DesignRequest, DesignResult, RepairRequest, RepairResult, StressRequest, StressResult, StressPreviewRequest,
+    DesignRequest, DesignResult, RepairRequest, RepairResult, RobustAuditResult, StressRequest, StressResult, StressPreviewRequest,
     SunPosition, SunRequest, VerifyRequest, VerifyResult, VisionResult, IrradianceResult,
     UncertaintyRequest, UncertaintyResult, SceneRequest, ProjectConfig,
 )
@@ -72,7 +72,7 @@ light_paths = {"/api/solar/scene", "/api/design/electrical", "/api/site/review",
                "/api/solar/weather", "/api/roof/template", "/api/projects/validate"}
 light_slots = asyncio.Semaphore(max(1, int(os.getenv("SOLAROPT_MAX_LIGHT", "2"))))
 _served = 0
-heavy_paths = {"/api/advisor/propose", "/api/assistant/chat", "/api/design/mounting-compare", "/api/design/stress-preview", "/api/design/generate", "/api/design/repair", "/api/design/stress-test", "/api/uncertainty/evaluate", "/api/roof/trace", "/api/vision/analyze"}
+heavy_paths = {"/api/advisor/propose", "/api/assistant/chat", "/api/design/mounting-compare", "/api/design/stress-preview", "/api/design/generate", "/api/design/repair", "/api/design/stress-test", "/api/design/robust-audit", "/api/uncertainty/evaluate", "/api/roof/trace", "/api/vision/analyze"}
 
 
 @app.middleware("http")
@@ -366,6 +366,18 @@ def design_stress(req: StressRequest):
 @app.post("/api/design/stress-preview")
 def design_stress_preview(req: StressPreviewRequest):
     return preview_stress(req)
+
+
+@app.post("/api/design/robust-audit", response_model=RobustAuditResult)
+async def design_robust_audit(req: DesignRequest, request: Request, user=Depends(optional_user)):
+    """Opt-in multi-scenario robust max-min CP-SAT audit & ASK_ENGINEER gate (preliminary research screening)."""
+    from app.services.robust_audit import run_robust_audit
+    quota = ProjectQuota(request, user, req.config)
+    quota.check()
+    result = await run_in_threadpool(run_robust_audit, req)
+    if result.robust_panels:
+        quota.record()
+    return result
 
 
 @app.post("/api/projects/validate")

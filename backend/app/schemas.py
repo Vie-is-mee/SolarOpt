@@ -357,12 +357,54 @@ class StressScenarioResult(BaseModel):
     affected_panel_ids: list[str] = Field(default_factory=list)
 
 
+class ReviewQuestion(BaseModel):
+    question_id: str
+    criticality: Literal["CRITICAL", "HIGH", "MEDIUM"]
+    trigger_code: str
+    scenario_witness_id: str
+    metric_value: float = 0.0
+    prompt: str
+
+
 class StressResult(BaseModel):
     passed: int
     total: int
     warned: int = 0
     failed: int = 0
     scenarios: list[StressScenarioResult]
+    review_gate: Literal["ASK_ENGINEER", "PROCEED_WITH_ADVISORY_CHECKS"] = "PROCEED_WITH_ADVISORY_CHECKS"
+    review_triggers: list[str] = Field(default_factory=list)
+    ranked_questions: list[ReviewQuestion] = Field(default_factory=list)
+    worst_case_energy_kwh: float | None = None
+    energy_swing_pct: float = 0.0
+
+
+class RobustAuditArmSummary(BaseModel):
+    arm_id: str
+    raw_status: str
+    panel_count: int
+    nominal_energy_kwh: float
+    price_of_robustness_pct: float = 0.0
+    design_hard_feasible_rate: float
+    heldout_hard_feasible_rate: float
+    design_worst_case_kwh: float
+    heldout_worst_case_kwh: float
+    solve_ms: float
+
+
+class RobustAuditResult(BaseModel):
+    scope: str = "DRAFT_RESEARCH_PRELIMINARY_SCREENING"
+    n_candidates: int
+    n_conflict_edges: int
+    design_scenario_count: int
+    heldout_scenario_count: int
+    nominal: RobustAuditArmSummary
+    robust_maxmin: RobustAuditArmSummary
+    robust_panels: list[CandidatePanel] = Field(default_factory=list)
+    review_gate: Literal["ASK_ENGINEER", "PROCEED_WITH_ADVISORY_CHECKS"]
+    review_triggers: list[str] = Field(default_factory=list)
+    ranked_questions: list[ReviewQuestion] = Field(default_factory=list)
+    caveats: list[str] = Field(default_factory=list)
 
 
 class RepairRequest(BaseModel):
