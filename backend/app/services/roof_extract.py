@@ -152,14 +152,34 @@ def _refine_band(image,mask,keep,drop,w,h):
     by 2-4 % of the image along soft or compressed edges, enough to fail the measured-frame check.
     Colour clusters come from the confident inside and from a ring just outside (not the whole
     photo), so textured sheet roofs and shaded parts keep several clusters each. The user's
-    keep/remove points always win. Returns the GrabCut mask unchanged if refinement looks wrong."""
-    band=max(4,round(min(h,w)*.02));kernel=np.ones((3,3),np.uint8)
-    lab=cv2.cvtColor(image,cv2.COLOR_BGR2LAB).astype(np.float32);original=mask;current=mask.copy()
+    keep/remove points always win. Returns the GrabCut mask unchanged if the mask is too thin for
+    band erosion, or if the converged mask fails colour separability or isoperimetric anti-shatter
+    checks (e.g. crowded aerial scenes with matching neighbouring roofs)."""
+    original=(mask>0).astype(np.uint8)
+    before=int(original.sum())
+    if before<100:return original
+    inscribed_r=float(cv2.distanceTransform(original,cv2.DIST_L2,5).max())
+    if inscribed_r<12.:return original
+    band=min(max(4,round(min(h,w)*.02)),max(3,int(inscribed_r*.3)))
+    kernel=np.ones((3,3),np.uint8)
+    def _roughness(m):
+        area=int(m.sum())
+        if area<=0:return 1e9
+        cnts,_=cv2.findContours(m,cv2.RETR_EXTERNAL,cv2.CHAIN_APPROX_SIMPLE)
+        return sum(cv2.arcLength(c,True) for c in cnts)/math.sqrt(area)
+    r0=_roughness(original)
+    lab=cv2.cvtColor(image,cv2.COLOR_BGR2LAB).astype(np.float32);current=original.copy()
     def centres(pixels):
         pixels=pixels[::max(1,len(pixels)//4000)]
         k=min(3,len(pixels))
         _,_,c=cv2.kmeans(pixels,k,None,(cv2.TERM_CRITERIA_EPS+cv2.TERM_CRITERIA_MAX_ITER,20,.5),2,cv2.KMEANS_PP_CENTERS)
         return c
+    def _separability(pixels,fg,bg,want_fg):
+        sub=pixels[::max(1,len(pixels)//2000)]
+        df=np.min(np.linalg.norm(sub[:,None,:]-fg[None],axis=2),axis=1)
+        db=np.min(np.linalg.norm(sub[:,None,:]-bg[None],axis=2),axis=1)
+        return float(np.mean((df<db) if want_fg else (db<=df)))
+    last_raw_rough=r0
     for _ in range(3):
         inner=cv2.erode(current,kernel,iterations=band);outer=cv2.dilate(current,kernel,iterations=band)
         ring=(cv2.dilate(current,kernel,iterations=3*band)==1)&(outer==0)
@@ -167,11 +187,41 @@ def _refine_band(image,mask,keep,drop,w,h):
         fg,bg=centres(lab[inner==1]),centres(lab[ring])
         edge=(outer==1)&(inner==0);pixels=lab[edge]
         near=lambda c:np.min(np.linalg.norm(pixels[:,None,:]-c[None],axis=2),axis=1)
-        updated=current.copy();updated[edge]=near(fg)<near(bg)
-        current=cv2.morphologyEx(updated,cv2.MORPH_OPEN,kernel)
+        updated=current.copy();updated[edge]=(near(fg)<near(bg)).astype(np.uint8)
+        updated=cv2.morphologyEx(updated,cv2.MORPH_OPEN,kernel)
+        last_raw_rough=_roughness(updated)
+        _,labels=cv2.connectedComponents(updated,connectivity=4)
+        keep_ids=set(np.unique(labels[inner==1]))-{0}
+        if not keep_ids:return original
+        current=np.isin(labels,list(keep_ids)).astype(np.uint8)
+    inner_f=cv2.erode(current,kernel,iterations=band);outer_f=cv2.dilate(current,kernel,iterations=band)
+    ring_f=(cv2.dilate(current,kernel,iterations=3*band)==1)&(outer_f==0)
+    if inner_f.sum()<50 or ring_f.sum()<50:return original
+    fg_f,bg_f=centres(lab[inner_f==1]),centres(lab[ring_f])
+    if _separability(lab[inner_f==1],fg_f,bg_f,True)<.9 or _separability(lab[ring_f],fg_f,bg_f,False)<.9:
+        return original
+    if last_raw_rough>1.35*r0 or _roughness(current)>1.15*r0:return original
     for (points,strokes),value in [(keep,1),(drop,0)]:_paint(current,points,strokes,value,w,h)
-    before,after=int(original.sum()),int(current.sum())
+    after=int(current.sum())
     return current if before and .7<=after/before<=1.15 else original
+
+
+def _simplify_valid_outline(contour,base_tolerance):
+    """Simplify a raster contour while preferring a valid non-self-intersecting polygon.
+    Never applies buffer(0) or alters topology; only tightens Douglas-Peucker epsilon if the
+    initial coarsened polygon self-intersects."""
+    from shapely.geometry import Polygon
+    tolerance=base_tolerance
+    approx=cv2.approxPolyDP(contour,tolerance,True).reshape(-1,2)
+    while len(approx)>50:
+        tolerance*=1.3;approx=cv2.approxPolyDP(contour,tolerance,True).reshape(-1,2)
+    if len(approx)>=3 and Polygon(approx).is_valid:
+        return approx
+    for scale in (.5,.25,.1,.05,0.):
+        cand=cv2.approxPolyDP(contour,base_tolerance*scale,True).reshape(-1,2)
+        if 3<=len(cand)<=120 and Polygon(cand).is_valid:
+            return cand
+    return approx
 
 
 def decode_image(url):
@@ -273,9 +323,7 @@ def extract_roof(req:TraceRequest):
     if significant:notes.append(f"Có {len(significant)} vùng rời khác chưa đưa vào biên. Hãy trích riêng từng phần mái; không tự nối qua khoảng trống.")
     if cv2.contourArea(contour)<.003*h*w:raise ValueError("Vùng tìm được quá nhỏ; cần chọn lại mái.")
     tolerance=req.detail*cv2.arcLength(contour,True)
-    approx=cv2.approxPolyDP(contour,tolerance,True).reshape(-1,2)
-    while len(approx)>50:
-        tolerance*=1.3;approx=cv2.approxPolyDP(contour,tolerance,True).reshape(-1,2)
+    approx=_simplify_valid_outline(contour,tolerance)
     if len(approx)<3:raise ValueError("Đường biên chưa hợp lệ.")
     if req.regularize!='none' and req.method!='manual':approx=_regularize(approx,contour,req.regularize,notes)
     # A roof photographed at an angle has an axis-aligned box larger than its sides, so measured
