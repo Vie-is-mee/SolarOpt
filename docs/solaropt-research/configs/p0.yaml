@@ -1,0 +1,135 @@
+schema_version: 1
+profile: p0
+offline_default: true
+allow_network: false
+publication_state: DRAFT_RESEARCH
+seed: 20261206
+threads: 1
+
+limits:
+  max_image_bytes: 12582912        # 12 MiB (matches existing API cap)
+  max_decoded_pixels: 20000000     # 20 MP
+  max_image_channels: 4
+  max_faces: 12
+  max_obstacles: 64
+  max_openings: 24
+  max_vertices_per_ring: 512
+  max_candidates_p0: 1000
+  max_conflict_edges_p0: 200000
+  stage_budget_s: 30.0
+  candidate_gen_budget_s: 10.0
+  solver_time_s: 3.0
+  shadow_raster_max_mib: 256
+  cache_memory_max_mib: 128
+  cache_disk_max_mib: 512
+  external_download_cap_bytes: 104857600  # 100 MiB (opt-in only, disabled in P0)
+
+tolerances:
+  affine_roundtrip_px: 1.0e-6
+  overlap_area_m2: 1.0e-6
+  gap_distance_m: 3.0e-6
+  match_center_m: 0.02
+  match_dims_m: 0.02
+  match_angle_deg: 0.01
+  energy_scale_factor: 100         # integer centi-kWh
+  energy_parity_abs_kwh: 0.01
+
+datasets:
+  d1_roofsim:
+    version: "roofsim_v1"
+    seed: 20261206
+    target_families: 48
+    strata:
+      rect_rotated_convex: 8
+      concave_l_u: 8
+      holes_multipart: 8
+      obstacle_dense: 8
+      mixed_faces_mounts: 8
+      edge_budget_infeasible: 8
+    splits:
+      dev: 24          # 8 train_smoke + 16 dev
+      test_id: 16
+      test_ood: 8
+    exact_oracle_cases: 12
+    exact_oracle_max_n: 18
+  d2_georoof_promptbench:
+    version: "georoof_promptbench_v1"
+    seed: 20261207
+    target_families: 24
+    splits:
+      dev: 8
+      test_id: 12
+      test_ood: 4
+    jitter_levels:
+      - name: "gt_box"
+        dx_frac: 0.0
+        dy_frac: 0.0
+        scale: 1.0
+      - name: "jitter_mild"
+        dx_frac: 0.1
+        dy_frac: -0.1
+        scale: 1.1
+      - name: "jitter_hard"
+        dx_frac: -0.2
+        dy_frac: 0.2
+        scale: 0.8
+    boundary_f1_tolerances_px: [1, 2, 4]
+    simplify_tolerances_px: [0.0, 0.5, 1.0, 2.0]
+  d0_legacy:
+    nacala_root: "data/public/nacala"
+    nacala_rev: "c48938260f1755089ac9510e500f5c93f8c465aa"
+    exeter_snapshot: "sample_data/benchmark/osm_rooftop_pv_exeter.json"
+    weather_hcmc_fixture: "backend/tests/fixtures/weather_hcmc.json"
+
+experiments:
+  E00:
+    enabled: true
+    description: "Contract validation, transform roundtrip, and independent oracle fault-injection"
+    evidence_kind: SYNTHETIC_REAL_ALGORITHM
+  E01:
+    enabled: true
+    offline_only: true
+    description: "Historical offline replay of Nacala test/01 and Exeter 4 roofs from verified local assets"
+    evidence_kind: REPLAY
+  E02:
+    enabled: true
+    description: "Prompt-conditioned BBox fill vs legacy GrabCut (raw mask & vector) vs orthogonal postprocess on D2"
+    arms: ["A0_bbox_fill", "A1_legacy_grabcut", "A1_legacy_grabcut_ortho"]
+    prompt_protocols: ["GT_BOX", "JITTER_BOX"]
+    evidence_kind: SYNTHETIC_REAL_ALGORITHM
+  E04:
+    enabled: true
+    description: "Exact top-k sort vs CP-SAT on single disjoint equal-cost grid"
+    arms: ["L1_sort_grid", "L4_cpsat_grid"]
+    repeats: 3
+    warmup: 1
+    evidence_kind: SYNTHETIC_REAL_ALGORITHM
+  E05:
+    enabled: true
+    description: "Conflict-graph common universe: Greedy vs Greedy+LocalSwap vs Graph CP-SAT vs Brute-Force Oracle (n<=18)"
+    arms: ["L2_greedy_graph", "L3_swap_graph", "L4_cpsat_graph", "L5_exact_oracle"]
+    top_k_grids: 3
+    local_swap_max_moves: 1000
+    repeats: 3
+    warmup: 1
+    evidence_kind: SYNTHETIC_REAL_ALGORITHM
+  E06:
+    enabled: true
+    description: "Cold legacy vs Warm legacy vs Same-algorithm Full vs Content-Addressed Node-Level Incremental DAG"
+    arms: ["cold_legacy", "warm_legacy", "same_algo_full", "node_incremental"]
+    repeats: 3
+    warmup: 1
+    edit_types: ["metadata_only", "budget_change", "obstacle_height", "setback_change", "roof_geometry"]
+    evidence_kind: SYNTHETIC_REAL_ALGORITHM
+  E07:
+    enabled: true
+    description: "Minimal repair trade-off: Full no-preservation vs Full epsilon-retention vs Incremental epsilon-retention"
+    arms: ["full_no_preserve", "full_epsilon_repair", "inc_epsilon_repair"]
+    energy_regret_deltas: [0.0, 0.01, 0.03, 0.05]
+    evidence_kind: SYNTHETIC_REAL_ALGORITHM
+
+statistics:
+  bootstrap_resamples: 1000
+  bootstrap_seed: 20261206
+  bootstrap_unit: "family_id"
+  quantile_method: "linear"

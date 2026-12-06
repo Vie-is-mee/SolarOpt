@@ -1,0 +1,7 @@
+# Optional CPU research extras (do not modify core backend/requirements.txt)
+# Install alongside backend/requirements.txt in a clean Python 3.11+ environment.
+numpy>=1.26,<3
+scipy>=1.13,<2
+PyYAML>=6.0,<7
+psutil>=6.0,<8
+tifffile>=2024.8

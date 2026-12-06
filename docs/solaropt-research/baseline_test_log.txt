@@ -1,0 +1,28 @@
+=== SolarOpt T00 Baseline Verification Log (Sanitized) ===
+Captured UTC: 2026-12-06T10:15:00Z
+Commit: 12736ed7b2841a72e935cac1aabf305f0838590e
+Tree: c908d40f3f54f32557734fbfecbaad6f9acbf289
+
+[1] Backend standalone venv check:
+Command: cd backend; $env:PYTHONPATH="."; .\.venv\Scripts\python.exe -m pytest -q --tb=no
+Exit code: 1
+Finding: PREEXISTING_ENV_BROKEN — ModuleNotFoundError: No module named 'pygments'; pip check shows missing numpy, scipy, pygments, pytz, urllib3 inside backend/.venv.
+
+[2] Backend full test suite (offline bridged using existing system Python 3.11 packages, zero network, zero env mutation):
+Command: cd backend; $env:PYTEST_DISABLE_PLUGIN_AUTOLOAD="1"; $env:PYTHONPATH=".;$env:PYTHONPATH;I:\Python\Lib\site-packages"; .\.venv\Scripts\python.exe -m pytest -q --tb=short
+Result: 402 passed in 141.72s (0:02:21)
+Exit code: 0
+
+[3] Frontend test suite:
+Command: cd frontend; npm.cmd test
+Result: tests 87, pass 87, fail 0, cancelled 0, skipped 0, duration_ms 4585.317
+Exit code: 0
+
+[4] Frontend TypeScript typecheck:
+Command: cd frontend; npm.cmd run typecheck
+Exit code: 0
+
+[5] Frontend production build:
+Command: cd frontend; npm.cmd run build
+Result: 93 modules transformed, built in 1.13s
+Exit code: 0

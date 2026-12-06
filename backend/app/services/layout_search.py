@@ -36,10 +36,68 @@ class Grid(NamedTuple):
 
 
 def same_position(a, b, tol=.02):
-    angle = abs((a.rotation_deg-b.rotation_deg+90) % 180-90)
-    return (abs(a.x-b.x)<=tol and abs(a.y-b.y)<=tol
-            and abs(a.width_m-b.width_m)<=tol and abs(a.height_m-b.height_m)<=tol
-            and angle<=.01)
+    a_face = getattr(a, "face_id", None)
+    b_face = getattr(b, "face_id", None)
+    if a_face and b_face and a_face != "outside" and b_face != "outside" and a_face != b_face:
+        return False
+    angle = abs((a.rotation_deg - b.rotation_deg + 90) % 180 - 90)
+    if angle > .01 or abs(a.width_m - b.width_m) > tol or abs(a.height_m - b.height_m) > tol:
+        return False
+    cx_a, cy_a = a.x + a.width_m / 2.0, a.y + a.height_m / 2.0
+    cx_b, cy_b = b.x + b.width_m / 2.0, b.y + b.height_m / 2.0
+    return math.hypot(cx_a - cx_b, cy_a - cy_b) <= tol + 1e-12
+
+
+def match_panels_1to1(old_panels, new_panels, tol=.02) -> list[tuple[int, int, float]]:
+    """Exact 1-1 maximum-cardinality, minimum-center-displacement geometric matching.
+
+    Never relies on transient grid panel IDs (g{trial}r{row}c{col}) and prevents many-to-one double counting.
+    Returns sorted list of (old_idx, new_idx, center_distance_m).
+    """
+    n_old, n_new = len(old_panels), len(new_panels)
+    if n_old == 0 or n_new == 0:
+        return []
+
+    edges: list[tuple[int, int, float]] = []
+    for i, a in enumerate(old_panels):
+        cx_a, cy_a = a.x + a.width_m / 2.0, a.y + a.height_m / 2.0
+        for j, b in enumerate(new_panels):
+            if same_position(a, b, tol=tol):
+                cx_b, cy_b = b.x + b.width_m / 2.0, b.y + b.height_m / 2.0
+                edges.append((i, j, math.hypot(cx_a - cx_b, cy_a - cy_b)))
+    if not edges:
+        return []
+
+    try:
+        import numpy as np
+        from scipy.optimize import linear_sum_assignment
+
+        # Maximum cardinality first (big negative reward per valid edge), then minimize total distance.
+        big_m = 1e6
+        cost = np.full((n_old, n_new), big_m, dtype=np.float64)
+        valid_dist: dict[tuple[int, int], float] = {}
+        for i, j, d in edges:
+            cost[i, j] = d
+            valid_dist[(i, j)] = d
+        row_ind, col_ind = linear_sum_assignment(cost)
+        matched = [
+            (int(i), int(j), valid_dist[(int(i), int(j))])
+            for i, j in zip(row_ind, col_ind)
+            if (int(i), int(j)) in valid_dist
+        ]
+        matched.sort(key=lambda item: (item[0], item[1]))
+        return matched
+    except Exception:
+        # Deterministic minimum-distance fallback if scipy is unavailable
+        used_old: set[int] = set()
+        used_new: set[int] = set()
+        matched = []
+        for i, j, d in sorted(edges, key=lambda item: (item[2], item[0], item[1])):
+            if i not in used_old and j not in used_new:
+                used_old.add(i); used_new.add(j)
+                matched.append((i, j, d))
+        matched.sort(key=lambda item: (item[0], item[1]))
+        return matched
 
 
 # Near-ties on energy (common on unshaded flat roofs) are broken towards a compact block in the

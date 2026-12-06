@@ -1,0 +1,197 @@
+{
+  "schema_version": 1,
+  "project": "SolarOpt Research Edition",
+  "baseline_commit": "12736ed7b2841a72e935cac1aabf305f0838590e",
+  "baseline_tree": "c908d40f3f54f32557734fbfecbaad6f9acbf289",
+  "working_branch": "research/p0-foundation",
+  "updated_at_utc": "2026-12-06T11:22:00Z",
+  "policy": {
+    "start": "T00",
+    "default_scope": "P0",
+    "network": "offline_default",
+    "no_remote_mutation": true,
+    "protect": [
+      "POSEIDON",
+      "legacy release and data",
+      "main branch"
+    ],
+    "allowed_statuses": [
+      "PENDING",
+      "RUNNING",
+      "PASS",
+      "FAIL",
+      "BLOCKED",
+      "NOT_RUN"
+    ],
+    "dependency_rule": "PASS required for downstream full PASS; independent lanes may proceed with explicit blocker, never counterfeit missing evidence. T12 optional NOT_RUN only if owner approves reduced scope."
+  },
+  "gates": [
+    {"id": "G0", "phase": "P0", "tasks": ["T00", "T01"], "status": "PASS"},
+    {"id": "G1", "phase": "P0", "tasks": ["T02", "T03"], "status": "PASS"},
+    {"id": "G2", "phase": "P0", "tasks": ["T04", "T05"], "status": "PASS"},
+    {"id": "G3", "phase": "P0", "tasks": ["T06", "T07"], "status": "PASS"},
+    {"id": "G4", "phase": "P1", "tasks": ["T08", "T09"], "status": "NOT_RUN"},
+    {"id": "G5", "phase": "P1", "tasks": ["T10", "T11"], "status": "NOT_RUN"},
+    {"id": "G6", "phase": "P2", "tasks": ["T12", "T13"], "status": "NOT_RUN"}
+  ],
+  "tasks": [
+    {
+      "id": "T00", "priority": "P0", "gate": "G0", "title": "Audit & freeze baseline", "depends_on": [],
+      "status": "PASS",
+      "evidence": [
+        "docs/solaropt-research/BASELINE_LOCK.json",
+        "docs/solaropt-research/AUDIT_REGISTER.md",
+        "docs/solaropt-research/DECISIONS.md",
+        "docs/solaropt-research/baseline_test_log.txt"
+      ]
+    },
+    {
+      "id": "T01", "priority": "P0", "gate": "G0", "title": "Registry, rights, protocol freeze", "depends_on": ["T00"],
+      "status": "PASS",
+      "evidence": [
+        "docs/solaropt-research/configs/p0.yaml",
+        "docs/solaropt-research/RIGHTS_INVENTORY.md",
+        "docs/solaropt-research/EXPERIMENT_PLAN.md",
+        "backend/app/research/registry.py",
+        "backend/requirements-research-cpu.txt",
+        "backend/requirements-research-cv.txt"
+      ]
+    },
+    {
+      "id": "T02", "priority": "P0", "gate": "G1", "title": "Immutable contracts & geometry transforms", "depends_on": ["T01"],
+      "status": "PASS",
+      "evidence": [
+        "backend/app/research/contracts.py",
+        "backend/app/research/cv/transforms.py",
+        "backend/tests/research/test_contracts_and_transforms.py"
+      ]
+    },
+    {
+      "id": "T03", "priority": "P0", "gate": "G1", "title": "RoofSimBench, prompt dataset and independent oracle", "depends_on": ["T02"],
+      "status": "PASS",
+      "evidence": [
+        "backend/app/research/evaluation/oracle.py",
+        "backend/app/research/cv/synth_renderer.py",
+        "backend/app/research/evaluation/roofsim.py",
+        "backend/tests/research/test_roofsim_and_oracle.py",
+        "docs/solaropt-research/DATA_CARD_ROOFSIM.md",
+        "docs/solaropt-research/DATA_CARD_GEOROOF_PROMPTBENCH.md",
+        "data/research/roofsim_v1/manifest.jsonl",
+        "data/research/georoof_promptbench_v1/manifest.jsonl"
+      ]
+    },
+    {
+      "id": "T04", "priority": "P0", "gate": "G2", "title": "Prompt-conditioned CV benchmark", "depends_on": ["T03"],
+      "status": "PASS",
+      "evidence": [
+        "backend/app/research/cv/metrics.py",
+        "backend/app/research/cv/adapters.py",
+        "backend/app/research/cv/benchmark.py",
+        "backend/tests/research/test_cv_benchmark.py",
+        "output/research/e02_all_splits/run_manifest.json",
+        "output/research/e02_all_splits/summary.json",
+        "output/research/e02_all_splits/rows.csv",
+        "output/research/e02_all_splits/report.html"
+      ]
+    },
+    {
+      "id": "T05", "priority": "P0", "gate": "G2", "title": "Conflict graph, finite solvers and verifier", "depends_on": ["T03"],
+      "status": "PASS",
+      "evidence": [
+        "backend/app/research/layout/universe.py",
+        "backend/app/research/layout/solvers.py",
+        "backend/app/research/layout/matching.py",
+        "backend/app/research/layout/verifier.py",
+        "backend/app/research/layout/benchmark.py",
+        "backend/tests/research/test_layout_solvers_and_verifier.py",
+        "output/research/e04_all_splits/run_manifest.json",
+        "output/research/e05_all_splits/run_manifest.json"
+      ]
+    },
+    {
+      "id": "T06", "priority": "P0", "gate": "G3", "title": "Content-addressed DAG, cache parity & repair", "depends_on": ["T05"],
+      "status": "PASS",
+      "evidence": [
+        "backend/app/research/incremental/cache.py",
+        "backend/app/research/incremental/dag.py",
+        "backend/app/research/incremental/repair.py",
+        "backend/app/research/incremental/benchmark.py",
+        "backend/tests/research/test_incremental_and_repair.py",
+        "output/research/e06_all_splits/run_manifest.json",
+        "output/research/e07_all_splits/run_manifest.json"
+      ]
+    },
+    {
+      "id": "T07", "priority": "P0", "gate": "G3", "title": "Reproducible local release & evidence", "depends_on": ["T04", "T06"],
+      "status": "PASS",
+      "evidence": [
+        "backend/app/research/cli.py",
+        "backend/app/research/evaluation/e01_replay.py",
+        "backend/app/research/evaluation/report.py",
+        "backend/tests/research/test_cli_and_e01.py",
+        ".github/workflows/research-ci.yml",
+        "README.md",
+        "docs/solaropt-research/RESEARCH_REPORT_P0.md",
+        "docs/solaropt-research/PROGRESS.md",
+        "docs/solaropt-research/CV_EVIDENCE.md",
+        "docs/solaropt-research/KNOWN_LIMITATIONS.md",
+        "docs/solaropt-research/RUN_REGISTRY.jsonl",
+        "output/research/e01_offline_replay/report.html"
+      ]
+    },
+    {
+      "id": "T08", "priority": "P1", "gate": "G4", "title": "External prompted CV and model comparison", "depends_on": ["T07"],
+      "status": "NOT_RUN",
+      "blockers": ["External dataset/checkpoint rights (SpaceNet/Inria/SAM2) not approved; CPU-only host (no CUDA GPU)"],
+      "evidence": []
+    },
+    {
+      "id": "T09", "priority": "P1", "gate": "G4", "title": "Robust scenario solver & review policy", "depends_on": ["T07"],
+      "status": "PASS",
+      "evidence": [
+        "backend/app/research/robustness/oracle_robust.py",
+        "backend/app/research/robustness/scenarios.py",
+        "backend/app/research/robustness/solver.py",
+        "backend/app/research/robustness/benchmark.py",
+        "backend/tests/research/test_robustness.py",
+        "docs/solaropt-research/configs/p1.yaml",
+        "output/research/e09_robust_stress/run_manifest.json",
+        "output/research/e09_robust_stress/report.html"
+      ]
+    },
+    {
+      "id": "T10", "priority": "P1", "gate": "G5", "title": "Spatial invalidation and local repair", "depends_on": ["T06", "T09"],
+      "status": "PASS",
+      "evidence": [
+        "backend/app/research/incremental/spatial.py",
+        "backend/app/research/incremental/spatial_benchmark.py",
+        "backend/tests/research/test_spatial_invalidation.py",
+        "output/research/e10_spatial_invalidation/run_manifest.json",
+        "output/research/e10_spatial_invalidation/report.html"
+      ]
+    },
+    {
+      "id": "T11", "priority": "P1", "gate": "G5", "title": "Energy and physics fidelity benchmark", "depends_on": ["T07"],
+      "status": "PASS",
+      "evidence": [
+        "backend/app/research/physics/reference.py",
+        "backend/tests/research/test_physics_fidelity.py",
+        "docs/solaropt-research/RESEARCH_REPORT_P1.md",
+        "output/research/e11_physics_fidelity/run_manifest.json",
+        "output/research/e11_physics_fidelity/report.html"
+      ]
+    },
+    {
+      "id": "T12", "priority": "P2", "gate": "G6", "title": "Optional ML training/export or authorized field pilot", "depends_on": ["T08", "T11"],
+      "status": "NOT_RUN",
+      "blockers": ["No CUDA GPU; no consented measured field rooftop/inverter telemetry"],
+      "evidence": []
+    },
+    {
+      "id": "T13", "priority": "P2", "gate": "G6", "title": "Final research report & local decision", "depends_on": ["T09", "T10", "T11", "T12"],
+      "status": "NOT_RUN",
+      "blockers": ["P2 scope gated on G4-G6"],
+      "evidence": []
+    }
+  ]
+}

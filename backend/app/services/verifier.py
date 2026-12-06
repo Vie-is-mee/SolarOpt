@@ -34,7 +34,7 @@ def verify_design(req: VerifyRequest, *, energy_context=None) -> VerifyResult:
             sample_heavy.append(p.id)
         if not ctx.usable_roof.covers(s) or not any(region.covers(s) for region in face_regions):
             outside.append(p.id)
-        if overlap_ratio(s,ctx.obstacle_union) > 1e-8:
+        if overlap_ratio(s,ctx.obstacle_union) > 1e-9:
             obstacle_hits.append(p.id)
         if (overlap_ratio(s,ctx.shadow_union) > .4 if req.sun is not None else value.loss_pct > 40):
             shadow_heavy.append(p.id)
@@ -51,7 +51,7 @@ def verify_design(req: VerifyRequest, *, energy_context=None) -> VerifyResult:
                 gap_pairs.append((panels[i].id, panels[j].id))
 
     actual_cost = len(panels)*req.panel.price_vnd
-    cost_ok = actual_cost <= req.config.budget_vnd + 1
+    cost_ok = actual_cost <= req.config.budget_vnd + 1e-6
     power_ok = req.panel.power_w > 0 and req.panel.voc_v > 0 and req.panel.imp_a > 0
     actual_energy = sum(p.annual_energy_kwh for p in recalculated)
     energy_ok = actual_energy > 0

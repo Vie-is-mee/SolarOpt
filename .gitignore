@@ -9,7 +9,9 @@
 **/*.db-*
 **/.venv/
 output/validation/
+output/research/
 data/public/
+data/research/
 
 # Local auth browser verification artifacts
 output/auth-check/

@@ -1,0 +1,63 @@
+name: SolarOpt Research & Regression CI (CPU Offline)
+
+on:
+  push:
+    branches: [main, "research/**"]
+  pull_request:
+    branches: [main]
+
+jobs:
+  backend-research-cpu:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install pinned backend & CPU research dependencies
+        working-directory: backend
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt -r requirements-research-cpu.txt
+      - name: Offline doctor check
+        working-directory: backend
+        env:
+          PYTHONPATH: "."
+        run: |
+          python -m app.research.cli doctor --offline
+      - name: Generate and verify deterministic P0 synthetic datasets (offline)
+        working-directory: backend
+        env:
+          PYTHONPATH: "."
+        run: |
+          python -m app.research.cli make-data --track roofsim --profile p0 --seed 20261206 --version roofsim_v1 --out ../data/research/roofsim_v1
+          python -m app.research.cli verify-data --manifest ../data/research/roofsim_v1/manifest.jsonl --offline
+          python -m app.research.cli make-data --track promptbench --profile p0 --seed 20261207 --version georoof_promptbench_v1 --out ../data/research/georoof_promptbench_v1
+          python -m app.research.cli verify-data --manifest ../data/research/georoof_promptbench_v1/manifest.jsonl --offline
+      - name: Run research contract, oracle, solver, CV, and cache tests
+        working-directory: backend
+        env:
+          PYTHONPATH: "."
+        run: |
+          pytest -m research -q
+      - name: Run legacy production regression suite
+        working-directory: backend
+        env:
+          PYTHONPATH: "."
+        run: |
+          pytest -m "not research" -q
+
+  frontend-regression:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Install and verify frontend
+        working-directory: frontend
+        run: |
+          npm ci
+          npm test
+          npm run typecheck
+          npm run build

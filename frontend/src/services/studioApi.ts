@@ -1,4 +1,4 @@
-import type {Config,Panel,Obstacle,Design,Verification,Scene,Health,Vision,Stress,Repair,Version,Objective,Sun,ProjectEvidence} from '../studioTypes'
+import type {Config,Panel,Obstacle,Design,Verification,Scene,Health,Vision,Stress,RobustAuditResult,Repair,Version,Objective,Sun,ProjectEvidence} from '../studioTypes'
 import {accountIdentity} from '../draftOwner'
 const base = import.meta.env.VITE_API_BASE || ''
 // Model calls may fall back to slower models, so AI routes get a longer wait than the 2-minute default.
@@ -14,7 +14,7 @@ async function request<T>(path:string,body?:unknown,signal?:AbortSignal,waitMs=1
   }
   if(response.status===401&&typeof window!=='undefined')window.dispatchEvent(new CustomEvent('solaropt-auth-required',{detail:identity}))
   // Quota: 402 opens the plan dialog; billable calls refresh the usage meter.
-  if(typeof window!=='undefined'){if(response.status===402)window.dispatchEvent(new Event('solaropt-quota'));else if(response.ok&&/^\/api\/(design\/(generate|repair)|vision\/analyze|advisor\/propose)/.test(path))window.dispatchEvent(new Event('solaropt-usage'))}
+  if(typeof window!=='undefined'){if(response.status===402)window.dispatchEvent(new Event('solaropt-quota'));else if(response.ok&&/^\/api\/(design\/(generate|repair|robust-audit)|vision\/analyze|advisor\/propose)/.test(path))window.dispatchEvent(new Event('solaropt-usage'))}
   if(!response.ok){let detail='';try{const data=await response.json();detail=typeof data.detail==='string'?data.detail:JSON.stringify(data.detail)}catch{}throw new Error(detail||`Yêu cầu chưa thành công (${response.status}).`)}
   return response.json()
 }
@@ -33,6 +33,7 @@ export const studioApi={
   verify:(config:Config,panel:Panel,obstacles:Obstacle[],design:Design,sun:Sun|null)=>request<Verification>('/api/design/verify',{config,panel,obstacles,design,sun}),
   stress:(config:Config,panel:Panel,obstacles:Obstacle[],design:Design,sun:Sun|null)=>request<Stress>('/api/design/stress-test',{config,panel,obstacles,design,sun}),
   stressPreview:(config:Config,panel:Panel,obstacles:Obstacle[],design:Design,scenario_id:string,date:string,hour_local:number,signal?:AbortSignal)=>request<import('../studioTypes').StressPreviewData>('/api/design/stress-preview',{config,panel,obstacles,design,scenario_id,date,hour_local},signal),
+  robustAudit:(config:Config,panel:Panel,obstacles:Obstacle[],objective:Objective)=>request<RobustAuditResult>('/api/design/robust-audit',{config,panel,obstacles,objective},undefined,120_000),
   repair:(config:Config,panel:Panel,before:Obstacle[],after:Obstacle[],previous_design:Design,objective:Objective,previous_config:Config,previous_panel:Panel,evidence?:ProjectEvidence|null)=>request<Repair>('/api/design/repair',{config,panel,previous_config,previous_panel,evidence,obstacles_before:before,obstacles_after:after,previous_design,objective,minimal_repair_weight:250}),
   inverters:()=>request<import('../electricalTypes').Inverter[]>('/api/electrical/inverters'),
   evaluateLayout:(config:Config,panel:Panel,obstacles:Obstacle[],design:Design)=>request<{design:Design;verification:import('../studioTypes').Verification}>('/api/design/evaluate',{config,panel,obstacles,design}),

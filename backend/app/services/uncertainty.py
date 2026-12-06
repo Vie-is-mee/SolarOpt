@@ -3,6 +3,7 @@ from __future__ import annotations
 from copy import deepcopy
 
 from app.schemas import DesignRequest, UncertaintyRequest, UncertaintyResult, VerifyRequest
+from app.services.layout_search import match_panels_1to1
 from app.services.optimizer import generate_design
 from app.services.verifier import verify_design
 
@@ -26,11 +27,9 @@ def evaluate_uncertainty(req: UncertaintyRequest) -> UncertaintyResult:
     low_v = verify_design(VerifyRequest(config=req.config, panel=req.panel, obstacles=low_obs, design=low))
     high_v = verify_design(VerifyRequest(config=req.config, panel=req.panel, obstacles=high_obs, design=high))
 
-    low_ids = {p.id for p in low.panels}
-    high_ids = {p.id for p in high.panels}
-    union = low_ids | high_ids
-    same = low_ids & high_ids
-    layout_diff = 100.0 * (1.0 - len(same) / max(1, len(union)))
+    matched = len(match_panels_1to1(low.panels, high.panels))
+    union_count = len(low.panels) + len(high.panels) - matched
+    layout_diff = 0.0 if union_count == 0 else 100.0 * (1.0 - matched / union_count)
     base_energy = max(1.0, low.metrics.annual_energy_kwh)
     energy_diff = 100.0 * abs(high.metrics.annual_energy_kwh - low.metrics.annual_energy_kwh) / base_energy
     validity_changed = low_v.valid != high_v.valid
