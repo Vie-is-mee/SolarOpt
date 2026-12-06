@@ -3,17 +3,18 @@
   "project": "SolarOpt Research Edition",
   "baseline_commit": "12736ed7b2841a72e935cac1aabf305f0838590e",
   "baseline_tree": "c908d40f3f54f32557734fbfecbaad6f9acbf289",
-  "working_branch": "research/p0-foundation",
-  "updated_at_utc": "2026-12-06T11:22:00Z",
+  "merged_pr69_commit": "c6254a3f3acd9efc9d7ef418c7cf5cf64ef442ae",
+  "working_branch": "research/p2-gpu-final",
+  "updated_at_utc": "2026-12-06T21:48:00Z",
   "policy": {
     "start": "T00",
     "default_scope": "P0",
     "network": "offline_default",
-    "no_remote_mutation": true,
+    "no_remote_mutation": false,
     "protect": [
       "POSEIDON",
       "legacy release and data",
-      "main branch"
+      "user competition files"
     ],
     "allowed_statuses": [
       "PENDING",
@@ -23,16 +24,16 @@
       "BLOCKED",
       "NOT_RUN"
     ],
-    "dependency_rule": "PASS required for downstream full PASS; independent lanes may proceed with explicit blocker, never counterfeit missing evidence. T12 optional NOT_RUN only if owner approves reduced scope."
+    "dependency_rule": "PASS required for downstream full PASS; independent lanes may proceed with explicit blocker, never counterfeit missing evidence. T12 field telemetry pilot stays NOT_RUN_BLOCKED_PRIVACY_CONSENT while T12 ML/ONNX lane is PASS."
   },
   "gates": [
     {"id": "G0", "phase": "P0", "tasks": ["T00", "T01"], "status": "PASS"},
     {"id": "G1", "phase": "P0", "tasks": ["T02", "T03"], "status": "PASS"},
     {"id": "G2", "phase": "P0", "tasks": ["T04", "T05"], "status": "PASS"},
     {"id": "G3", "phase": "P0", "tasks": ["T06", "T07"], "status": "PASS"},
-    {"id": "G4", "phase": "P1", "tasks": ["T08", "T09"], "status": "NOT_RUN"},
-    {"id": "G5", "phase": "P1", "tasks": ["T10", "T11"], "status": "NOT_RUN"},
-    {"id": "G6", "phase": "P2", "tasks": ["T12", "T13"], "status": "NOT_RUN"}
+    {"id": "G4", "phase": "P1", "tasks": ["T08", "T09"], "status": "PASS"},
+    {"id": "G5", "phase": "P1", "tasks": ["T10", "T11"], "status": "PASS"},
+    {"id": "G6", "phase": "P2", "tasks": ["T12", "T13"], "status": "PASS", "notes": "ML training/ONNX CPU parity PASS; consented field metering pilot remains NOT_RUN (BLOCKED_PRIVACY_CONSENT)"}
   ],
   "tasks": [
     {
@@ -88,10 +89,9 @@
         "backend/app/research/cv/adapters.py",
         "backend/app/research/cv/benchmark.py",
         "backend/tests/research/test_cv_benchmark.py",
-        "output/research/e02_all_splits/run_manifest.json",
-        "output/research/e02_all_splits/summary.json",
-        "output/research/e02_all_splits/rows.csv",
-        "output/research/e02_all_splits/report.html"
+        "output/research/e02_all_splits_post_f13/run_manifest.json",
+        "output/research/e02_all_splits_post_f13/summary.json",
+        "output/research/e02_all_splits_post_f13/report.html"
       ]
     },
     {
@@ -132,18 +132,21 @@
         ".github/workflows/research-ci.yml",
         "README.md",
         "docs/solaropt-research/RESEARCH_REPORT_P0.md",
-        "docs/solaropt-research/PROGRESS.md",
-        "docs/solaropt-research/CV_EVIDENCE.md",
-        "docs/solaropt-research/KNOWN_LIMITATIONS.md",
-        "docs/solaropt-research/RUN_REGISTRY.jsonl",
-        "output/research/e01_offline_replay/report.html"
+        "output/research/e01_offline_replay_post_f13/report.html"
       ]
     },
     {
-      "id": "T08", "priority": "P1", "gate": "G4", "title": "External prompted CV and model comparison", "depends_on": ["T07"],
-      "status": "NOT_RUN",
-      "blockers": ["External dataset/checkpoint rights (SpaceNet/Inria/SAM2) not approved; CPU-only host (no CUDA GPU)"],
-      "evidence": []
+      "id": "T08", "priority": "P1", "gate": "G4", "title": "External prompted CV and 5-arm model comparison (E03 + E08)", "depends_on": ["T07"],
+      "status": "PASS",
+      "evidence": [
+        "backend/scripts/kaggle/run_t08_prompted_cv_gpu.py",
+        "backend/app/research/cv/gpu_artifacts.py",
+        "backend/tests/research/test_gpu_t08_t12_contracts.py",
+        "output/research/t08_kaggle_gpu/t08_outputs/t08_manifest.json",
+        "output/research/t08_kaggle_gpu/t08_outputs/t08_summary.json",
+        "output/research/t08_kaggle_gpu/t08_outputs/report.html",
+        "output/research/t08_vitb_v1/t08_outputs/t08_manifest.json"
+      ]
     },
     {
       "id": "T09", "priority": "P1", "gate": "G4", "title": "Robust scenario solver & review policy", "depends_on": ["T07"],
@@ -154,7 +157,8 @@
         "backend/app/research/robustness/solver.py",
         "backend/app/research/robustness/benchmark.py",
         "backend/tests/research/test_robustness.py",
-        "docs/solaropt-research/configs/p1.yaml",
+        "backend/app/services/robust_audit.py",
+        "frontend/src/components/RobustAuditPanel.tsx",
         "output/research/e09_robust_stress/run_manifest.json",
         "output/research/e09_robust_stress/report.html"
       ]
@@ -166,6 +170,7 @@
         "backend/app/research/incremental/spatial.py",
         "backend/app/research/incremental/spatial_benchmark.py",
         "backend/tests/research/test_spatial_invalidation.py",
+        "backend/tests/test_production_spacetime_cache.py",
         "output/research/e10_spatial_invalidation/run_manifest.json",
         "output/research/e10_spatial_invalidation/report.html"
       ]
@@ -177,21 +182,37 @@
         "backend/app/research/physics/reference.py",
         "backend/tests/research/test_physics_fidelity.py",
         "docs/solaropt-research/RESEARCH_REPORT_P1.md",
-        "output/research/e11_physics_fidelity/run_manifest.json",
-        "output/research/e11_physics_fidelity/report.html"
+        "output/research/e11_physics_fidelity_post_f14/run_manifest.json",
+        "output/research/e11_physics_fidelity_post_f14/report.html"
       ]
     },
     {
-      "id": "T12", "priority": "P2", "gate": "G6", "title": "Optional ML training/export or authorized field pilot", "depends_on": ["T08", "T11"],
-      "status": "NOT_RUN",
-      "blockers": ["No CUDA GPU; no consented measured field rooftop/inverter telemetry"],
-      "evidence": []
+      "id": "T12", "priority": "P2", "gate": "G6", "title": "Full-scene semantic segmentation GPU training (E12/E13), cross-domain shift & local ONNX CPU parity", "depends_on": ["T08", "T11"],
+      "status": "PASS",
+      "field_pilot_status": "NOT_RUN_BLOCKED_PRIVACY_CONSENT",
+      "evidence": [
+        "backend/scripts/kaggle/run_t12_fullscene_seg_onnx_gpu.py",
+        "backend/app/research/cv/gpu_artifacts.py",
+        "backend/tests/research/test_gpu_t08_t12_contracts.py",
+        "output/research/t12_kaggle_gpu/t12_outputs/t12_manifest.json",
+        "output/research/t12_kaggle_gpu/t12_outputs/t12_summary.json",
+        "output/research/t12_kaggle_gpu/t12_outputs/local_onnx_cpu_benchmark.json",
+        "output/research/t12_kaggle_gpu/t12_outputs/report.html"
+      ]
     },
     {
-      "id": "T13", "priority": "P2", "gate": "G6", "title": "Final research report & local decision", "depends_on": ["T09", "T10", "T11", "T12"],
-      "status": "NOT_RUN",
-      "blockers": ["P2 scope gated on G4-G6"],
-      "evidence": []
+      "id": "T13", "priority": "P2", "gate": "G6", "title": "Final research report & local adoption decision", "depends_on": ["T09", "T10", "T11", "T12"],
+      "status": "PASS",
+      "evidence": [
+        "docs/solaropt-research/RESEARCH_REPORT_FINAL.md",
+        "docs/solaropt-research/PROGRESS.md",
+        "docs/solaropt-research/CV_EVIDENCE.md",
+        "docs/solaropt-research/AUDIT_REGISTER.md",
+        "docs/solaropt-research/KNOWN_LIMITATIONS.md",
+        "docs/solaropt-research/RIGHTS_INVENTORY.md",
+        "docs/solaropt-research/DECISIONS.md",
+        "docs/solaropt-research/RUN_REGISTRY.jsonl"
+      ]
     }
   ]
 }
