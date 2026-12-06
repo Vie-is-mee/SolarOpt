@@ -1,0 +1,35 @@
+schema_version: 1
+profile: p1_cpu_offline
+offline_default: true
+allow_network: false
+publication_state: DRAFT_RESEARCH
+seed: 20261206
+threads: 1
+limits:
+  solver_time_s: 3.0
+  max_candidates: 2000
+  max_edges: 200000
+tolerances:
+  overlap_m2: 1.0e-6
+  gap_m: 1.0e-3
+  center_match_m: 0.02
+  angle_match_deg: 0.01
+datasets:
+  roofsim: data/research/roofsim_v1/manifest.jsonl
+  promptbench: data/research/georoof_promptbench_v1/manifest.jsonl
+  weather_hcmc: backend/tests/fixtures/weather_hcmc.json
+experiments:
+  E09:
+    max_cases: 12
+    cvar_alpha: 0.75
+  E10:
+    tile_size_m: 2.0
+    max_cases: 8
+    repeats: 2
+    warmup: 1
+  E11:
+    resolutions_m: [0.05, 0.10, 0.20]
+    ray_samples_per_panel: 400
+statistics:
+  bootstrap_resamples: 1000
+  bootstrap_seed: 20261206

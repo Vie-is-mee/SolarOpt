@@ -253,3 +253,41 @@ SolarOpt là công cụ **hỗ trợ đánh giá sơ bộ**. Khi sử dụng k�
 ## Accounts and private history
 
 Lightweight email/password accounts and private SQLite history are available. See [account setup](docs/ACCOUNTS.md).
+
+---
+
+## SolarOpt Research Edition (Offline CPU Lab)
+
+An opt-in, offline-first research core lives under `backend/app/research/` with isolated tests in `backend/tests/research/` and locked specifications, protocols, data cards, and evidence logs in `docs/solaropt-research/`. Production Studio routes, schemas, auth/billing, and legacy reports remain preserved.
+
+### Quickstart (CPU-only, Offline Default)
+
+Install `backend/requirements.txt` plus `backend/requirements-research-cpu.txt` in a Python 3.11+ environment, then run from `backend/`:
+
+```powershell
+# 1. Check local CPU dependencies, hardware, and pinned offline assets
+python -m app.research.cli doctor --offline
+
+# 2. Generate and verify deterministic synthetic benchmarks (D1 RoofSimBench & D2 GeoRoof-PromptBench)
+python -m app.research.cli make-data --track roofsim --profile p0 --seed 20261206 --version roofsim_v1 --out ../data/research/roofsim_v1
+python -m app.research.cli verify-data --manifest ../data/research/roofsim_v1/manifest.jsonl --offline
+python -m app.research.cli make-data --track promptbench --profile p0 --seed 20261207 --version georoof_promptbench_v1 --out ../data/research/georoof_promptbench_v1
+python -m app.research.cli verify-data --manifest ../data/research/georoof_promptbench_v1/manifest.jsonl --offline
+
+# 3. Run paired P0/P1 experiments offline
+#    P0: E01 replay, E02 CV, E04 disjoint sort vs CP-SAT, E05 conflict graph, E06 cache parity, E07 minimal repair
+#    P1: E09 robust stress & ASK_ENGINEER, E10 space-time tile shadow invalidation, E11 8760h physics & 3D ray-slab shadow
+python -m app.research.cli run --experiment E05 --config ../docs/solaropt-research/configs/p0.yaml --split all --out ../output/research/e05_all_splits
+python -m app.research.cli run --experiment E09 --config ../docs/solaropt-research/configs/p1.yaml --out ../output/research/e09_robust_stress --offline
+python -m app.research.cli run --experiment E10 --config ../docs/solaropt-research/configs/p1.yaml --out ../output/research/e10_spatial_invalidation --offline
+python -m app.research.cli run --experiment E11 --config ../docs/solaropt-research/configs/p1.yaml --out ../output/research/e11_physics_fidelity --offline
+python -m app.research.cli report --run ../output/research/e09_robust_stress --offline
+
+# 4. Run research contract, oracle, solver, CV, robustness, spatial invalidation, and physics test suite
+pytest -m research -q
+```
+
+### Research Scope & Claim Boundaries
+
+- All research outputs default to `DRAFT_RESEARCH` and **never** certify structural load, fire safety (PCCC), electrical compliance, real-world energy yield, or financial payback.
+- See [docs/solaropt-research/RESEARCH_REPORT_P0.md](docs/solaropt-research/RESEARCH_REPORT_P0.md), [docs/solaropt-research/RESEARCH_REPORT_P1.md](docs/solaropt-research/RESEARCH_REPORT_P1.md), [docs/solaropt-research/CV_EVIDENCE.md](docs/solaropt-research/CV_EVIDENCE.md), and [docs/solaropt-research/KNOWN_LIMITATIONS.md](docs/solaropt-research/KNOWN_LIMITATIONS.md) for measured paired benchmark tables, `F13` CV regression recovery, and explicit `T08`/`T12` blockers.

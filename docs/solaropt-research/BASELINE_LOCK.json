@@ -1,0 +1,249 @@
+{
+  "schema_version": 1,
+  "captured_at_utc": "2026-12-06T10:15:00Z",
+  "project": "SolarOpt Research Edition",
+  "repository_remote": "https://github.com/Vie-is-mee/SolarOpt",
+  "git": {
+    "baseline_branch": "main",
+    "working_branch": "research/p0-foundation",
+    "commit_sha": "12736ed7b2841a72e935cac1aabf305f0838590e",
+    "tree_sha": "c908d40f3f54f32557734fbfecbaad6f9acbf289",
+    "matches_spec_baseline": true,
+    "modified_tracked_files": [],
+    "preexisting_untracked_paths_sanitized": [
+      ".ai-bridge/",
+      ".claude/",
+      "backend/scripts/compute_cost.py",
+      "backend/scripts/measure_cost.py",
+      "backend/scripts/measure_demo.py",
+      "docs/AI4BIZ_KE_HOACH_NOP_BAI.md",
+      "docs/AI4BIZ_NOI_DUNG_12_SLIDE.md",
+      "docs/CHANG_1_KICH_BAN_5_PHUT.md",
+      "docs/CHUNG_KET_GEND_ARENA_KE_HOACH.md",
+      "docs/KE_HOACH_TAI_CHINH_PITCH_3_PHUT.md",
+      "docs/KICH_BAN_VIDEO.md",
+      "docs/NOI_DUNG_5_SLIDE.md",
+      "docs/SO_LIEU_CHUAN.md",
+      "feedback/",
+      "graphify-out/",
+      "output/",
+      "pdf/"
+    ]
+  },
+  "environment": {
+    "os": "Windows-10-10.0.26300-SP0",
+    "machine": "AMD64",
+    "cpu_model": "11th Gen Intel(R) Core(TM) i5-1135G7 @ 2.40GHz",
+    "logical_cpus": 8,
+    "total_ram_gib": 7.68,
+    "gpu": "Intel(R) Iris(R) Xe Graphics (128MB reported, no CUDA GPU)",
+    "cuda_available": false,
+    "python_version": "3.11.8",
+    "node_version": "v22.20.0",
+    "npm_version": "10.9.3",
+    "python_env_notes": {
+      "backend_venv_standalone_healthy": false,
+      "backend_venv_missing_packages": [
+        "numpy",
+        "scipy",
+        "pygments",
+        "pytz",
+        "urllib3",
+        "python-dateutil",
+        "tzdata"
+      ],
+      "global_python_missing_packages": [
+        "pvlib",
+        "google-genai"
+      ],
+      "user_system_pythonpath": "I:\\Python_Libraries",
+      "offline_bridged_invocation": "PYTEST_DISABLE_PLUGIN_AUTOLOAD=1; PYTHONPATH=.;$env:PYTHONPATH;I:\\Python\\Lib\\site-packages with backend\\.venv\\Scripts\\python.exe",
+      "effective_versions_bridged": {
+        "numpy": "2.4.6",
+        "scipy": "1.17.1",
+        "opencv-python-headless": "4.14.0.94",
+        "ortools": "9.14.6206",
+        "shapely": "2.1.1",
+        "pvlib": "0.13.0",
+        "pydantic": "2.14.2",
+        "fastapi": "0.116.1",
+        "pandas": "2.3.2",
+        "pillow": "12.3.0",
+        "PyYAML": "6.0.3",
+        "psutil": "7.2.2",
+        "tifffile": "2026.3.3",
+        "pytest": "8.4.1",
+        "pyproj": null,
+        "rasterio": null,
+        "torch_global_cpu": "2.7.1+cpu"
+      }
+    }
+  },
+  "source_hashes": {
+    "backend/app/main.py": {
+      "sha256": "03ee38c3100356dd43884c4505ff02f2dafec89223a0717354a64ca47bd48610",
+      "bytes": 23519
+    },
+    "backend/app/schemas.py": {
+      "sha256": "8e8ce209972ad1c465e30229ff2ff04c9464e4aaa2eecfdf14eb95028171df2c",
+      "bytes": 23437
+    },
+    "backend/app/services/roof_extract.py": {
+      "sha256": "438ba57b270456619b5669b4e5dbc5e341f2e1c3f2a04c6ee8e668312cd4c30e",
+      "bytes": 21655
+    },
+    "backend/app/services/optimizer.py": {
+      "sha256": "7f640cfbfe2eaead9442794df434a4dc96ab9d6f819f87248c6afea1312cf1cb",
+      "bytes": 9016
+    },
+    "backend/app/services/layout_search.py": {
+      "sha256": "78953f798b48ed6ce188ad09d94800c6e26fc581b885aa8dd9b84e5685a7bbd6",
+      "bytes": 17750
+    },
+    "backend/app/services/design_policy.py": {
+      "sha256": "e1d2973d81d88faa4f83891e0a14edc17c2fed480c5a3405b7401e53ee3de62d",
+      "bytes": 3085
+    },
+    "backend/app/services/geometry.py": {
+      "sha256": "b85389ded0b86aebd2677dc39ac7d0bd11c2a36128427bfa8eae55e7330424f3",
+      "bytes": 23036
+    },
+    "backend/app/services/energy.py": {
+      "sha256": "87e8cbec4c2f3390cbb09ce5d1247d84636c03ef2e95a6fa0e93ed1a5bcb23a6",
+      "bytes": 25758
+    },
+    "backend/app/services/verifier.py": {
+      "sha256": "c6044fcfcfbd943a0155a8ce9a5f07c72427d4725588228fe26e3a30808b06e1",
+      "bytes": 8374
+    },
+    "backend/app/services/dependency.py": {
+      "sha256": "e494eb93f00b8612d4b85c02a8f7557cdc5589dea822686390a6267875e209df",
+      "bytes": 1829
+    },
+    "backend/app/services/uncertainty.py": {
+      "sha256": "f556534fec026bd42309168b16d2fde0beac2189d777889c092eac96cb54f5ef",
+      "bytes": 2607
+    },
+    "backend/app/services/stress.py": {
+      "sha256": "53293fd96f7e9d48d655dfdc494498bf433d49127990214e038e61140f21b1da",
+      "bytes": 5166
+    },
+    "backend/app/services/mounting.py": {
+      "sha256": "603e8b600be053b611fb92458430a47d303c3208e35aa8b2611430837d511c8",
+      "bytes": 2997
+    },
+    "backend/app/services/weather.py": {
+      "sha256": "9261c152c5b3373bc2768b0c29a2b3678feb21b7fad3c266c6313a948794143e",
+      "bytes": 5937
+    },
+    "backend/app/services/solar.py": {
+      "sha256": "a7106b0cef056e6c2216bf8e16d2e086d5961579851497384a9ad5cfa2b66f76",
+      "bytes": 4400
+    },
+    "backend/scripts/benchmark_public_roofs.py": {
+      "sha256": "fea35ee91dd1b2b72a80e26961e74e5f496dbdb486238c39ef641dc9ab412086",
+      "bytes": 8431
+    },
+    "backend/scripts/benchmark_real_installs.py": {
+      "sha256": "abf7542990d10a2379f4e861be35f1878886f285f92bbcc0574845f273b1f39d",
+      "bytes": 10858
+    },
+    "backend/requirements.txt": {
+      "sha256": "ae483213fe52bf2c0cfc4c70a66f5c9cbe51c159255e8be6e527d529c16e3a75",
+      "bytes": 299
+    },
+    "frontend/package.json": {
+      "sha256": "35c0329dc1bd1f8b343352944c47346df2109272ec9d9d2b31eb176fa3f6b297",
+      "bytes": 705
+    }
+  },
+  "fixture_hashes": {
+    "sample_data/benchmark/osm_rooftop_pv_exeter.json": {
+      "sha256": "9f72cf9ed8ceac7ed9f6bb1da74380b2febd95bcc59925c089ff88f30105ff53",
+      "bytes": 17357,
+      "license": "ODbL 1.0, OpenStreetMap contributors"
+    },
+    "backend/tests/fixtures/weather_hcmc.json": {
+      "sha256": "ad9d3812167695d8a1e75fd90f779e05a46d08d03c749fba05bd694e425bf817",
+      "bytes": 7862,
+      "source": "PVGIS TMY PVGIS-ERA5 2005-2023"
+    },
+    "data/public/nacala/01.tif": {
+      "sha256": "22640a3a013fa1aa589b513d94ee398073d2b4b877e26e2b038e729e8414687f",
+      "bytes": 44116975,
+      "pinned_rev": "c48938260f1755089ac9510e500f5c93f8c465aa",
+      "license": "CC0-1.0 (pinned sample)"
+    },
+    "data/public/nacala/01.geojson": {
+      "sha256": "95595a16046282abea1bcc427a561f3492cac6daeb5cd232f689e15a4ce24a59",
+      "bytes": 24119,
+      "pinned_rev": "c48938260f1755089ac9510e500f5c93f8c465aa"
+    },
+    "data/public/nacala/LICENSE": {
+      "sha256": "a2010f343487d3f7618affe54f789f5487602331c0a8d03f49e9a7c547cf0499",
+      "bytes": 7048
+    }
+  },
+  "baseline_tests": {
+    "backend_venv_standalone": {
+      "command": "cd backend; PYTHONPATH=.; .\\.venv\\Scripts\\python.exe -m pytest -q --tb=no",
+      "exit_code": 1,
+      "status": "PREEXISTING_ENV_BROKEN",
+      "detail": "backend/.venv missing numpy, scipy, pygments, pytz, urllib3"
+    },
+    "backend_bridged_offline": {
+      "command": "cd backend; $env:PYTEST_DISABLE_PLUGIN_AUTOLOAD='1'; $env:PYTHONPATH=\".;$env:PYTHONPATH;I:\\Python\\Lib\\site-packages\"; .\\.venv\\Scripts\\python.exe -m pytest -q --tb=short",
+      "exit_code": 0,
+      "passed": 402,
+      "failed": 0,
+      "skipped": 0,
+      "duration_s": 141.72
+    },
+    "frontend_test": {
+      "command": "cd frontend; npm.cmd test",
+      "exit_code": 0,
+      "passed": 87,
+      "failed": 0,
+      "skipped": 0,
+      "duration_ms": 4585.3
+    },
+    "frontend_typecheck": {
+      "command": "cd frontend; npm.cmd run typecheck",
+      "exit_code": 0
+    },
+    "frontend_build": {
+      "command": "cd frontend; npm.cmd run build",
+      "exit_code": 0,
+      "duration_s": 1.13
+    }
+  },
+  "legacy_reported": {
+    "nacala_step3": {
+      "source_doc": "docs/STEP3_PUBLIC_ROOF_BENCHMARK.md",
+      "protocol": "GT-bbox (+3px) assisted GrabCut on single image test/01",
+      "total_labels": 52,
+      "eligible": 50,
+      "excluded": 2,
+      "extracted": 49,
+      "failed": 1,
+      "mean_iou_incl_failed": 0.8503,
+      "median_iou": 0.8961,
+      "iou_ge_075": 45
+    },
+    "nacala_step4_openings": {
+      "source_doc": "docs/STEP4_IMAGE_TO_CONFIRMED_GEOMETRY.md",
+      "mean_iou_incl_failed": 0.85024,
+      "iou_ge_075": 45,
+      "failed": 1
+    },
+    "exeter_step7": {
+      "source_doc": "docs/STEP7_REAL_INSTALL_BENCHMARK.md",
+      "roofs": 4,
+      "equal_area_iou_before": 0.257,
+      "equal_area_iou_after_placement_tie": 0.305,
+      "random_same_area_iou": 0.287,
+      "roof_fill_baseline_iou": 0.386,
+      "max_mode_covers_real_pct": 89.6
+    }
+  }
+}
