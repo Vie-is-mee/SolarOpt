@@ -141,10 +141,13 @@ def install_app_shims(bundle_root: Path) -> tuple[Any, Any]:
         spec = importlib.util.spec_from_file_location(name, str(p))
         mod = importlib.util.module_from_spec(spec)
         assert spec and spec.loader
+        sys.modules[name] = mod
         spec.loader.exec_module(mod)
         return mod
 
     roof_extract = _load("solaropt_roof_extract", roof_extract_path)
+    roof_extract.BrushStroke.model_rebuild()
+    roof_extract.TraceRequest.model_rebuild()
     metrics = _load("solaropt_metrics", metrics_path)
     return roof_extract, metrics
 
@@ -494,21 +497,19 @@ class Sam2PromptArm:
 
         proc_kwargs: dict[str, Any] = {
             "images": pil_img,
-            "input_boxes": [[[box]]],
+            "input_boxes": [[box]],  # Sam2Processor expects 3 levels: [batch, num_boxes, 4]
             "return_tensors": "pt",
         }
         if points:
+            # Sam2Processor expects 4-level input_points [batch, obj, pts, 2] and 3-level input_labels [batch, obj, pts]
             proc_kwargs["input_points"] = [[[[float(px), float(py)] for px, py, _ in points]]]
             proc_kwargs["input_labels"] = [[[int(lbl) for _, _, lbl in points]]]
 
         try:
             inputs = self.processor(**proc_kwargs)
         except Exception:
-            # Fallback nesting for transformers version differences
-            proc_kwargs["input_boxes"] = [[box]]
-            if points:
-                proc_kwargs["input_points"] = [[[float(px), float(py)] for px, py, _ in points]]
-                proc_kwargs["input_labels"] = [[int(lbl) for _, _, lbl in points]]
+            # Fallback only for older transformers that expected 4-level boxes (never degrade 4-level points!)
+            proc_kwargs["input_boxes"] = [[[box]]]
             inputs = self.processor(**proc_kwargs)
 
         orig_sizes = inputs["original_sizes"]
@@ -882,6 +883,7 @@ def score_prediction(metrics_mod: Any, pred: dict[str, Any], gold: np.ndarray, g
         hole_recall = min(1.0, len(pred.get("holes", [])) / float(gold_holes))
     return {
         "status": pred["status"],
+        "error": str(pred.get("error", ""))[:180],
         "is_positive": bool(raw_m["is_positive"]),
         "raw_iou": round(float(raw_m["iou"]), 5) if raw_m["iou"] is not None else None,
         "raw_dice": round(float(raw_m["dice"]), 5) if raw_m["dice"] is not None else None,
@@ -1075,16 +1077,35 @@ def main() -> None:
     roof_extract_mod, metrics_mod = install_app_shims(bundle_root)
     print("[T08] Loaded exact post-F13 roof_extract.py & metrics.py", flush=True)
 
-    # Build arms & verify each arm with a 64x64 smoke crop
+    # Build arms & verify EVERY arm (including GrabCut F13) with a 96x96 smoke crop
     arms: list[Any] = [BBoxFillArm(), GrabCutF13Arm(roof_extract_mod)]
-    neural_specs = [
+    all_neural_specs = [
         ("A3_sam21_tiny", "facebook/sam2.1-hiera-tiny", Sam2PromptArm),
         ("A4_sam_vit_b", "facebook/sam-vit-base", Sam1PromptArm),
         ("A4_slimsam_50", "Zigeng/SlimSAM-uniform-50", Sam1PromptArm),
     ]
+    env_arms = os.environ.get("T08_NEURAL_ARMS", "").strip()
+    if env_arms:
+        wanted = {x.strip() for x in env_arms.split(",") if x.strip()}
+        neural_specs = [s for s in all_neural_specs if s[0] in wanted]
+    elif not device.startswith("cuda"):
+        # On CPU, default to SAM2.1-Hiera-Tiny + SlimSAM-50 (ViT-Base is ~30s/crop on CPU)
+        neural_specs = [s for s in all_neural_specs if s[0] in ("A3_sam21_tiny", "A4_slimsam_50")]
+    else:
+        neural_specs = all_neural_specs
+
     model_load_errors: dict[str, str] = {}
     dummy_img = np.full((96, 96, 3), 120, dtype=np.uint8)
     dummy_img[24:72, 24:72] = [180, 90, 80]
+
+    # Hard smoke-test GrabCut F13 before running any corpus so shim bugs fail fast!
+    gc_smoke = arms[1].predict(dummy_img, (20.0, 20.0, 76.0, 76.0))
+    if gc_smoke["status"] != "SUCCESS":
+        raise RuntimeError(f"GrabCutF13Arm failed startup smoke test: {gc_smoke.get('error')}")
+    gc_smoke_pt = arms[1].predict(dummy_img, (20.0, 20.0, 76.0, 76.0), points=[(48, 48, 1), (8, 8, 0)])
+    if gc_smoke_pt["status"] != "SUCCESS":
+        raise RuntimeError(f"GrabCutF13Arm point smoke test failed: {gc_smoke_pt.get('error')}")
+    print(f"[T08] Verified A1_grabcut_f13 smoke test: {gc_smoke['total_ms']:.1f} ms", flush=True)
 
     for arm_id, model_id, cls in neural_specs:
         try:
@@ -1114,32 +1135,35 @@ def main() -> None:
     # -----------------------------------------------------------------------
     fp16_parity: dict[str, Any] = {}
     d2_dev = [c for c in d2_cases if c["split"] == "dev" and c["is_positive"]]
-    for arm in arms:
-        if not hasattr(arm, "model"):
-            continue
-        deltas = []
-        px_disagree = []
-        ms_32 = []
-        ms_16 = []
-        for c in d2_dev:
-            r32 = arm.predict(c["crop_rgb"], c["gt_box"], use_fp16=False)
-            r16 = arm.predict(c["crop_rgb"], c["gt_box"], use_fp16=True)
-            i32 = float(metrics_mod.mask_iou_dice(r32["raw_mask"], c["gold_mask"])["iou"])
-            i16 = float(metrics_mod.mask_iou_dice(r16["raw_mask"], c["gold_mask"])["iou"])
-            deltas.append(abs(i32 - i16))
-            px_disagree.append(float(np.mean(r32["raw_mask"] != r16["raw_mask"])))
-            ms_32.append(r32["total_ms"])
-            ms_16.append(r16["total_ms"])
-        fp16_parity[arm.arm_id] = {
-            "n_dev_cases": len(d2_dev),
-            "max_abs_iou_delta": round(float(max(deltas)), 6) if deltas else None,
-            "mean_abs_iou_delta": round(float(np.mean(deltas)), 6) if deltas else None,
-            "mean_pixel_disagreement": round(float(np.mean(px_disagree)), 6) if px_disagree else None,
-            "fp32_median_ms": round(float(np.median(ms_32)), 2) if ms_32 else None,
-            "fp16_median_ms": round(float(np.median(ms_16)), 2) if ms_16 else None,
-            "t4_bf16_used": False,
-        }
-    print(f"[T08] T4 FP32 vs FP16 parity: {json.dumps(fp16_parity)}", flush=True)
+    if device.startswith("cuda"):
+        for arm in arms:
+            if not hasattr(arm, "model"):
+                continue
+            deltas = []
+            px_disagree = []
+            ms_32 = []
+            ms_16 = []
+            for c in d2_dev:
+                r32 = arm.predict(c["crop_rgb"], c["gt_box"], use_fp16=False)
+                r16 = arm.predict(c["crop_rgb"], c["gt_box"], use_fp16=True)
+                i32 = float(metrics_mod.mask_iou_dice(r32["raw_mask"], c["gold_mask"])["iou"])
+                i16 = float(metrics_mod.mask_iou_dice(r16["raw_mask"], c["gold_mask"])["iou"])
+                deltas.append(abs(i32 - i16))
+                px_disagree.append(float(np.mean(r32["raw_mask"] != r16["raw_mask"])))
+                ms_32.append(r32["total_ms"])
+                ms_16.append(r16["total_ms"])
+            fp16_parity[arm.arm_id] = {
+                "n_dev_cases": len(d2_dev),
+                "max_abs_iou_delta": round(float(max(deltas)), 6) if deltas else None,
+                "mean_abs_iou_delta": round(float(np.mean(deltas)), 6) if deltas else None,
+                "mean_pixel_disagreement": round(float(np.mean(px_disagree)), 6) if px_disagree else None,
+                "fp32_median_ms": round(float(np.median(ms_32)), 2) if ms_32 else None,
+                "fp16_median_ms": round(float(np.median(ms_16)), 2) if ms_16 else None,
+                "t4_bf16_used": False,
+            }
+    else:
+        fp16_parity = {"status": "SKIPPED_CPU_ONLY_FP32_EXACT"}
+    print(f"[T08] FP32 vs FP16 parity: {json.dumps(fp16_parity)}", flush=True)
 
     # Track peak VRAM cleanly from fresh reset before main benchmarks
     if torch.cuda.is_available():
@@ -1159,10 +1183,22 @@ def main() -> None:
             ("JITTER_BOX", 0, deterministic_jitter_box(c["gt_box"], w, h, c["case_id"], "jitter15", 0, 0.15, (0.85, 1.15))),
             ("JITTER_BOX", 1, deterministic_jitter_box(c["gt_box"], w, h, c["case_id"], "jitter15", 1, 0.15, (0.85, 1.15))),
         ]
+        # Reuse identical-crop image embeddings across prompts while recording honest fresh_encoder_ms on every row
+        crop_emb_cache: dict[str, tuple[Any, float]] = {}
         for proto, var, box in prompts:
             for arm in arms:
                 if isinstance(arm, GrabCutF13Arm):
                     pred = arm.predict(c["crop_rgb"], box, seed=2026 + idx * 10 + var)
+                elif hasattr(arm, "model"):
+                    cached = crop_emb_cache.get(arm.arm_id)
+                    if cached is None:
+                        pred = arm.predict(c["crop_rgb"], box, use_fp16=False)
+                        crop_emb_cache[arm.arm_id] = (pred.get("embeddings"), float(pred["encoder_ms"]))
+                    else:
+                        emb, fresh_enc_ms = cached
+                        pred = arm.predict(c["crop_rgb"], box, use_fp16=False, cached_embeddings=emb)
+                        pred["encoder_ms"] = fresh_enc_ms
+                        pred["total_ms"] = fresh_enc_ms + float(pred["decoder_ms"])
                 else:
                     pred = arm.predict(c["crop_rgb"], box, use_fp16=False)
                 sc = score_prediction(metrics_mod, pred, c["gold_mask"], c["gold_holes"])
@@ -1211,10 +1247,21 @@ def main() -> None:
             ("GT_BOX", 0, c["gt_box"]),
             ("JITTER_BOX", 0, deterministic_jitter_box(c["gt_box"], w, h, c["case_id"], "jitter15", 0, 0.15, (0.85, 1.15))),
         ]
+        crop_emb_cache: dict[str, tuple[Any, float]] = {}
         for proto, var, box in prompts:
             for arm in arms:
                 if isinstance(arm, GrabCutF13Arm):
                     pred = arm.predict(c["crop_rgb"], box, seed=5000 + idx * 10 + var)
+                elif hasattr(arm, "model"):
+                    cached = crop_emb_cache.get(arm.arm_id)
+                    if cached is None:
+                        pred = arm.predict(c["crop_rgb"], box, use_fp16=False)
+                        crop_emb_cache[arm.arm_id] = (pred.get("embeddings"), float(pred["encoder_ms"]))
+                    else:
+                        emb, fresh_enc_ms = cached
+                        pred = arm.predict(c["crop_rgb"], box, use_fp16=False, cached_embeddings=emb)
+                        pred["encoder_ms"] = fresh_enc_ms
+                        pred["total_ms"] = fresh_enc_ms + float(pred["decoder_ms"])
                 else:
                     pred = arm.predict(c["crop_rgb"], box, use_fp16=False)
                 sc = score_prediction(metrics_mod, pred, c["gold_mask"], c["gold_holes"])
@@ -1273,10 +1320,21 @@ def main() -> None:
             ("JITTER_MILD", 0, fp.get("JITTER_MILD", deterministic_jitter_box(c["gt_box"], w, h, c["case_id"], "mild10", 0, 0.10, (0.90, 1.10)))),
             ("JITTER_HARD", 0, fp.get("JITTER_HARD", deterministic_jitter_box(c["gt_box"], w, h, c["case_id"], "severe20", 0, 0.20, (0.80, 1.20)))),
         ]
+        crop_emb_cache: dict[str, tuple[Any, float]] = {}
         for proto, var, box in prompts:
             for arm in arms:
                 if isinstance(arm, GrabCutF13Arm):
                     pred = arm.predict(c["crop_rgb"], box, seed=7000 + idx * 10 + var)
+                elif hasattr(arm, "model"):
+                    cached = crop_emb_cache.get(arm.arm_id)
+                    if cached is None:
+                        pred = arm.predict(c["crop_rgb"], box, use_fp16=False)
+                        crop_emb_cache[arm.arm_id] = (pred.get("embeddings"), float(pred["encoder_ms"]))
+                    else:
+                        emb, fresh_enc_ms = cached
+                        pred = arm.predict(c["crop_rgb"], box, use_fp16=False, cached_embeddings=emb)
+                        pred["encoder_ms"] = fresh_enc_ms
+                        pred["total_ms"] = fresh_enc_ms + float(pred["decoder_ms"])
                 else:
                     pred = arm.predict(c["crop_rgb"], box, use_fp16=False)
                 sc = score_prediction(metrics_mod, pred, c["gold_mask"], c["gold_holes"])
@@ -1368,17 +1426,31 @@ def main() -> None:
             "max_memory_reserved_mib": round(torch.cuda.max_memory_reserved() / (1024 ** 2), 2),
         }
 
-    # Bootstrap paired CIs (SAM2.1-Tiny vs GrabCut F13)
-    paired_cis = {}
+    # Bootstrap paired CIs across arms (SAM2.1-Tiny vs GrabCut F13, SlimSAM-50 vs GrabCut F13, SAM2.1 vs SlimSAM)
+    paired_cis: dict[str, Any] = {}
     if sam2_arm is not None:
-        paired_cis = {
+        paired_cis.update({
             "dubai_gt_box_sam21_vs_grabcut": cluster_bootstrap_delta_ci(dubai_rows, "A3_sam21_tiny", "A1_grabcut_f13", "GT_BOX"),
             "dubai_jitter_sam21_vs_grabcut": cluster_bootstrap_delta_ci(dubai_rows, "A3_sam21_tiny", "A1_grabcut_f13", "JITTER_BOX"),
             "d2_gt_box_sam21_vs_grabcut": cluster_bootstrap_delta_ci(d2_rows, "A3_sam21_tiny", "A1_grabcut_f13", "GT_BOX"),
             "d2_jitter_hard_sam21_vs_grabcut": cluster_bootstrap_delta_ci(d2_rows, "A3_sam21_tiny", "A1_grabcut_f13", "JITTER_HARD"),
             "nacala_gt_box_sam21_vs_grabcut": cluster_bootstrap_delta_ci(nacala_rows, "A3_sam21_tiny", "A1_grabcut_f13", "GT_BOX"),
             "nacala_jitter_sam21_vs_grabcut": cluster_bootstrap_delta_ci(nacala_rows, "A3_sam21_tiny", "A1_grabcut_f13", "JITTER_BOX"),
-        }
+        })
+    if "A4_slimsam_50" in arm_by_id:
+        paired_cis.update({
+            "dubai_gt_box_slimsam_vs_grabcut": cluster_bootstrap_delta_ci(dubai_rows, "A4_slimsam_50", "A1_grabcut_f13", "GT_BOX"),
+            "dubai_jitter_slimsam_vs_grabcut": cluster_bootstrap_delta_ci(dubai_rows, "A4_slimsam_50", "A1_grabcut_f13", "JITTER_BOX"),
+            "nacala_gt_box_slimsam_vs_grabcut": cluster_bootstrap_delta_ci(nacala_rows, "A4_slimsam_50", "A1_grabcut_f13", "GT_BOX"),
+            "nacala_jitter_slimsam_vs_grabcut": cluster_bootstrap_delta_ci(nacala_rows, "A4_slimsam_50", "A1_grabcut_f13", "JITTER_BOX"),
+        })
+    if sam2_arm is not None and "A4_slimsam_50" in arm_by_id:
+        paired_cis.update({
+            "dubai_gt_box_sam21_vs_slimsam": cluster_bootstrap_delta_ci(dubai_rows, "A3_sam21_tiny", "A4_slimsam_50", "GT_BOX"),
+            "dubai_jitter_sam21_vs_slimsam": cluster_bootstrap_delta_ci(dubai_rows, "A3_sam21_tiny", "A4_slimsam_50", "JITTER_BOX"),
+            "d2_jitter_hard_sam21_vs_slimsam": cluster_bootstrap_delta_ci(d2_rows, "A3_sam21_tiny", "A4_slimsam_50", "JITTER_HARD"),
+            "nacala_gt_box_sam21_vs_slimsam": cluster_bootstrap_delta_ci(nacala_rows, "A3_sam21_tiny", "A4_slimsam_50", "GT_BOX"),
+        })
 
     # Persist CSVs & JSON summaries
     write_csv(out_dir / "e08_nacala_rows.csv", nacala_rows)
@@ -1387,13 +1459,14 @@ def main() -> None:
     write_csv(out_dir / "e03_oracle_clicks_rows.csv", click_rows)
     (out_dir / "t08_fp16_parity.json").write_text(json.dumps(fp16_parity, indent=2), encoding="utf-8")
 
+    hw_tag = "REAL_GPU" if device.startswith("cuda") else "REAL_CPU"
     summary = {
         "task": "T08",
         "experiments": ["E03", "E08"],
         "publication_state": "DRAFT_RESEARCH",
         "evidence_kinds": {
-            "E08_nacala": "REPLAY_REAL_GPU",
-            "E08_dubai_real": "REAL_GPU",
+            "E08_nacala": f"REPLAY_{hw_tag}",
+            "E08_dubai_real": hw_tag,
             "E03_georoof_d2": "SYNTHETIC_REAL_ALGORITHM",
             "E03_oracle_clicks": "SIMULATED_ORACLE_NOT_HUMAN_EFFORT",
         },
@@ -1418,7 +1491,7 @@ def main() -> None:
     (out_dir / "t08_summary.json").write_text(json.dumps(summary, indent=2), encoding="utf-8")
 
     manifest = {
-        "run_id": "t08_e03_e08_kaggle_t4_gpu",
+        "run_id": f"t08_e03_e08_kaggle_{'gpu' if device.startswith('cuda') else 'cpu'}",
         "started_at_utc": started,
         "ended_at_utc": utc_now(),
         "status": "SUCCESS",
