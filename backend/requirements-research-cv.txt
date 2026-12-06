@@ -1,0 +1,7 @@
+# Optional P1/P2 geospatial & CV model extras (opt-in only, NOT required for P0 CPU runs)
+# Verify upstream licenses and hardware (e.g. CUDA / FP16 support) before installing.
+-r requirements-research-cpu.txt
+# pyproj>=3.6,<4
+# rasterio>=1.4,<2
+# torch>=2.5,<3
+# torchvision>=0.20,<1
