@@ -363,12 +363,14 @@ def rack_row_pitch(slope_len,config):
 def _rack_pitch(slope_len,latitude,longitude,tilt,azimuth):
     from datetime import date
     from app.schemas import SunRequest
+    from app.services.energy import site_timezone_name
     from app.services.solar import sun_position
     beta=math.radians(tilt);height=slope_len*math.sin(beta)
     day=date(2026,12,21) if latitude>=0 else date(2026,6,21)
+    tz=site_timezone_name(longitude)
     shadow=0.0
     for step in range(13):
-        sun=sun_position(SunRequest(latitude=latitude,longitude=longitude,date=day,hour_local=9+step*.5))
+        sun=sun_position(SunRequest(latitude=latitude,longitude=longitude,date=day,hour_local=9+step*.5,timezone=tz))
         if sun.altitude_deg<=1:continue
         facing=math.cos(math.radians(sun.azimuth_deg-azimuth))
         if facing>0:shadow=max(shadow,height*facing/math.tan(math.radians(sun.altitude_deg)))

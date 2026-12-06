@@ -31,13 +31,13 @@ def _download(lat: float, lon: float):
     return r.json()
 
 
-def month_hour_grid(hours: list[dict]):
+def month_hour_grid(hours: list[dict], utc_offset: int = UTC_OFFSET):
     """TMY records → month-hour means (12 × 24, flattened month*24 + local hour) of beam-horizontal,
     diffuse, air temperature and wind. Records are hourly means centred half an hour after their UTC stamp."""
     sums = {k: [0.0] * 288 for k in ("beam_h", "dhi", "temp", "wind")}
     counts = [0] * 288
     for row in hours:
-        stamp = datetime.strptime(row["time(UTC)"], "%Y%m%d:%H%M") + timedelta(hours=UTC_OFFSET)
+        stamp = datetime.strptime(row["time(UTC)"], "%Y%m%d:%H%M") + timedelta(hours=utc_offset)
         i = (stamp.month - 1) * 24 + stamp.hour
         ghi, dhi = max(0.0, float(row["G(h)"])), max(0.0, float(row["Gd(h)"]))
         sums["beam_h"][i] += max(0.0, ghi - dhi)
@@ -52,8 +52,8 @@ def month_hour_grid(hours: list[dict]):
 
 def build_weather(lat: float, lon: float, data: dict) -> WeatherYear:
     import numpy as np
-    from app.services.energy import _sky
-    grid = month_hour_grid(data["outputs"]["tmy_hourly"])
+    from app.services.energy import _sky, site_utc_offset_hours
+    grid = month_hour_grid(data["outputs"]["tmy_hourly"], utc_offset=site_utc_offset_hours(lon))
     position, _, weights = _sky(lat, lon)
     cosz = np.cos(np.radians(position.apparent_zenith.to_numpy()))
     beam_h, dhi = np.asarray(grid["beam_h"]), np.asarray(grid["dhi"])
