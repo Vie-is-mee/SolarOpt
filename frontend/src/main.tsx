@@ -16,3 +16,5 @@ dismissSplash()
 import './handover.css'
 // Last layer: shared type scale, contrast and component finish over the older stylesheets.
 import './polish.css'
+// The one-screen editor's own chrome wins over everything above.
+import './editor/editor.css'

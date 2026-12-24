@@ -27,9 +27,13 @@ const pccc207={label:'207/C07-P4 thay 3288/C07-P4 — Diễn đàn Doanh nghiệ
 
 export const DATA_SECTIONS:DataSection[]=[
  {id:'input',title:'Dữ liệu đầu vào và ảnh mái',where:'Bước Dữ liệu đầu vào, Xác nhận bản vẽ',items:[
-  {name:'Ảnh vệ tinh Google Maps / Google Earth',value:'Chỉ để tham khảo; không dùng để vẽ lại biên mái khi bán thương mại',used:'Gợi ý trong App.tsx, ImageTracer.tsx',status:'verified',checked:'07/11/2026',
+  {name:'Ảnh vệ tinh Google Maps / Google Earth',value:'Không dùng trong bản đồ của ứng dụng; chỉ nhận link để lấy tọa độ',used:'backend/app/geo.py, editor/mapImagery.ts',status:'verified',checked:'07/11/2026',
    sources:[{label:'Google — hướng dẫn dùng ảnh Google Earth/Maps',url:'https://about.google/brand-resource-center/products-and-services/geo-guidelines/'}],note:'Điều khoản Google cấm dùng ảnh vệ tinh cho mục đích thương mại và cấm vẽ lại biên công trình. Thay bằng Esri World Imagery hoặc ảnh drone.'},
-  {name:'Esri World Imagery (thay thế)',value:'2.000.000 ô ảnh miễn phí/tháng, sau đó 0,15 USD/1.000 ô',used:'Mô hình chi phí (build_cost_model.py)',status:'verified',checked:'07/11/2026',sources:[{label:'ArcGIS Location Platform',url:'https://location.arcgis.com/help/deployment/'}]},
+  {name:'Bản đồ nền: ảnh vệ tinh Esri World Imagery',value:'Độ phân giải và ngày chụp hiện ở góc trái bản đồ',used:'editor/mapImagery.ts',status:'secondary',checked:'24/12/2026',
+   sources:[{label:'OpenStreetMap Wiki — quyền vẽ lại từ ảnh Esri',url:'https://wiki.openstreetmap.org/wiki/Esri'},{label:'Esri — dữ liệu suy ra từ World Imagery',url:'https://www.esri.com/arcgis-blog/products/arcgis-living-atlas/imagery/learn-to-use-ai-to-extract-information-from-world-imagery'}],note:'Bài của Esri ghi dữ liệu suy ra từ World Imagery chỉ dùng phi thương mại. Xác nhận điều khoản với Esri trước khi bán, hoặc dùng ảnh drone.'},
+  {name:'Nền nhà xung quanh và tìm địa chỉ',value:'OpenStreetMap (Overpass, Photon); chiều cao nhà thường không có nên lấy 2 tầng × 3,3 m',used:'backend/app/geo.py, App.tsx',status:'secondary',checked:'24/12/2026',sources:[{label:'© OpenStreetMap contributors (ODbL)',url:'https://www.openstreetmap.org/copyright'}]},
+  {name:'Chiều cao cây dò từ ảnh vệ tinh',value:'Đường kính tán × 0,9 + 2,5 m, trong khoảng 3–16 m',used:'App.tsx (treeHeight)',status:'assumption',checked:'24/12/2026',sources:[],note:'Ảnh nhìn từ trên xuống không cho biết chiều cao; phải chỉnh theo thực tế những cây gần mái.'},
+  {name:'Giá Esri World Imagery',value:'2.000.000 ô ảnh miễn phí/tháng, sau đó 0,15 USD/1.000 ô',used:'Mô hình chi phí (build_cost_model.py)',status:'verified',checked:'07/11/2026',sources:[{label:'ArcGIS Location Platform',url:'https://location.arcgis.com/help/deployment/'}]},
  ]},
  {id:'sun',title:'Nắng, thời tiết và tổn thất',where:'Bước Nắng và bóng che',items:[
   {name:'Thời tiết năm điển hình',value:'PVGIS TMY (ERA5 2005–2023), tải theo tọa độ công trình',used:'backend services/weather.py',status:'verified',checked:'04/11/2026',sources:[{label:'PVGIS API (EU JRC)',url:'https://re.jrc.ec.europa.eu/pvg_tools/en/'}]},

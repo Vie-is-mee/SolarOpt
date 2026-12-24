@@ -1,0 +1,275 @@
+"""Map services for the site picker: imagery settings, address search, building footprints and tree detection.
+
+The browser draws satellite tiles straight from the provider; everything here is a small, cached lookup.
+Outside services receive only the search text or the coordinates being looked at, never who is asking.
+"""
+from __future__ import annotations
+
+import math
+import os
+import re
+from functools import lru_cache
+from threading import BoundedSemaphore
+
+import requests
+from fastapi import APIRouter, HTTPException, Query
+from pydantic import Field
+from starlette.concurrency import run_in_threadpool
+
+from app.schemas import NormalizedPoint, StrictModel
+
+router = APIRouter(prefix="/api/map")
+FLOOR_M = 3.3
+_outbound = BoundedSemaphore(4)
+_OVERPASS = ("https://overpass-api.de/api/interpreter", "https://overpass.kumi.systems/api/interpreter")
+_ARCGIS_GEOCODE = "https://geocode-api.arcgis.com/arcgis/rest/services/World/GeocodeServer/findAddressCandidates"
+_SHORT_LINK = re.compile(r"^https?://(maps\.app\.goo\.gl|goo\.gl/maps)/[A-Za-z0-9_-]{4,60}")
+
+
+def _headers():
+    return {"User-Agent": os.getenv("MAP_USER_AGENT", "rooftop-solar-editor/2.0"), "Accept": "application/json"}
+
+
+def _key() -> str:
+    return os.getenv("ARCGIS_API_KEY", "").strip()
+
+
+@router.get("/config")
+def map_config():
+    """Tile addresses for the browser. An ArcGIS key is a browser key by design (limit it to your site's
+    address in the ArcGIS dashboard); without one the public World Imagery endpoint is used for evaluation."""
+    key = _key()
+    if key:
+        base = "https://ibasemaps-api.arcgis.com/arcgis/rest/services/{name}/MapServer/tile/{{z}}/{{y}}/{{x}}?blankTile=false&token=" + requests.utils.quote(key, safe="")
+    else:
+        base = "https://services.arcgisonline.com/ArcGIS/rest/services/{name}/MapServer/tile/{{z}}/{{y}}/{{x}}?blankTile=false"
+    layers = [
+        {"id": "satellite", "label": "Esri World Imagery", "tiles": base.format(name="World_Imagery"), "maxzoom": 19,
+         "attribution": "Esri, Vantor, Earthstar Geographics, GIS User Community", "dated": True},
+        {"id": "street", "label": "Bản đồ đường phố", "tiles": base.format(name="World_Street_Map"), "maxzoom": 19,
+         "attribution": "Esri, TomTom, Garmin, OpenStreetMap contributors", "dated": False},
+    ]
+    custom = os.getenv("MAP_TILE_URL", "").strip()
+    if custom.startswith("https://") and all(t in custom for t in ("{z}", "{x}", "{y}")):
+        try:
+            maxzoom = min(23, max(10, int(os.getenv("MAP_TILE_MAXZOOM", "20"))))
+        except ValueError:
+            maxzoom = 20
+        layers.insert(0, {"id": "custom", "label": os.getenv("MAP_TILE_LABEL", "Ảnh riêng").strip()[:40] or "Ảnh riêng",
+                          "tiles": custom, "maxzoom": maxzoom, "attribution": os.getenv("MAP_TILE_ATTRIBUTION", "").strip()[:200], "dated": False})
+    return {"layers": layers, "keyed": bool(key), "geocoder": "arcgis" if key else "photon"}
+
+
+def _get(url, **kwargs):
+    with _outbound:
+        response = requests.get(url, headers=_headers(), timeout=kwargs.pop("timeout", 12), **kwargs)
+    response.raise_for_status()
+    return response
+
+
+def coordinates_in(text: str):
+    """Latitude/longitude inside a Google Maps address: the dropped pin wins over the camera centre."""
+    for pattern in (r"!3d(-?\d{1,2}\.\d+)!4d(-?\d{1,3}\.\d+)", r"[?&](?:q|query|ll|destination)=(-?\d{1,2}\.\d+)(?:,|%2C)\+?(-?\d{1,3}\.\d+)",
+                    r"/search/(-?\d{1,2}\.\d+),\+?(-?\d{1,3}\.\d+)", r"@(-?\d{1,2}\.\d+),(-?\d{1,3}\.\d+)"):
+        found = re.search(pattern, text)
+        if found:
+            lat, lon = float(found[1]), float(found[2])
+            if abs(lat) <= 89 and abs(lon) <= 180:
+                return lat, lon
+    return None
+
+
+def _arcgis(q, near):
+    params = {"SingleLine": q, "f": "json", "maxLocations": 6, "outFields": "Match_addr,Addr_type", "sourceCountry": "VNM", "token": _key()}
+    if near:
+        params["location"] = f"{near[1]},{near[0]}"
+    data = _get(_ARCGIS_GEOCODE, params=params).json()
+    if "error" in data:
+        raise ValueError("geocoder refused")
+    return [{"label": c["address"].split(",")[0], "detail": ", ".join(p.strip() for p in c["address"].split(",")[1:]),
+             "latitude": c["location"]["y"], "longitude": c["location"]["x"],
+             "exact": c.get("attributes", {}).get("Addr_type") in {"PointAddress", "Subaddress", "StreetAddress", "POI"}}
+            for c in data.get("candidates", [])]
+
+
+def _photon(q, near):
+    params = {"q": q, "limit": 10}
+    if near:
+        params.update(lat=near[0], lon=near[1])
+    features = _get("https://photon.komoot.io/api/", params=params).json().get("features", [])
+    out = []
+    for f in features:
+        p, (lon, lat) = f.get("properties", {}), f["geometry"]["coordinates"][:2]
+        street = " ".join(x for x in (p.get("housenumber"), p.get("street")) if x)
+        label = p.get("name") or street or p.get("district") or p.get("city") or q
+        parts = [street if street != label else "", p.get("locality"), p.get("district"), p.get("city"), p.get("state"), "" if p.get("countrycode") == "VN" else p.get("country")]
+        detail = ", ".join(dict.fromkeys(x for x in parts if x and x != label))
+        out.append({"label": label, "detail": detail, "latitude": lat, "longitude": lon,
+                    "exact": p.get("type") == "house", "_vn": p.get("countrycode") == "VN"})
+    out.sort(key=lambda r: not r["_vn"])   # stable: relevance order kept within Việt Nam and abroad
+    seen, unique = set(), []
+    for r in out:
+        r.pop("_vn")
+        key = (r["label"], r["detail"])
+        if key not in seen:
+            seen.add(key)
+            unique.append(r)
+    return unique[:6]
+
+
+@lru_cache(maxsize=512)
+def _search(q, near, keyed):
+    if keyed:
+        try:
+            found = _arcgis(q, near)
+            if found:
+                return found
+        except (requests.RequestException, ValueError, KeyError):
+            pass   # a restricted or expired key must not take the search box down
+    return _photon(q, near)
+
+
+@router.get("/search")
+async def search(q: str = Query(min_length=2, max_length=300), lat: float | None = Query(None, ge=-89, le=89), lon: float | None = Query(None, ge=-180, le=180)):
+    text = q.strip()
+    near = (round(lat, 1), round(lon, 1)) if lat is not None and lon is not None else None
+    try:
+        if _SHORT_LINK.match(text):
+            # Fixed hosts and no redirect following: only the address Google answers with is read.
+            with _outbound:
+                hop = await run_in_threadpool(lambda: requests.get(_SHORT_LINK.match(text)[0], headers=_headers(), timeout=10, allow_redirects=False))
+            spot = coordinates_in(requests.utils.unquote(hop.headers.get("Location", "")))
+            if not spot:
+                raise HTTPException(422, "Liên kết này không chứa tọa độ. Mở nó trong Google Maps, bấm giữ vào ngôi nhà rồi sao chép dãy tọa độ.")
+            return {"results": [{"label": f"{spot[0]:.6f}, {spot[1]:.6f}", "detail": "Tọa độ từ liên kết Google Maps", "latitude": spot[0], "longitude": spot[1], "exact": True}]}
+        return {"results": await run_in_threadpool(_search, text, near, bool(_key()))}
+    except (requests.RequestException, ValueError, KeyError) as exc:
+        raise HTTPException(502, "Chưa tìm được địa chỉ lúc này. Bạn vẫn có thể dán tọa độ hoặc kéo bản đồ tới ngôi nhà.") from exc
+
+
+def _tag_height(tags):
+    found = re.match(r"\s*(\d+(?:[.,]\d+)?)", str(tags.get("height") or tags.get("building:height") or ""))
+    if found and 1.5 <= float(found[1].replace(",", ".")) <= 500:
+        return round(float(found[1].replace(",", ".")), 1), "height"
+    found = re.match(r"\s*(\d{1,3})", str(tags.get("building:levels") or ""))
+    if found and 1 <= int(found[1]) <= 120:
+        return round(int(found[1]) * FLOOR_M, 1), "levels"
+    return None, None
+
+
+def _ring_metres(ring, lat, lon):
+    k = 111320 * math.cos(math.radians(lat))
+    return [((x - lon) * k, (y - lat) * 110574) for x, y in ring]
+
+
+@lru_cache(maxsize=512)
+def _buildings(lat, lon, radius):
+    from shapely.geometry import Point as Dot, Polygon
+    query = f'[out:json][timeout:15];way["building"](around:{radius},{lat},{lon});out tags geom 160;'
+    elements, error = None, None
+    for url in _OVERPASS:
+        try:
+            with _outbound:
+                response = requests.post(url, data={"data": query}, headers=_headers(), timeout=18)
+            response.raise_for_status()
+            elements = response.json().get("elements", [])
+            break
+        except (requests.RequestException, ValueError) as exc:
+            error = exc
+    if elements is None:
+        raise error
+    out, here = [], Dot(0, 0)
+    for e in elements:
+        ring = [(g["lon"], g["lat"]) for g in e.get("geometry", [])]
+        if len(ring) < 4 or ring[0] != ring[-1]:
+            continue
+        shape = Polygon(_ring_metres(ring, lat, lon))
+        if not shape.is_valid or shape.area < 6:
+            continue
+        height, basis = _tag_height(e.get("tags", {}))
+        out.append({"id": f"osm-{e['id']}", "ring": [[round(x, 7), round(y, 7)] for x, y in ring[:-1]], "height_m": height, "height_basis": basis,
+                    "name": str(e["tags"].get("name", ""))[:60], "area_m2": round(shape.area, 1),
+                    "distance_m": round(shape.distance(here), 1), "contains": bool(shape.covers(here))})
+    out.sort(key=lambda b: (not b["contains"], b["distance_m"], b["area_m2"]))
+    return out[:80]
+
+
+@router.get("/buildings")
+async def buildings(lat: float = Query(ge=-89, le=89), lon: float = Query(ge=-180, le=180), radius: int = Query(70, ge=10, le=150)):
+    """Mapped building outlines around a point (OpenStreetMap contributors, ODbL), nearest first."""
+    try:
+        found = await run_in_threadpool(_buildings, round(lat, 5), round(lon, 5), radius)
+    except (requests.RequestException, ValueError) as exc:
+        raise HTTPException(502, "Chưa lấy được nền nhà từ OpenStreetMap. Hãy khoanh mái trên ảnh.") from exc
+    return {"buildings": found, "source": "© OpenStreetMap contributors (ODbL)"}
+
+
+class TreeRequest(StrictModel):
+    image_data_url: str = Field(max_length=18_000_000)
+    width_m: float = Field(gt=2, le=600, description="Ground width the image covers")
+    # Roof outline in image percent, origin top left: crowns are only looked for outside it.
+    exclude: list[NormalizedPoint] = Field(default_factory=list, max_length=100)
+
+
+def detect_trees(req: TreeRequest):
+    """Crowns from colour and texture: vegetation is greener than its brightness explains, and a crown is
+    rougher than a lawn. Each blob is split at its distance-transform peaks. Heights are never measured."""
+    import cv2
+    import numpy as np
+    from app.services.roof_extract import decode_image
+    image = decode_image(req.image_data_url)
+    h, w = image.shape[:2]
+    scale = min(1.0, 1400 / max(h, w))
+    if scale < 1:
+        image = cv2.resize(image, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA)
+        h, w = image.shape[:2]
+    mpp = req.width_m / w
+    smooth = cv2.GaussianBlur(image, (0, 0), max(.8, .35 / mpp)).astype(np.float32)
+    b, g, r = smooth[..., 0], smooth[..., 1], smooth[..., 2]
+    total = b + g + r + 1e-3
+    green = (2 * g - r - b) / total
+    level = total / 3
+    # Pools and painted courts are green-blue: leaves never have clearly more blue than red.
+    vegetation = (green > .035) & (g > r) & (g > b * 1.02) & (b < r * 1.12 + 4) & (level > 12) & (level < 175)
+    gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY).astype(np.float32)
+    k = max(3, int(round(2.2 / mpp)) | 1)
+    mean = cv2.blur(gray, (k, k))
+    rough = np.sqrt(np.maximum(0, cv2.blur(gray * gray, (k, k)) - mean * mean))
+    leafy = (rough > 7.5) | (level < 62)
+    crowns = np.uint8(vegetation & leafy)
+    centre = (w / 2, h / 2)
+    if len(req.exclude) >= 3:
+        ring = np.int32([[p.x * w / 100, p.y * h / 100] for p in req.exclude])
+        cv2.fillPoly(crowns, [ring], 0)
+        centre = tuple(ring.mean(axis=0))
+    disc = lambda metres: cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (max(1, int(round(metres / mpp)) | 1),) * 2)
+    crowns = cv2.morphologyEx(cv2.morphologyEx(crowns, cv2.MORPH_CLOSE, disc(1.0)), cv2.MORPH_OPEN, disc(1.4))
+    reach = cv2.GaussianBlur(cv2.distanceTransform(crowns, cv2.DIST_L2, 5), (0, 0), max(.6, .4 / mpp))
+    trees, left = [], reach.copy()
+    while len(trees) < 90:
+        _, radius, _, (cx, cy) = cv2.minMaxLoc(left)
+        metres = radius * mpp
+        if metres < .9:
+            break
+        metres = min(metres, 9)
+        cv2.circle(left, (cx, cy), max(1, int(round(metres * 1.45 / mpp))), 0, -1)
+        if any(math.hypot(cx - t["_x"], cy - t["_y"]) * mpp < .8 * max(metres, t["_r"]) for t in trees):
+            continue
+        # A lawn or court is only rough along its edges; a crown is rough (or dark) right through.
+        k = max(1, int(radius * .55))
+        core = leafy[max(0, cy - k):cy + k + 1, max(0, cx - k):cx + k + 1]
+        if core.mean() < .8:
+            continue
+        # The distance peak is the largest circle that fits; real crowns bulge past it.
+        trees.append({"_x": cx, "_y": cy, "_r": metres, "x_pct": round(cx / w * 100, 3), "y_pct": round(cy / h * 100, 3), "crown_diameter_m": round(metres * 2 * 1.15, 1)})
+    # Shade comes from what stands near the roof, so far trees are dropped first.
+    trees.sort(key=lambda t: math.hypot(t["_x"] - centre[0], t["_y"] - centre[1]) * mpp - t["_r"])
+    trees = trees[:30]
+    return {"trees": [{k: v for k, v in t.items() if k[0] != "_"} for t in trees],
+            "cover_pct": round(float(crowns.mean()) * 100, 1),
+            "notes": ["Nhận diện theo màu và độ nhám của tán trên ảnh; chiều cao là giả định theo đường kính tán, cần kiểm tra tại chỗ."]}
+
+
+@router.post("/trees")
+async def trees(req: TreeRequest):
+    return await run_in_threadpool(detect_trees, req)

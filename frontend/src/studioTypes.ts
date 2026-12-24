@@ -11,6 +11,8 @@ export type Obstacle = {
   confirmed:boolean; floors?:number|null;
   shape?:'rect'|'ellipse'|'polygon';rotation_deg?:number;points?:Point[];base_elevation_m?:number|null;top_installable?:boolean;kind?:string|null;
   roof_exit?:boolean|null;ai_ref?:string|null;ai_edited?:boolean;height_assumed?:boolean;position_assumed?:boolean;
+  // Open height under a tree crown: low sun passes below it. 0 = solid down to the ground (the safe assumption).
+  clear_height_m?:number;
 }
 import type {WeatherYear,YieldLosses} from './yieldLosses'
 export type Config = {

@@ -14,7 +14,7 @@ const SHAPES:{id:Shape;name:string;hint:string}[]=[
 const NAMES:Record<string,string>={flat:'mái bằng',shed:'mái một dốc',gable:'mái chữ A',hip:'mái 4 dốc',barrel:'mái vòm cung',parabolic:'mái vòm parabol',other:'dạng khác',unknown:'chưa rõ'}
 
 export function RoofShapePicker({config,panel,vision,onFaces}:{config:Config;panel:Panel;vision:Vision|null;onFaces:(faces:RoofFace[],notes:string[])=>void}){
- const [shape,setShape]=useState<Shape>('gable'),[axis,setAxis]=useState<'x'|'y'>('x'),[rise,setRise]=useState('2'),[low,setLow]=useState<'start'|'end'>('start')
+ const [shape,setShape]=useState<Shape>('flat'),[axis,setAxis]=useState<'x'|'y'>('x'),[rise,setRise]=useState('2'),[low,setLow]=useState<'start'|'end'>('start')
  const [busy,setBusy]=useState(false),[notes,setNotes]=useState<string[]>([]),[error,setError]=useState('')
  // Curved roofs: strips follow the panel rows unless the engineer gives a count (a segmented vault).
  const [strips,setStrips]=useState('')
@@ -34,7 +34,7 @@ export function RoofShapePicker({config,panel,vision,onFaces}:{config:Config;pan
  return <div className="card roof-shape-picker">
   <div className="card-heading"><div className="card-title"><div><h3>Dạng mái</h3><p>Mọi dạng mái được đưa về các mặt phẳng nhỏ; bóng, bức xạ và xếp tấm tính theo từng mặt.</p></div></div></div>
   {suggested&&<p className="muted-note">AI gợi ý: <strong>{NAMES[suggested]||suggested}</strong>{vision?.ridge_axis&&vision.ridge_axis!=='unknown'?`, nóc theo chiều ${vision.ridge_axis==='horizontal'?'ngang':'dọc'} ảnh`:''}{vision?.rise_m?`, cao đỉnh ${vision.rise_m} m`:''}. Kiểm tra lại trước khi tạo.</p>}
-  <div className="segmented roof-scope" role="group" aria-label="Phạm vi dựng mái"><button type="button" className={!part?'active':''} onClick={()=>setPart(false)}>Toàn bộ mái</button><button type="button" className={part?'active':''} onClick={()=>setPart(true)}>Mái phụ chồng lên một vùng</button></div>
+  <div className="segmented roof-scope" role="group" aria-label="Phạm vi dựng mái"><button type="button" className={!part?'active':''} onClick={()=>setPart(false)}>Toàn bộ mái</button><button type="button" className={part?'active':''} onClick={()=>{setPart(true);if(shape==='flat')setShape('gable')}}>Mái phụ chồng lên một vùng</button></div>
   {part&&<><p className="muted-note">Mái phụ thay phần mái bên dưới nó trên mặt bằng; phần còn lại giữ nguyên độ dốc, hướng. Lặp lại để chồng nhiều cấp (mái chữ A nhỏ trên mái chữ A lớn, mái tum, mái chéo). Tọa độ tính từ góc trái dưới bản vẽ ({W.toLocaleString('vi-VN',{maximumFractionDigits:2})} × {D.toLocaleString('vi-VN',{maximumFractionDigits:2})} m).</p>
   <div className="field-grid four">{num('Mái phụ: cách mép trái',region.x,v=>setRegion(r=>({...r,x:v})),(W/3).toFixed(2))}{num('cách mép dưới',region.y,v=>setRegion(r=>({...r,y:v})),(D/3).toFixed(2))}{num('rộng',region.w,v=>setRegion(r=>({...r,w:v})),(W/3).toFixed(2))}{num('sâu',region.d,v=>setRegion(r=>({...r,d:v})),(D/3).toFixed(2))}</div>
   {num('Cao độ diềm mái phụ',eave,setEave,'Tự động: đặt lên đỉnh mái bên dưới')}
@@ -46,7 +46,7 @@ export function RoofShapePicker({config,panel,vision,onFaces}:{config:Config;pan
    {curved&&<label className="field"><span>Số dải phẳng</span><div className="input-wrap"><input aria-label="Số dải phẳng của vòm" type="number" min={2} max={20} step={1} value={strips} placeholder="Tự động theo hàng tấm" onChange={e=>setStrips(e.target.value)}/><small>dải</small></div><em>Để trống: mỗi dải một hàng tấm, lệch ≤ 5 cm so với cung. Nhập số khi vòm ghép từ các tấm phẳng có số đoạn cụ thể.</em></label>}
    {shape==='shed'&&<label className="field"><span>Phía thấp</span><select value={low} onChange={e=>setLow(e.target.value as 'start'|'end')}><option value="start">{axis==='x'?'Mép dưới bản vẽ':'Mép trái bản vẽ'}</option><option value="end">{axis==='x'?'Mép trên bản vẽ':'Mép phải bản vẽ'}</option></select></label>}
   </div>}
-  {!part&&<p className="muted-note">Cao độ diềm lấy theo "Cao độ mái tại gốc bản vẽ" ({config.roof_elevation_m} m). Mặt mái tạo ra thay cho các phần mái đã vẽ trước đó.</p>}
+  {!part&&<p className="muted-note">Cao độ diềm lấy theo ô Cao mái ({config.roof_elevation_m} m). Mặt mái tạo ra thay cho các phần mái đã vẽ trước đó.</p>}
   <div className="inline-actions"><button type="button" className="button primary small" disabled={busy||!riseValid} onClick={generate}>{busy?'Đang tạo…':part?'Thêm mái phụ':'Tạo các mặt mái'}</button>{(config.roof_faces||[]).length>0&&<button type="button" className="text-button danger" onClick={()=>{setNotes([]);onFaces([],[])}}>Xóa các mặt mái</button>}</div>
   {error&&<p className="tracer-error" role="alert">{error}</p>}
   {notes.length>0&&<ul className="sizing-notes">{notes.map((n,i)=><li key={i}>{n}</li>)}</ul>}

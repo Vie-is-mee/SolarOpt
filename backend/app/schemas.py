@@ -41,6 +41,7 @@ class RectObstacle(StrictModel):
     ai_edited: bool = Field(default=False, description="The engineer changed this object, so a new reading must leave it alone")
     height_assumed: bool = Field(default=False, description="Height is a library value, not read or measured")
     position_assumed: bool = Field(default=False, description="Position is a temporary spot, not read from the image")
+    clear_height_m: float = Field(default=0, ge=0, le=100, description="Open height under a tree crown: sun passes below it. 0 treats the whole tree as solid (conservative)")
     roof_exit: bool | None = Field(default=None, description="Roof exit (stair housing, hatch); None infers it from the kind or label. Fire rules keep panels 3 m away")
 
     @model_validator(mode="after")

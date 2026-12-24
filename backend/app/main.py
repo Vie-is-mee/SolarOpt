@@ -18,6 +18,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from app.auth import COOKIE, ensure_env_admin, router as auth_router, optional_user, require_user
+from app.geo import router as geo_router
 from app.billing import router as billing_router, ProjectQuota, chat_block, check_ai, record_ai, record_chat, team_member_ids, project_ref, visible_versions, hidden_projects
 from fastapi import Request
 from app.database import init_db, list_versions, save_version, get_version
@@ -53,6 +54,7 @@ app = FastAPI(title="SolarOpt API", version="2.0.0", description="Bộ tính to�
 limit_arenas()
 app.include_router(auth_router)
 app.include_router(billing_router)
+app.include_router(geo_router)
 
 
 @app.middleware("http")
@@ -68,7 +70,7 @@ async def private_responses(request, call_next):
 compute_slots = BoundedSemaphore(max(1, int(os.getenv("SOLAROPT_MAX_COMPUTE", "1"))))
 # Interactive calculations (the shadow scene is requested several times a second while the hour slider
 # plays) wait their turn instead of running side by side in the thread pool: each one allocates a lot.
-light_paths = {"/api/solar/scene", "/api/design/electrical", "/api/site/review", "/api/design/verify", "/api/design/evaluate",
+light_paths = {"/api/map/trees", "/api/solar/scene", "/api/design/electrical", "/api/site/review", "/api/design/verify", "/api/design/evaluate",
                "/api/solar/weather", "/api/roof/template", "/api/projects/validate"}
 light_slots = asyncio.Semaphore(max(1, int(os.getenv("SOLAROPT_MAX_LIGHT", "2"))))
 _served = 0
