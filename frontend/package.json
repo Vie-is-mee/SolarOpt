@@ -11,6 +11,7 @@
     "preview": "vite preview"
   },
   "dependencies": {
+    "maplibre-gl": "^6.23.1",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
     "three": "0.169.0"

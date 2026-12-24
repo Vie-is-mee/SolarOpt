@@ -49,11 +49,11 @@ def simulate_scene(req: SceneRequest) -> dict:
     shadows = [{"id":r['id'],"label":r['label'],"polygons":polygons(r['shape']),'regions':regions(r['shape']),'area_m2':round(r['shape'].area,3) if r['shape'] is not None else 0} for r in ctx.shadows]
     face_results=[]
     for surface in ctx.surfaces:
-        face_irradiance=irradiance
+        face_irradiance=irradiance;face_diffuse=irradiance*.2
         if sun.altitude_deg>0 and irradiance_source=='pvlib_ineichen_clear_sky':
             value=pvlib.irradiance.get_total_irradiance(surface.tilt,surface.azimuth,sun.zenith_deg,sun.azimuth_deg,row.dni,row.ghi,row.dhi)
-            face_irradiance=float(value['poa_global'])
-        face_results.append({'id':surface.id,'label':surface.label,'polygons':polygons(surface.polygon),'elevation_m':surface.elevation,'tilt_deg':surface.tilt,'azimuth_deg':surface.azimuth,'origin':[surface.origin_x,surface.origin_y],'group':surface.group,'regions':regions(surface.polygon),'mount':surface.mount,'mount_tilt':surface.mount_tilt,'mount_azimuth':surface.mount_azimuth,'irradiance_w_m2':round(face_irradiance,1),'area_m2':surface.polygon.area,'installable':surface.installable,'direct_sunlight':direct_sun_reaches(surface,sun,cfg)})
+            face_irradiance=float(value['poa_global']);face_diffuse=max(0.,face_irradiance-float(value['poa_direct']))
+        face_results.append({'id':surface.id,'label':surface.label,'polygons':polygons(surface.polygon),'elevation_m':surface.elevation,'tilt_deg':surface.tilt,'azimuth_deg':surface.azimuth,'origin':[surface.origin_x,surface.origin_y],'group':surface.group,'regions':regions(surface.polygon),'mount':surface.mount,'mount_tilt':surface.mount_tilt,'mount_azimuth':surface.mount_azimuth,'irradiance_w_m2':round(face_irradiance,1),'diffuse_w_m2':round(face_diffuse,1),'area_m2':surface.polygon.area,'installable':surface.installable,'direct_sunlight':direct_sun_reaches(surface,sun,cfg)})
     irradiance=sum(f['irradiance_w_m2']*f['area_m2'] for f in face_results)/max(ctx.roof.area,.001)
     cells = []
     if req.heatmap:
@@ -65,8 +65,9 @@ def simulate_scene(req: SceneRequest) -> dict:
                 shape = box(x, y, min(x+step,cfg.roof_width_m), min(y+step,cfg.roof_height_m)).intersection(ctx.roof)
                 if not shape.is_empty and shape.area > 0:
                     cover = overlap_ratio(shape, ctx.shadow_union) if sun.altitude_deg>0 else 1.0
-                    local_irradiance=sum(f['irradiance_w_m2']*shape.intersection(s.polygon).area for f,s in zip(face_results,ctx.surfaces))/shape.area
-                    cells.append({"x":x,"y":y,"width_m":step,"height_m":step,"irradiance_w_m2":round(local_irradiance*(1-cover),1),"shade_fraction":round(cover,3)})
+                    # Shade takes the direct beam away; light from the rest of the sky still arrives.
+                    local_irradiance=sum((f['irradiance_w_m2']*(1-cover)+f['diffuse_w_m2']*cover)*shape.intersection(s.polygon).area for f,s in zip(face_results,ctx.surfaces))/shape.area
+                    cells.append({"x":x,"y":y,"width_m":step,"height_m":step,"irradiance_w_m2":round(local_irradiance,1),"shade_fraction":round(cover,3)})
                 x += step
             y += step
     diagnostics=obstacle_elevations(cfg,req.obstacles,ctx.surfaces)

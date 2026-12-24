@@ -411,6 +411,11 @@ def _data(req: SiteReviewRequest):
                                 detail=f"{len(trees)} cây: cây có thể cao thêm 0,5–1 m mỗi năm; dùng thử độ nhạy chiều cao và thỏa thuận cắt tỉa."))
     if cfg.dimensions_source == "assumed":
         items.append(ReviewItem(id="dimensions", label="Kích thước mái", status="WARN", detail="Kích thước mái đang là giả định, chưa theo số đo."))
+    elif cfg.dimensions_source == "reference" and not cfg.calibration_reference_m and not cfg.dimensions_verified:
+        items.append(ReviewItem(id="dimensions", label="Kích thước mái", status="WARN", detail="Kích thước mái theo tỷ lệ ảnh vệ tinh, có thể lệch vài phần trăm. Đo một cạnh dài tại chỗ rồi nhập lại."))
+    assumed = [o for o in req.obstacles if o.height_assumed]
+    if assumed:
+        items.append(ReviewItem(id="assumed_heights", label="Chiều cao vật cản", status="WARN", detail=f"{len(assumed)} vật dùng chiều cao giả định. Đo những vật gần mái và ở phía có nắng trước."))
     items.append(ReviewItem(id="visit", label="Khảo sát hiện trường", status="PASS" if s.site_visit else "WARN",
                             detail="Đã khảo sát tại chỗ." if s.site_visit else
                             "Đây là thiết kế sơ bộ từ ảnh. Trước khi ký hợp đồng cần khảo sát: kết cấu, chống thấm, điện áp lưới lúc trưa, vị trí tủ điện, tiếp địa."))

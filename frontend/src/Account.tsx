@@ -85,13 +85,11 @@ export default function Account(){
  async function logout(){authBusy.current=true;authSequence.current++;setBusy(true);setError('');try{await accountRequest('logout',{});setDraftOwner(null);setUser(null);notifyAccountChange()}catch(e){setError((e as Error).message)}finally{authBusy.current=false;setBusy(false)}}
  if(!ready)return <p className="account-loading" role="status">Đang kiểm tra tài khoản…</p>
  return <>
-  <div className="account-shell"><section className="account-bar" aria-label="Tài khoản">
-   <span>{user?user.email:'Chế độ khách · đăng nhập để lưu lịch sử riêng'}</span>
-   <PlanCenter signedIn={!!user} onLogin={()=>{setMode('register');setError('')}}/>
-   {user?<button className="button secondary small" disabled={busy} onClick={logout}>Đăng xuất</button>:<button className="button secondary small" onClick={()=>{setMode('login');setError('')}}>Đăng nhập / Đăng ký</button>}
+  <App key={user?.id??'guest'} account={<section className="ed-account" aria-label="Tài khoản">
    {error&&!mode&&<span role="alert">{error}</span>}
-  </section></div>
-  <App key={user?.id??'guest'}/>
+   <PlanCenter signedIn={!!user} onLogin={()=>{setMode('register');setError('')}}/>
+   {user?<><span className="who" title={user.email}>{user.email}</span><button className="ed-btn" disabled={busy} onClick={logout}>Đăng xuất</button></>:<button className="ed-btn" title="Đăng nhập để lưu lịch sử riêng" onClick={()=>{setMode('login');setError('')}}>Đăng nhập</button>}
+  </section>}/>
   {mode&&<AuthDialog busy={busy} onDismiss={closeAuth}>
    <form className="account-form" aria-busy={busy} onSubmit={submit}>
     <h2 id="account-title">{mode==='login'?'Đăng nhập':'Tạo tài khoản'}</h2>

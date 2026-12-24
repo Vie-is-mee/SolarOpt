@@ -29,7 +29,10 @@ Bố trí điện mặt trời áp mái đòi hỏi xem xét đồng thời di�
 
 | Nhóm chức năng | Mô tả |
 | --- | --- |
-| Tiếp nhận dữ liệu | Nhập ảnh chụp mái, bản vẽ hoặc ảnh một phần mái; bổ sung vị trí địa lý và kích thước thực tế. |
+| Tìm nhà trên bản đồ | Gõ địa chỉ, dán tọa độ hoặc link Google Maps; bản đồ vệ tinh trong ứng dụng phóng tới căn nhà. Kéo khung quanh mái để tự dò biên, hoặc bấm vào nền nhà có sẵn trên OpenStreetMap. Quét cây xanh và nhà xung quanh để tính bóng. |
+| Tự đọc mái từ ảnh | Sau khi có biên mái, mô hình riêng của SolarOpt đọc các mặt mái dốc, vật trên mái, cây, nhà bên và ước tính chiều cao từ ảnh vệ tinh; nền nhà trên bản đồ được nắn cho khớp ảnh. Mọi kết quả là đề xuất để kỹ sư sửa và duyệt. |
+| Ảnh drone, bản vẽ | Vẫn nhập được ảnh chụp mái, bản vẽ hoặc ảnh một phần mái khi cần độ chính xác cao hơn ảnh vệ tinh. |
+| Một màn hình làm việc | Vẽ, sửa, xếp pin, xoay 3D ngay trên bản đồ; phần điện, tài chính và bàn giao mở bên phải. Mặt trời và bóng theo thời gian thực tại vị trí công trình, xem thử được giờ và mùa khác. |
 | Hiệu chỉnh bản vẽ | Chỉnh biên mái đa giác, vùng mái cao/thấp, khoảng trống, vật cản, hướng nhà (8 hướng hoặc từng độ, mặt mái xoay theo) và công trình lân cận. Dựng mái theo dạng (bằng, một dốc, chữ A, 4 dốc, vòm cung, vòm parabol với số dải tự chọn) và ghép mái nhiều cấp: thêm mái phụ chồng lên một vùng của mái chính, lặp lại cho cấp tiếp theo. Thư viện 25 vật thể trên mái và quanh nhà. |
 | Phân tích ảnh có hỗ trợ AI | Tích hợp tùy chọn dịch vụ nhận diện ảnh để gợi ý biên mái và vật cản; người dùng xác nhận trước khi sử dụng. |
 | Mô phỏng nắng và bóng che | Tính vị trí mặt trời theo địa điểm và thời gian; biểu đồ quỹ đạo mặt trời của vị trí (hạ chí, xuân phân, đông chí) chồng lên hướng nhà, kèm khoảng thời gian mặt trời buổi trưa ở phía Bắc; bóng che từng tấm theo giờ. Sản lượng dùng năm khí tượng điển hình PVGIS (mây, mùa mưa, nhiệt độ theo giờ) và bảng tổn thất chi tiết; khi không có mạng dùng mô hình trời quang. |
@@ -42,15 +45,17 @@ Bố trí điện mặt trời áp mái đòi hỏi xem xét đồng thời di�
 
 ### Quy trình sử dụng
 
-1. **Nhập dữ liệu:** Cung cấp ảnh mái hoặc bản vẽ, tọa độ và các số đo thực tế.
-2. **Xác nhận hình học:** Chỉnh đường biên, vật cản, cao độ và hướng của bản vẽ.
-3. **Mô phỏng điều kiện chiếu sáng:** Xem vị trí mặt trời, bóng che và phân bố bức xạ theo thời gian.
-4. **Tính toán phương án:** Tạo và so sánh các cách bố trí tấm pin dựa trên dữ liệu đã xác nhận.
-5. **Kiểm tra và bàn giao:** Thiết kế điện (chuỗi, inverter, vật tư), đánh giá ràng buộc, thử tình huống sai số, lưu bản duyệt sơ bộ và xuất kết quả.
+1. **Tìm căn nhà:** Gõ địa chỉ hoặc dán tọa độ.
+2. **Khoanh mái:** Kéo khung quanh mái, chỉnh các góc, nhập một cạnh đo thực tế nếu có.
+3. **Quét xung quanh:** Lấy cây và nhà bên cạnh, chỉnh chiều cao các vật gần mái, rồi xác nhận mặt bằng.
+4. **Xếp tấm pin:** So sánh các mục tiêu, thêm hoặc bớt từng tấm; khi mặt bằng đổi thì cập nhật mà vẫn giữ tấm cũ.
+5. **Kiểm tra và bàn giao:** Thiết kế điện, dự toán, thử sai số, lưu bản duyệt và xuất báo cáo.
+
+Nút chính ở góc phải thanh công cụ luôn là việc cần làm tiếp theo.
 
 Quy trình nhập tay và dự án mẫu vẫn sử dụng được khi chưa cấu hình dịch vụ AI.
 
-**Chế độ demo** (nút *Demo* ở tiêu đề dự án) hiện kịch bản trình bày từng bước và phát lại kết quả AI thật đã ghi cho ảnh drone mẫu và khách mẫu, có nhãn ghi rõ ngày, mô hình và thời gian của lần gọi thật; đầu vào khác vẫn gọi AI trực tiếp. Xem [kịch bản demo](docs/DEMO_SCRIPT.md).
+**Chế độ demo** (mục *Kịch bản trình bày* trong menu góc trái) hiện kịch bản trình bày từng bước và phát lại kết quả AI thật đã ghi cho ảnh drone mẫu và khách mẫu, có nhãn ghi rõ ngày, mô hình và thời gian của lần gọi thật; đầu vào khác vẫn gọi AI trực tiếp. Xem [kịch bản demo](docs/DEMO_SCRIPT.md).
 
 ## Kiến trúc hệ thống
 
@@ -61,9 +66,11 @@ SolarOpt sử dụng giao diện web kết nối đến máy chủ Python. Việ
 | Giao diện | React 19, TypeScript, Vite 8 | Nhập dữ liệu, biên tập bản vẽ và hiển thị kết quả. |
 | Máy chủ | Python, FastAPI | Cung cấp các chức năng xử lý và giao tiếp với giao diện. |
 | Xử lý ảnh | OpenCV, Pillow | Hỗ trợ tách biên và xử lý dữ liệu ảnh. |
+| Đọc mái từ ảnh | Mạng U-Net tự huấn luyện (`ml/roofsense`), chạy bằng OpenCV trên CPU | Biên mái, hướng dốc, vật trên mái, cây, nhà bên, chiều cao ước tính. |
 | Hình học và tối ưu | Shapely, Google OR-Tools | Kiểm tra hình học, tạo và lựa chọn vị trí bố trí tấm pin. |
 | Mô phỏng nắng | pvlib | Tính vị trí mặt trời và các đại lượng bức xạ sử dụng trong mô phỏng. |
 | Lưu trữ | SQLite | Lưu lịch sử phiên bản tại máy chủ. |
+| Bản đồ | MapLibre GL, ảnh vệ tinh Esri, OpenStreetMap (Photon, Overpass) | Ảnh nền, tìm địa chỉ, nền nhà xung quanh. |
 | Dữ liệu bổ sung | PVGIS | Năm khí tượng điển hình (TMY) của vị trí, gộp theo tháng × giờ và lưu trong dự án. |
 | Nhận diện ảnh | Groq, Ollama hoặc Gemini | Tích hợp tùy chọn theo cấu hình máy chủ. |
 
@@ -127,6 +134,21 @@ npm.cmd run dev -- --host 127.0.0.1
 ```
 
 Nếu đã tạo và cấu hình `backend/.env`, không ghi đè tệp này khi cài đặt lại.
+
+## Cấu hình bản đồ
+
+Bản đồ chạy ngay không cần khóa. Khi dùng thật, tạo khóa tại [ArcGIS Location Platform](https://location.arcgis.com) với quyền *Basemaps* và *Geocoding*, rồi dán vào `backend/.env`:
+
+```dotenv
+ARCGIS_API_KEY=your_api_key
+```
+
+Khởi động lại máy chủ. Trên Render, thêm cùng biến này ở mục Environment. Trình duyệt nhìn thấy khóa này, nên giới hạn khóa theo địa chỉ web của bạn.
+
+- Có ảnh riêng (ảnh drone ghép, nhà cung cấp khác) thì đặt `MAP_TILE_URL` dạng `https://…/{z}/{x}/{y}.jpg`.
+- Không dùng ảnh Google Maps: [chính sách Map Tiles](https://developers.google.com/maps/documentation/tile/policies) cấm vẽ lại hoặc số hóa từ ảnh vệ tinh của họ. Vẫn dán được link Google Maps để lấy tọa độ.
+- Trước khi bán thương mại, đọc điều khoản Esri về việc vẽ lại từ World Imagery cho gói bạn dùng. Ảnh drone tự chụp không vướng điều khoản này.
+- Kích thước lấy theo tỷ lệ ảnh vệ tinh có thể lệch vài phần trăm; chiều cao cây và nhà bên cạnh là giả định. Báo cáo ghi rõ những số cần đo lại.
 
 ## Cấu hình AI (tùy chọn)
 

@@ -72,8 +72,8 @@ export function assetModel(o:Obstacle,base:number,m:AssetMats,prism:()=>THREE.Ob
   case 'ac':{add(new THREE.BoxGeometry(w,h,d),m.white,0,h/2);const fan=add(new THREE.CylinderGeometry(Math.min(h,w)*.36,Math.min(h,w)*.36,.02,24),m.dark,w*.18,h/2,d/2+.011);fan.rotation.x=Math.PI/2;break}
   case 'stair':{add(new THREE.BoxGeometry(w,h,d),m.facade,0,h/2);add(new THREE.BoxGeometry(w*1.04,.12,d*1.04),m.cap,0,h+.06);add(new THREE.BoxGeometry(.9,2.1,.04),m.dark,0,1.05,d/2+.02);break}
   case 'skylight':add(new THREE.BoxGeometry(w,h*.5,d),m.concrete,0,h*.25);add(new THREE.BoxGeometry(w*.92,h*.5,d*.92),m.glass,0,h*.75);break
-  case 'tree_round':{add(new THREE.CylinderGeometry(.14,.22,h*.45,8),m.trunk,0,h*.225)
-   const canopy=add(new THREE.IcosahedronGeometry(.5,1),m.leaf,0,h*.62);canopy.scale.set(w,h*.62,d)
+  case 'tree_round':{const clear=Math.min(o.clear_height_m||0,h*.8),low=clear||h*.31,crown=h-low;add(new THREE.CylinderGeometry(.14,.22,low+crown*.3,8),m.trunk,0,(low+crown*.3)/2)
+   const canopy=add(new THREE.IcosahedronGeometry(.5,1),m.leaf,0,low+crown*.45);canopy.scale.set(w,crown*.9,d)
    const top=add(new THREE.IcosahedronGeometry(.5,1),m.leaf2,w*.12,h*.8,-d*.08);top.scale.set(w*.62,h*.34,d*.62);break}
   case 'tree_cone':add(new THREE.CylinderGeometry(.1,.16,h*.25,8),m.trunk,0,h*.125);add(new THREE.ConeGeometry(Math.min(w,d)/2,h*.55,10),m.leaf,0,h*.48);add(new THREE.ConeGeometry(Math.min(w,d)/2.6,h*.4,10),m.leaf2,0,h*.78);break
   case 'tree_palm':{add(new THREE.CylinderGeometry(.11,.17,h*.88,8),m.trunk,0,h*.44)
