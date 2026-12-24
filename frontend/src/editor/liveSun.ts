@@ -6,6 +6,14 @@ import {panelCorners} from '../layoutMeasurements'
 export type Clock={date:string;hour:number}
 export function localClock(now:Date,tz=7):Clock{const t=new Date(now.getTime()+tz*3600_000)
  return {date:t.toISOString().slice(0,10),hour:t.getUTCHours()+t.getUTCMinutes()/60}}
+/** Darkness over the whole earth at an instant, as a Web-Mercator picture (transparent by day, soft through twilight). */
+export function nightCanvas(canvas:HTMLCanvasElement,when:Date){const W=canvas.width=360,H=canvas.height=360,g=canvas.getContext('2d')!,image=g.createImageData(W,H),D=Math.PI/180
+ const c=localClock(when,0),noon=solarPosition(0,0,c.date,c.hour,0),decl=noon.decl*D
+ // At latitude 0, longitude 0 the hour angle follows from altitude and side of the sky.
+ const ha=Math.acos(Math.max(-1,Math.min(1,Math.sin(noon.alt*D)/Math.cos(decl))))*(noon.az<180?-1:1)
+ for(let y=0;y<H;y++){const lat=Math.atan(Math.sinh(Math.PI*(1-2*(y+.5)/H))),a=Math.sin(lat)*Math.sin(decl),b=Math.cos(lat)*Math.cos(decl)
+  for(let x=0;x<W;x++){const alt=a+b*Math.cos(ha+((x+.5)/W*360-180)*D),t=Math.max(0,Math.min(1,(.08-alt)/.34)),o=(y*W+x)*4;image.data[o]=5;image.data[o+1]=12;image.data[o+2]=30;image.data[o+3]=255*t*t*(3-2*t)}}
+ g.putImageData(image,0,0)}
 /** Six-minute steps: the sun moves 1,5° at most, and the server is not asked again every minute. */
 export const steady=(c:Clock):Clock=>({date:c.date,hour:Math.min(23.9,Math.round(c.hour*10)/10)})
 export const hourText=(h:number)=>{const m=Math.round(h*60);return `${String(Math.floor(m/60)%24).padStart(2,'0')}:${String(m%60).padStart(2,'0')}`}

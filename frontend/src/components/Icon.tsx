@@ -1,6 +1,7 @@
 export function Icon({name,size=20,...props}:{name:string;size?:number;className?:string}){
   const paths:Record<string,React.ReactNode>={
     sun:<><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></>,
+    irradiance:<><path d="M12 3v3M4.9 5.9 7 8M19.1 5.9 17 8M8.5 11.5a3.5 3.5 0 0 1 7 0"/><path d="m3 20 3-5h12l3 5H3Zm6-5-1 5m7-5 1 5"/></>,
     grid:<><rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/></>,
     roof:<><path d="m2 11 10-8 10 8M5 9v12h14V9M9 21v-7h6v7"/></>,
     upload:<><path d="M12 16V3m-5 5 5-5 5 5M4 15v5a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-5"/></>,

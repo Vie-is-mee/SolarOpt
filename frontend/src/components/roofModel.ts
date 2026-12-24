@@ -193,12 +193,22 @@ export function outdoorEnvironment(renderer:THREE.WebGLRenderer,sky:THREE.Textur
 export type ModelAssets=Record<'facade'|'neighbour'|'plinth'|'cells'|'sky'|'ground'|'concrete'|'sheet'|'sheetBump',THREE.Texture>
 export const modelAssets=():ModelAssets=>({facade:facadeTexture(PALETTE.plaster),neighbour:facadeTexture(PALETTE.neighbour),plinth:plinthTexture(),cells:cellTexture(),sky:skyTexture(),ground:groundTexture(),concrete:concreteTexture(),sheet:sheetTexture(false),sheetBump:sheetTexture(true)})
 
+/** Satellite square around the roof: its texture, side length and lower-left corner in the roof frame, metres. */
+export type Around={tex:THREE.Texture;side:number;x0:number;y0:number}
+/** A flat lid over a footprint showing the part of a picture that lies there. */
+function lid(pts:{x:number;y:number}[],z:number,mat:THREE.Material,uvOf:(x:number,y:number)=>[number,number]){
+ const g=new THREE.ShapeGeometry(new THREE.Shape(pts.map(p=>new THREE.Vector2(p.x,p.y)))),at=g.attributes.position,uv=g.attributes.uv as THREE.BufferAttribute
+ for(let i=0;i<at.count;i++)uv.setXY(i,...uvOf(at.getX(i),at.getY(i)))
+ g.rotateX(-Math.PI/2);g.translate(0,z,0);const mesh=new THREE.Mesh(g,mat);mesh.receiveShadow=true;return mesh}
+
 /** Fills `content` with the model in the roof frame; returns the glass mesh of each panel. */
-export function buildModel(content:THREE.Group,assets:ModelAssets,{config,obstacles,scene,design,photo,loss}:{config:Config;obstacles:Obstacle[];scene:Scene|null;design:Design|null;photo:THREE.Texture|null;loss:boolean}){
+export function buildModel(content:THREE.Group,assets:ModelAssets,{config,obstacles,scene,design,photo,loss,heat=null,around=null}:{config:Config;obstacles:Obstacle[];scene:Scene|null;design:Design|null;photo:THREE.Texture|null;loss:boolean;heat?:THREE.Texture|null;around?:Around|null}){
   const rot=config.north_rotation_deg,faces=(scene?.faces||[]) as Face[],outline=scene?.roof_polygons||[],A=assets
   // The roof photo (satellite / drone crop aligned to the roof frame) is kept as-is so the engineer sees the
   // real objects; without a photo, flat faces get weathered concrete and sloped faces a ribbed steel sheet.
   const photoMat=photo?new THREE.MeshStandardMaterial({map:photo,roughness:.92}):null
+  // Sunlight view: the colours are data, so no lamp, shadow or tone curve may change them; pale edges keep the shape readable.
+  const heatMat=heat?new THREE.MeshBasicMaterial({map:heat,toneMapped:false,side:THREE.DoubleSide}):null,edgeMat=new THREE.LineBasicMaterial({color:0xffffff,transparent:true,opacity:.7,toneMapped:false})
   const concreteMat=new THREE.MeshStandardMaterial({map:A.concrete,roughness:.95})
   const sheetMat=new THREE.MeshStandardMaterial({map:A.sheet,bumpMap:A.sheetBump,bumpScale:3,roughness:.45,metalness:.45})
   const facadeMat=new THREE.MeshStandardMaterial({map:A.facade,roughness:.9,side:THREE.DoubleSide}),plinthMat=new THREE.MeshStandardMaterial({map:A.plinth,roughness:1,side:THREE.DoubleSide})
@@ -206,7 +216,8 @@ export function buildModel(content:THREE.Group,assets:ModelAssets,{config,obstac
   const parapetMat=new THREE.MeshStandardMaterial({color:PALETTE.parapet,roughness:.9}),capMat=new THREE.MeshStandardMaterial({color:PALETTE.cap,roughness:.8})
   for(const f of faces){
    const sloped=(f.tilt_deg||0)>3
-   content.add(roofSurface(f,rot,config,photoMat??(sloped?sheetMat:concreteMat),photoMat?'photo':sloped?'sheet':'tile'))
+   content.add(roofSurface(f,rot,config,heatMat??photoMat??(sloped?sheetMat:concreteMat),heatMat||photoMat?'photo':sloped?'sheet':'tile'))
+   if(heatMat)for(const region of f.regions||f.polygons.map(p=>({boundary:p,openings:[]})))for(const ring of [region.boundary,...region.openings])content.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(ring.map(([x,y])=>v3(x,y,zOn(f,x,y,rot)+.02))),edgeMat))
    const {facade,plinth}=wallQuads(f,rot,outline)
    for(const [g,m] of [[facade,facadeMat],[plinth,plinthMat]] as const){const mesh=new THREE.Mesh(g,m);mesh.castShadow=true;mesh.receiveShadow=true;content.add(mesh)}
    if(!f.id.startsWith('top-'))content.add(parapet(f,rot,outline,parapetMat,capMat))
@@ -215,6 +226,8 @@ export function buildModel(content:THREE.Group,assets:ModelAssets,{config,obstac
   const levels=new Map((scene?.obstacle_elevations||[]).map(e=>[e.id,e]))
   const obstacleMat=new THREE.MeshStandardMaterial({color:PALETTE.concrete,roughness:.85}),steelMat=new THREE.MeshStandardMaterial({color:PALETTE.steel,roughness:.3,metalness:.7})
   const neighbourMat=new THREE.MeshStandardMaterial({map:A.neighbour,roughness:.9})
+  // With the real picture on their roofs, neighbours need no drawn windows: plain walls let the house being designed stand out.
+  const aroundMat=around?new THREE.MeshStandardMaterial({map:around.tex,roughness:.95}):null,plainWall=new THREE.MeshStandardMaterial({color:0xd8d3c8,roughness:.95})
   const assetMats:AssetMats={concrete:obstacleMat,steel:steelMat,dark:new THREE.MeshStandardMaterial({color:0x3a4046,roughness:.6}),white:new THREE.MeshStandardMaterial({color:0xeef0ee,roughness:.5}),
    glass:new THREE.MeshPhysicalMaterial({color:0x8fb5c9,roughness:.08,metalness:0,transparent:true,opacity:.75}),trunk:new THREE.MeshStandardMaterial({color:0x6b4f36,roughness:1}),
    leaf:new THREE.MeshStandardMaterial({color:0x4f7d3a,roughness:.9,flatShading:true}),leaf2:new THREE.MeshStandardMaterial({color:0x6b9a45,roughness:.9,flatShading:true}),facade:neighbourMat,cap:capMat}
@@ -224,7 +237,9 @@ export function buildModel(content:THREE.Group,assets:ModelAssets,{config,obstac
    if(o.scope==='neighbor'&&o.kind){own.add(assetModel(o,base,assetMats,()=>prism(footprint(o),base,o.height_m,neighbourMat)));continue}
    if(o.scope==='neighbor'){
     // Neighbour: facade-textured block (UV in metres for one window per bay and floor) with a roof cap.
-    const pts=footprint(o),mesh=prism(pts,base,o.height_m,neighbourMat)
+    const pts=footprint(o)
+    if(aroundMat&&around){own.add(prism(pts,base,o.height_m,plainWall),lid(pts,base+o.height_m+.03,aroundMat,(x,y)=>[(x-around.x0)/around.side,(y-around.y0)/around.side]));continue}
+    const mesh=prism(pts,base,o.height_m,neighbourMat)
     const uv=mesh.geometry.attributes.uv as THREE.BufferAttribute;for(let i=0;i<uv.count;i++)uv.setXY(i,uv.getX(i)/BAY,uv.getY(i)/FLOOR)
     own.add(mesh,prism(pts,base+o.height_m,.25,capMat))
    }else{
@@ -234,6 +249,8 @@ export function buildModel(content:THREE.Group,assets:ModelAssets,{config,obstac
     const low=lv?.roof_min_m??base,seat=lv?.roof_max_m??lv?.base_max_m??base
     if(seat-low>.01)own.add(prism(footprint(o),low,seat-low,obstacleMat))
     own.add(assetModel(o,seat,assetMats,()=>prism(footprint(o),seat,o.height_m,o.shape==='ellipse'?steelMat:obstacleMat)))
+    // An object read from the picture shows what it looks like from above.
+    if(photoMat&&!heatMat&&!o.kind)own.add(lid(footprint(o),seat+o.height_m+.02,photoMat,(x,y)=>[x/config.roof_width_m,y/config.roof_height_m]))
    }
   }
   // Solar glass: low roughness and the outdoor environment give real sky reflections; no clear-coat
@@ -242,10 +259,13 @@ export function buildModel(content:THREE.Group,assets:ModelAssets,{config,obstac
   const byColour=new Map<string,THREE.Material>()
   const lossMat=(pct:number)=>{const c=lossColor(Math.round(pct*2)/2);if(!byColour.has(c))byColour.set(c,new THREE.MeshStandardMaterial({color:c,roughness:.55,emissive:c,emissiveIntensity:.18,side:THREE.DoubleSide}));return byColour.get(c)!}
   const panelMats:PanelMats={back:new THREE.MeshStandardMaterial({color:0xc9d0d6,roughness:.5,metalness:.4}),post:new THREE.MeshStandardMaterial({color:0x9aa3aa,metalness:.6,roughness:.4})}
+  const panelEdge=new THREE.LineBasicMaterial({color:0x0b1828,toneMapped:false})
   const faceById=new Map(faces.map(f=>[f.id,f]))
   const faceAt=(x:number,y:number)=>faces.find(f=>(f.regions||[]).some(r=>inside([x,y],r.boundary)&&!r.openings.some(h=>inside([x,y],h))))
   const glass:THREE.Mesh[]=[]
   ;(design?.panels||[]).forEach((p,i)=>{const id=p.face_id,model=panelModel(p,i,(id&&faceById.get(id))||faceAt(p.x+p.width_m/2,p.y+p.height_m/2),config,scene,loss?lossMat(p.shading_loss_pct):glassMat,panelMats)
-   glass[i]=model.userData.glass;content.add(model)})
+   glass[i]=model.userData.glass;content.add(model)
+   if(heatMat){const top=glass[i].geometry,at=top.attributes.position,uv=top.attributes.uv as THREE.BufferAttribute;for(let k=0;k<at.count;k++)uv.setXY(k,at.getX(k)/config.roof_width_m,-at.getZ(k)/config.roof_height_m)
+    glass[i].material=heatMat;model.add(new THREE.LineSegments(new THREE.EdgesGeometry(top),panelEdge))}})
   return glass
 }

@@ -105,6 +105,10 @@ def match_panels_1to1(old_panels, new_panels, tol=.02) -> list[tuple[int, int, f
 # energy score, so it never gives up more than that to move a panel.
 PLACEMENT_WEIGHT = .003
 
+ASKEW = .97
+# A panel standing on its own needs its own rails and clamps: it counts for less when grids are compared.
+LOOSE = .6
+
 SHADING_LIMITS = {'max_energy': 70, 'min_cost': 70, 'robust': 10, 'balanced': 18, 'durability': 10}
 
 
@@ -143,6 +147,7 @@ def search_layouts(req, ctx, shade_contexts, *, budget_seconds=25., diagnostics=
         angles=[cfg.layout_angle_deg%180]
     if cfg.layout_angle_deg is None:
         angles=sorted(set(angles+[p.rotation_deg%180 for p in req.previous_panels]))
+    square_on=set(angles)
     margin=cfg.setback_m+cfg.layout_edge_reserve_m
     regions=installable_regions(ctx.surfaces,margin)
     # Obstacle tops and sloped faces get their own grid: tops sit inside a blocked footprint, and on a
@@ -165,11 +170,17 @@ def search_layouts(req, ctx, shade_contexts, *, budget_seconds=25., diagnostics=
             sx,sy=spec.width_m+cfg.panel_gap_m,spec.height_m+cfg.panel_gap_m
             if robust:sx+=spec.width_m*.01;sy+=spec.height_m*.01
             phases=([(0,0),(.5,0),(0,.5),(.5,.5)] if not refined else [(x,y) for x in (0,.25,.5,.75) for y in (0,.25,.5,.75)])
+            centred=set()
             # A narrow face may fit panels only at a phase absent from the
             # whole-roof grid. Try face-aligned origins, still as separate grids.
             for _, region in surfaces[:8]:
                 if region.is_empty:continue
-                left,bottom,_,_=rotate(region,-angle,origin=(0,0)).bounds
+                left,bottom,right,top=rotate(region,-angle,origin=(0,0)).bounds
+                # Same margin on both sides of the face, the way an installer sets out the first row.
+                even=lambda low,high,step,size:low+max(0,(high-low-(int((high-low-size+1e-7)//step)*step+size))/2) if high-low>=size else low
+                middle=(((even(left,right,sx,spec.width_m)-anchorx)%sx)/sx,((even(bottom,top,sy,spec.height_m)-anchory)%sy)/sy)
+                centred.add(middle)
+                if not any(abs(middle[0]-x)<1e-7 and abs(middle[1]-y)<1e-7 for x,y in phases):phases.append(middle)
                 phase=(((left+1e-6-anchorx)%sx)/sx,((bottom+1e-6-anchory)%sy)/sy)
                 if not any(abs(phase[0]-x)<1e-7 and abs(phase[1]-y)<1e-7 for x,y in phases):
                     phases.append(phase)
@@ -218,6 +229,12 @@ def search_layouts(req, ctx, shade_contexts, *, budget_seconds=25., diagnostics=
                 trials.append(dict(search_stage='refined' if refined else 'coarse',angle_deg=angle,offset_x_m=round(fx*sx,4),offset_y_m=round(fy*sy,4),
                     candidate_count=len(candidates),geometry_candidate_count=geometry_count,shading_rejected_count=shade_rejected,robustness_rejected_count=robust_rejected,target_met=target_met,panel_count=len(selected),annual_energy_kwh=round(sum(p.annual_energy_kwh for p in selected),1),
                     objective_score=value/100,selected=False))
+                # Between near-equal grids the evenly spaced one wins.
+                if req.objective!='min_cost':
+                    if len(selected)==len(candidates):rank=(value-LOOSE*sum(score(req,p) for p in _loose(selected)),)
+                    if (fx,fy) in centred:rank=(rank[0]*1.002,)
+                # Rows askew to the roof edge look wrong and are harder to fix: only for a real gain.
+                if angle not in square_on and req.objective!='min_cost':rank=(rank[0]*ASKEW,)
                 if best_rank is None or rank>best_rank:
                     best,best_rank,best_index=candidates,rank,index
             # Refine only after evaluating all coarse grids. Keep their winner.
@@ -239,6 +256,12 @@ def search_layouts(req, ctx, shade_contexts, *, budget_seconds=25., diagnostics=
         diagnostics.update(positions=visited, elapsed_ms=round((perf_counter()-started)*1000), obstacle_top_candidates=len(extra))
     trials[best_index]['selected']=True
     return best+extra,trials
+
+
+def _loose(panels):
+    """Panels of one grid with no neighbour on any side."""
+    at={tuple(map(int,p.id.split('r',1)[1].split('c'))):p for p in panels}
+    return [p for (r,c),p in at.items() if not any(q in at for q in ((r-1,c),(r+1,c),(r,c-1),(r,c+1)))]
 
 
 def _evaluate_grid(spec,ctx,surfaces,energy_context,angle,co,si,startx,starty,sx,sy,limitx,limity):

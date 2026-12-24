@@ -17,7 +17,7 @@ import type {Slot} from './panelGrid'
 
 type Move={id:string;x:number;y:number}
 export type StageProps={map:GeoMap;config:Config;obstacles:Obstacle[];scene:Scene|null;design:Design|null;stale:boolean;selected:string|null;tool:Tool;layers:Layers;hasRoof:boolean
- editable:boolean;panelsEditable:boolean;photo:string|null;buildings:Building[];pin:LngLat|null;slots:Slot[];highlight:string[];clock:{date:string;hour:number}
+ heat:string|null;editable:boolean;panelsEditable:boolean;photo:string|null;buildings:Building[];pin:LngLat|null;slots:Slot[];highlight:string[];clock:{date:string;hour:number}
  onSelect:(id:string|null)=>void;onTool:(t:Tool)=>void;onNotice:(t:string)=>void;onBuilding:(b:Building)=>void;onBox:(ring:LngLat[])=>void;onRoof:(ring:Point[])=>void;onEdge:(index:number,length:number)=>void
  onGeometry:(p:Partial<Config>)=>void;onAddPolygon:(p:Point[])=>void;onPlace:(p:Preset,at:Point,size?:number)=>void;onPatch:(id:string,p:Partial<Obstacle>)=>void;onMoveMany:(m:Move[])=>void;onDeleteMany:(ids:string[])=>void;onPaste:(o:Obstacle[],n:number)=>string[]
  onEditStart:()=>void;onEditEnd:()=>void;onPanelsMove:(m:Move[])=>void;onPanelsDelete:(ids:string[])=>void;onAddPanel:(s:Slot)=>void;onMoveHouse:(dx:number,dy:number,turn:number)=>void}
@@ -28,7 +28,7 @@ const line=(p:Point[])=>p.map(v=>`${v.x},${v.y}`).join(' ')
 let copied:Obstacle[]=[],pasteCount=0
 
 /** Everything that does not change while the map moves; the parent <g> carries the transform. */
-const Drawing=memo(function Drawing({config,obstacles,scene,design,stale,selected,picked,layers,hasRoof,photo,highlight,roof,draftPanel,live}:{config:Config;obstacles:Obstacle[];scene:Scene|null;design:Design|null;stale:boolean;selected:string|null;picked:string[];layers:Layers;hasRoof:boolean;photo:string|null;highlight:string[];roof:Point[];draftPanel:Move|null;live:boolean}){
+const Drawing=memo(function Drawing({config,obstacles,scene,design,stale,selected,picked,layers,hasRoof,photo,highlight,roof,draftPanel,live,heat}:{heat:string|null;config:Config;obstacles:Obstacle[];scene:Scene|null;design:Design|null;stale:boolean;selected:string|null;picked:string[];layers:Layers;hasRoof:boolean;photo:string|null;highlight:string[];roof:Point[];draftPanel:Move|null;live:boolean}){
  const holes=config.roof_openings||[],roofPath=pathOf(roof)+holes.map(pathOf).join(''),usable=scene?.usable_polygons.map(p=>'M'+p.map(v=>v.join(',')).join('L')+'Z').join('')||''
  return <>
   <defs><clipPath id="ed-roof-clip"><path d={roofPath} clipRule="evenodd"/></clipPath>
@@ -41,17 +41,17 @@ const Drawing=memo(function Drawing({config,obstacles,scene,design,stale,selecte
    {(config.roof_faces||[]).map(f=><path key={f.id} data-hit={'face:'+f.id} d={pathOf(f.polygon)} className={`ed-face${selected==='face:'+f.id?' on':''}`}/>)}
    {holes.map((h,i)=><path key={i} d={pathOf(h)} className="ed-hole" pointerEvents="none"/>)}
    <g clipPath="url(#ed-roof-clip)" pointerEvents="none">
-    {layers.heat&&scene?.cells.map((c,i)=><rect key={i} x={c.x} y={c.y} width={c.width_m+.02} height={c.height_m+.02} fill={`hsl(${15+Math.min(1,c.irradiance_w_m2/1000)*40},88%,${c.shade_fraction>.8?42:60}%)`} opacity=".72"/>)}
-    {layers.shadows&&live&&scene?.shadows.flatMap(s=>(s.regions||s.polygons.map(boundary=>({boundary,openings:[] as number[][][]}))).map((r,i)=><path key={s.id+i} d={[r.boundary,...r.openings].map(q=>'M'+q.map(v=>v.join(',')).join('L')+'Z').join('')} fillRule="evenodd" fill={selected===s.id?'#7a3d00':'#04121c'} fillOpacity=".46"/>))}
+    {heat&&<image href={heat} x="0" y={-config.roof_height_m} width={config.roof_width_m} height={config.roof_height_m} transform="scale(1,-1)" preserveAspectRatio="none" opacity=".9"/>}
+    {layers.shadows&&!heat&&live&&scene?.shadows.flatMap(s=>(s.regions||s.polygons.map(boundary=>({boundary,openings:[] as number[][][]}))).map((r,i)=><path key={s.id+i} d={[r.boundary,...r.openings].map(q=>'M'+q.map(v=>v.join(',')).join('L')+'Z').join('')} fillRule="evenodd" fill={selected===s.id?'#7a3d00':'#04121c'} fillOpacity=".46"/>))}
    </g></g>}
   {design?.panels.map((p0,i)=>{const p=draftPanel?.id===p0.id?{...p0,...draftPanel}:p0,bad=highlight.includes(p.id);return <g key={p.id} data-hit={'panel:'+p.id} className={`ed-panel${selected==='panel:'+p.id?' on':''}${bad?' bad':''}${p.preserved?' kept':''}${stale?' stale':''}`} transform={`rotate(${p.rotation_deg||0} ${p.x+p.width_m/2} ${p.y+p.height_m/2})`}>
-   <title>{panelLabel(i)}</title><rect x={p.x} y={p.y} width={p.width_m} height={p.height_m} style={layers.loss?{fill:lossColor(p.shading_loss_pct)}:undefined}/>{!layers.loss&&<rect x={p.x} y={p.y} width={p.width_m} height={p.height_m} fill="url(#ed-cells)" stroke="none" pointerEvents="none"/>}</g>})}
+   <title>{panelLabel(i)}</title><rect x={p.x} y={p.y} width={p.width_m} height={p.height_m} style={heat?{fill:'none'}:layers.loss?{fill:lossColor(p.shading_loss_pct)}:undefined}/>{!layers.loss&&!heat&&<rect x={p.x} y={p.y} width={p.width_m} height={p.height_m} fill="url(#ed-cells)" stroke="none" pointerEvents="none"/>}</g>})}
   {obstacles.map(o=>{const tree=o.kind?.startsWith('tree');return <g key={o.id} data-hit={o.id} className={`ed-object ${tree?'tree':o.scope}${picked.includes(o.id)?' on':''}${o.confirmed?'':' draft'}`} role="button" aria-label={o.label}>
    <title>{`${o.label} · cao ${o.height_m} m`}</title><polygon points={line(footprint(o))}/>{tree&&<circle cx={o.x+o.width_m/2} cy={o.y+o.depth_m/2} r={Math.min(.3,o.width_m/6)} className="trunk"/>}</g>})}
  </>})
 
 export function StageEditor(props:StageProps){
- const {map,config,obstacles,scene,design,stale,selected,tool,layers,hasRoof,editable,panelsEditable,photo,buildings,pin,slots,highlight,clock}=props
+ const {map,config,obstacles,scene,design,stale,selected,tool,layers,hasRoof,editable,panelsEditable,photo,buildings,pin,slots,highlight,clock,heat}=props
  const moves=useMapMoves(map),svg=useRef<SVGSVGElement>(null),live=useRef(props);live.current=props
  const [draft,setDraft]=useState<Partial<Config>|null>(null),[panelDraft,setPanelDraft]=useState<Move|null>(null),[multi,setMulti]=useState<string[]>([]),[node,setNode]=useState<number|null>(null)
  const [points,setPoints]=useState<Point[]>([]),[hover,setHover]=useState<Point|null>(null),[stroke,setStroke]=useState<Point[]|null>(null),[gesture,setGesture]=useState<{a:Point;b:Point}|null>(null),[house,setHouse]=useState<{dx:number;dy:number;turn:number}|null>(null),[edge,setEdge]=useState<number|null>(null)
@@ -187,7 +187,7 @@ export function StageEditor(props:StageProps){
   {layers.outlines&&!catching&&editable&&buildings.map(b=>{const pts=b.ring.map(p=>{const q=map.project(p);return `${q.x},${q.y}`}).join(' ');return <polygon key={b.id} data-hit={'building:'+b.id} points={pts} className={`ed-building${b.contains&&!hasRoof?' here':''}`}><title>{`${b.name||'Nền nhà từ bản đồ'} · ${Math.round(b.area_m2)} m²`}</title></polygon>})}
   {layers.sunPath&&<SunDial map={map} config={config} clock={clock} moves={moves}/>}
   <g transform={matrix} style={{'--u':1/px} as CSSProperties}>
-   <g transform={houseShift}><Drawing config={draft?shaped:config} obstacles={obstacles} scene={scene} design={design} stale={stale} selected={selected} picked={picked} layers={layers} hasRoof={hasRoof} photo={photo} highlight={highlight} roof={roof} draftPanel={panelDraft} live={live2}/></g>
+   <g transform={houseShift}><Drawing config={draft?shaped:config} obstacles={obstacles} scene={scene} design={design} stale={stale} selected={selected} picked={picked} layers={layers} hasRoof={hasRoof} photo={photo} highlight={highlight} roof={roof} draftPanel={panelDraft} live={live2} heat={heat}/></g>
    {tool==='panel'&&slots.map((s,i)=><rect key={`${s.x},${s.y}`} data-hit={'slot:'+i} x={s.x} y={s.y} width={s.width_m} height={s.height_m} transform={`rotate(${s.rotation_deg||0} ${s.x+s.width_m/2} ${s.y+s.height_m/2})`} className="ed-slot"/>)}
    {gesture&&(tool==='select'||tool==='box')&&tool==='select'&&<rect x={Math.min(gesture.a.x,gesture.b.x)} y={Math.min(gesture.a.y,gesture.b.y)} width={Math.abs(gesture.b.x-gesture.a.x)} height={Math.abs(gesture.b.y-gesture.a.y)} className="ed-box"/>}
    {gesture&&preset&&Math.hypot(gesture.b.x-gesture.a.x,gesture.b.y-gesture.a.y)>.25&&<circle cx={gesture.a.x} cy={gesture.a.y} r={Math.hypot(gesture.b.x-gesture.a.x,gesture.b.y-gesture.a.y)} className="ed-box"/>}

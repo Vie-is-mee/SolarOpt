@@ -25,7 +25,7 @@ from app.database import init_db, list_versions, save_version, get_version
 from app.schemas import (
     DesignRequest, DesignResult, RepairRequest, RepairResult, RobustAuditResult, StressRequest, StressResult, StressPreviewRequest,
     SunPosition, SunRequest, VerifyRequest, VerifyResult, VisionResult, IrradianceResult,
-    UncertaintyRequest, UncertaintyResult, SceneRequest, ProjectConfig,
+    UncertaintyRequest, UncertaintyResult, SceneRequest, SunMapRequest, ProjectConfig,
 )
 from app.services.advisor.agent import propose
 from app.services.assistant import AssistantReply, AssistantRequest, answer as assistant_answer
@@ -38,6 +38,7 @@ from app.services.site import SiteReview, SiteReviewRequest, review_site
 from app.services.vision import analyze_images, provider_status, VisionError
 from app.services.object_kinds import resolve_kind, scope_of
 from app.services.scene import simulate_scene
+from app.services.sun_map import sun_map
 from app.services.optimizer import generate_design
 from app.services.solar import fetch_pvgis, sun_position
 from app.services.stress import run_stress_tests, preview_stress
@@ -70,7 +71,7 @@ async def private_responses(request, call_next):
 compute_slots = BoundedSemaphore(max(1, int(os.getenv("SOLAROPT_MAX_COMPUTE", "1"))))
 # Interactive calculations (the shadow scene is requested several times a second while the hour slider
 # plays) wait their turn instead of running side by side in the thread pool: each one allocates a lot.
-light_paths = {"/api/map/trees", "/api/solar/scene", "/api/design/electrical", "/api/site/review", "/api/design/verify", "/api/design/evaluate",
+light_paths = {"/api/map/trees", "/api/map/read", "/api/solar/map", "/api/solar/scene", "/api/design/electrical", "/api/site/review", "/api/design/verify", "/api/design/evaluate",
                "/api/solar/weather", "/api/roof/template", "/api/projects/validate"}
 light_slots = asyncio.Semaphore(max(1, int(os.getenv("SOLAROPT_MAX_LIGHT", "2"))))
 _served = 0
@@ -225,6 +226,11 @@ def assistant_chat(req: AssistantRequest, user=Depends(optional_user)):
 @app.post("/api/solar/scene")
 def solar_scene(req: SceneRequest):
     return simulate_scene(req)
+
+
+@app.post("/api/solar/map")
+def solar_map(req: SunMapRequest):
+    return sun_map(req.config, req.obstacles)
 
 
 @app.post("/api/roof/prepare")

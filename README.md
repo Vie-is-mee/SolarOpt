@@ -30,6 +30,7 @@ Bố trí điện mặt trời áp mái đòi hỏi xem xét đồng thời di�
 | Nhóm chức năng | Mô tả |
 | --- | --- |
 | Tìm nhà trên bản đồ | Gõ địa chỉ, dán tọa độ hoặc link Google Maps; bản đồ vệ tinh trong ứng dụng phóng tới căn nhà. Kéo khung quanh mái để tự dò biên, hoặc bấm vào nền nhà có sẵn trên OpenStreetMap. Quét cây xanh và nhà xung quanh để tính bóng. |
+| Tự đọc mái từ ảnh | Sau khi có biên mái, mô hình riêng của SolarOpt đọc các mặt mái dốc, vật trên mái, cây, nhà bên và ước tính chiều cao từ ảnh vệ tinh; nền nhà trên bản đồ được nắn cho khớp ảnh. Mọi kết quả là đề xuất để kỹ sư sửa và duyệt. |
 | Ảnh drone, bản vẽ | Vẫn nhập được ảnh chụp mái, bản vẽ hoặc ảnh một phần mái khi cần độ chính xác cao hơn ảnh vệ tinh. |
 | Một màn hình làm việc | Vẽ, sửa, xếp pin, xoay 3D ngay trên bản đồ; phần điện, tài chính và bàn giao mở bên phải. Mặt trời và bóng theo thời gian thực tại vị trí công trình, xem thử được giờ và mùa khác. |
 | Hiệu chỉnh bản vẽ | Chỉnh biên mái đa giác, vùng mái cao/thấp, khoảng trống, vật cản, hướng nhà (8 hướng hoặc từng độ, mặt mái xoay theo) và công trình lân cận. Dựng mái theo dạng (bằng, một dốc, chữ A, 4 dốc, vòm cung, vòm parabol với số dải tự chọn) và ghép mái nhiều cấp: thêm mái phụ chồng lên một vùng của mái chính, lặp lại cho cấp tiếp theo. Thư viện 25 vật thể trên mái và quanh nhà. |
@@ -65,6 +66,7 @@ SolarOpt sử dụng giao diện web kết nối đến máy chủ Python. Việ
 | Giao diện | React 19, TypeScript, Vite 8 | Nhập dữ liệu, biên tập bản vẽ và hiển thị kết quả. |
 | Máy chủ | Python, FastAPI | Cung cấp các chức năng xử lý và giao tiếp với giao diện. |
 | Xử lý ảnh | OpenCV, Pillow | Hỗ trợ tách biên và xử lý dữ liệu ảnh. |
+| Đọc mái từ ảnh | Mạng U-Net tự huấn luyện (`ml/roofsense`), chạy bằng OpenCV trên CPU | Biên mái, hướng dốc, vật trên mái, cây, nhà bên, chiều cao ước tính. |
 | Hình học và tối ưu | Shapely, Google OR-Tools | Kiểm tra hình học, tạo và lựa chọn vị trí bố trí tấm pin. |
 | Mô phỏng nắng | pvlib | Tính vị trí mặt trời và các đại lượng bức xạ sử dụng trong mô phỏng. |
 | Lưu trữ | SQLite | Lưu lịch sử phiên bản tại máy chủ. |

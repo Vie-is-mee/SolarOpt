@@ -528,6 +528,11 @@ class SceneRequest(BaseModel):
     heatmap: bool = True
 
 
+class SunMapRequest(BaseModel):
+    config: ProjectConfig
+    obstacles: list[RectObstacle] = Field(default_factory=list, max_length=100)
+
+
 class IrradianceResult(BaseModel):
     source: Literal["PVGIS", "fallback"]
     annual_irradiance_kwh_m2: float

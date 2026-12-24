@@ -17,6 +17,9 @@ from pydantic import Field
 from starlette.concurrency import run_in_threadpool
 
 from app.schemas import NormalizedPoint, StrictModel
+from app.services import roof_sense
+from app.services.roof_extract import decode_image
+from app.services.roof_sense import ReadRequest
 
 router = APIRouter(prefix="/api/map")
 FLOOR_M = 3.3
@@ -57,7 +60,7 @@ def map_config():
             maxzoom = 20
         layers.insert(0, {"id": "custom", "label": os.getenv("MAP_TILE_LABEL", "Ảnh riêng").strip()[:40] or "Ảnh riêng",
                           "tiles": custom, "maxzoom": maxzoom, "attribution": os.getenv("MAP_TILE_ATTRIBUTION", "").strip()[:200], "dated": False})
-    return {"layers": layers, "keyed": bool(key), "geocoder": "arcgis" if key else "photon"}
+    return {"layers": layers, "keyed": bool(key), "geocoder": "arcgis" if key else "photon", "reader": roof_sense.available()}
 
 
 def _get(url, **kwargs):
@@ -216,7 +219,6 @@ def detect_trees(req: TreeRequest):
     rougher than a lawn. Each blob is split at its distance-transform peaks. Heights are never measured."""
     import cv2
     import numpy as np
-    from app.services.roof_extract import decode_image
     image = decode_image(req.image_data_url)
     h, w = image.shape[:2]
     scale = min(1.0, 1400 / max(h, w))
@@ -268,6 +270,14 @@ def detect_trees(req: TreeRequest):
     return {"trees": [{k: v for k, v in t.items() if k[0] != "_"} for t in trees],
             "cover_pct": round(float(crowns.mean()) * 100, 1),
             "notes": ["Nhận diện theo màu và độ nhám của tán trên ảnh; chiều cao là giả định theo đường kính tán, cần kiểm tra tại chỗ."]}
+
+
+@router.post("/read")
+async def read_place(req: ReadRequest):
+    """Roof planes, rooftop objects, trees and neighbours in one straight-down picture (our own network, no outside service)."""
+    if not roof_sense.available():
+        raise HTTPException(503, "Máy chủ chưa có mô hình đọc mái.")
+    return await run_in_threadpool(lambda: roof_sense.read_picture(decode_image(req.image_data_url), req))
 
 
 @router.post("/trees")

@@ -2,10 +2,11 @@
 // address search and building outlines go through our server.
 import type {LngLat} from './geo'
 import {metresPerDegree,tilePixel} from './geo'
+import type {ReadBody,Reading} from './readPlace'
 
 const base=import.meta.env.VITE_API_BASE||''
 export type MapLayer={id:'satellite'|'street'|'custom';label:string;tiles:string;maxzoom:number;attribution:string;dated:boolean}
-export type MapConfig={layers:MapLayer[];keyed:boolean;geocoder:string}
+export type MapConfig={layers:MapLayer[];keyed:boolean;geocoder:string;reader?:boolean}
 export type Place={label:string;detail:string;latitude:number;longitude:number;exact:boolean}
 export type Building={id:string;ring:LngLat[];height_m:number|null;height_basis:'height'|'levels'|null;name:string;area_m2:number;distance_m:number;contains:boolean}
 export type FoundTree={x_pct:number;y_pct:number;crown_diameter_m:number}
@@ -21,6 +22,7 @@ export const mapApi={
  search:(q:string,near:{latitude:number;longitude:number}|null,signal?:AbortSignal)=>get<{results:Place[]}>(`search?q=${encodeURIComponent(q)}${near?`&lat=${near.latitude}&lon=${near.longitude}`:''}`,{signal}).then(r=>r.results),
  buildings:(lat:number,lon:number,radius=70)=>get<{buildings:Building[];source:string}>(`buildings?lat=${lat.toFixed(6)}&lon=${lon.toFixed(6)}&radius=${Math.round(radius)}`),
  trees:(body:{image_data_url:string;width_m:number;exclude:{x:number;y:number}[]})=>get<{trees:FoundTree[];cover_pct:number;notes:string[]}>('trees',{method:'POST',body:JSON.stringify(body)}),
+ read:(body:ReadBody)=>get<Reading>('read',{method:'POST',body:JSON.stringify(body),signal:AbortSignal.timeout(75_000)}),
 }
 
 const cache=new Map<string,Promise<ImageBitmap|null>>()
