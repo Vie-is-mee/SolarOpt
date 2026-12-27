@@ -11,6 +11,8 @@ export type Obstacle = {
   confirmed:boolean; floors?:number|null;
   shape?:'rect'|'ellipse'|'polygon';rotation_deg?:number;points?:Point[];base_elevation_m?:number|null;top_installable?:boolean;kind?:string|null;
   roof_exit?:boolean|null;ai_ref?:string|null;ai_edited?:boolean;height_assumed?:boolean;position_assumed?:boolean;
+  // Open height under a tree crown: low sun passes below it. 0 = solid down to the ground (the safe assumption).
+  clear_height_m?:number;
 }
 import type {WeatherYear,YieldLosses} from './yieldLosses'
 export type Config = {
@@ -38,7 +40,7 @@ export type Scene = {
   cells:{x:number;y:number;width_m:number;height_m:number;irradiance_w_m2:number;shade_fraction:number}[];
   roof_polygons:number[][][];usable_polygons:number[][][];shaded_area_m2:number;shaded_pct:number;
   plane_irradiance_w_m2:number;irradiance_source:string;notes:string[];
-  faces?:{id:string;label:string;polygons:number[][][];elevation_m:number;tilt_deg:number;irradiance_w_m2:number;area_m2:number;installable:boolean;direct_sunlight?:boolean}[];
+  faces?:{id:string;label:string;polygons:number[][][];elevation_m:number;tilt_deg:number;irradiance_w_m2:number;diffuse_w_m2?:number;area_m2:number;installable:boolean;direct_sunlight?:boolean}[];
 }
 export type PlacedPanel = {rotation_deg?:number;face_id?:string|null;id:string;x:number;y:number;width_m:number;height_m:number;annual_energy_kwh:number;shading_loss_pct:number;preserved:boolean}
 export type LayoutTrial={search_stage?:'coarse'|'refined';angle_deg:number;offset_x_m:number;offset_y_m:number;candidate_count:number;geometry_candidate_count?:number;shading_rejected_count?:number;robustness_rejected_count?:number;target_met?:boolean|null;panel_count:number;annual_energy_kwh:number;objective_score:number;selected:boolean}

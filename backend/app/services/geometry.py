@@ -3,7 +3,7 @@ import math
 from dataclasses import dataclass,field
 from functools import lru_cache
 from shapely.affinity import rotate,scale
-from shapely.geometry import Polygon,Point,box
+from shapely.geometry import MultiPoint,Polygon,Point,box
 from shapely.ops import unary_union
 from app.schemas import ProjectConfig,RectObstacle,RoofFace,SunPosition
 
@@ -81,7 +81,7 @@ def direct_sun_reaches(surface,sun,config):
     return math.tan(math.radians(sun.altitude_deg))-gx*math.sin(bearing)-gy*math.cos(bearing)>1e-8
 
 
-def _above_receiver(poly,top_z,target,config):
+def _above_receiver(poly,top_z,receiver):
     """Clip affine prism top against the receiver's height half-plane.
 
     Intersecting a convex clipping box with the source preserves concavity,
@@ -89,7 +89,7 @@ def _above_receiver(poly,top_z,target,config):
     """
     xmin,ymin,xmax,ymax=poly.bounds
     ring=[(xmin,ymin),(xmax,ymin),(xmax,ymax),(xmin,ymax)]
-    height=lambda p:top_z(*p)-surface_z(target,*p,config)
+    height=lambda p:top_z(*p)-receiver(*p)
     values=[height(p) for p in ring]
     if max(values)<=1e-8:return Polygon()
     if min(values)>=0:return poly
@@ -101,6 +101,10 @@ def _above_receiver(poly,top_z,target,config):
             t=ha/(ha-hb);clipped.append((a[0]+t*(b[0]-a[0]),a[1]+t*(b[1]-a[1])))
     return poly.intersection(Polygon(clipped)) if len(clipped)>=3 else Polygon()
 
+def _is_convex(poly):
+    return poly.convex_hull.area-poly.area<=1e-9*max(1.0,poly.area)
+
+
 def _project_prism(base,top_z,target,sun,config,bottom_z=None):
     if sun is None or sun.altitude_deg<=0:return None
     angle=math.radians(sun.azimuth_deg-config.north_rotation_deg);ux,uy=math.sin(angle),math.cos(angle)
@@ -109,8 +113,11 @@ def _project_prism(base,top_z,target,sun,config,bottom_z=None):
     # This face has no incident direct sun. It must not be attributed as a
     # full-roof shadow from each unrelated obstacle; diffuse light is separate.
     if denominator<=1e-8:return None
+    z0,ox,oy=target.elevation,target.origin_x,target.origin_y
+    def receiver(x,y):return z0+gx*(x-ox)+gy*(y-oy)
     pieces=[]
-    exposed=unary_union([_above_receiver(poly,top_z,target,config) for poly in _parts(base)])
+    exposed=[_above_receiver(poly,top_z,receiver) for poly in _parts(base)]
+    exposed=exposed[0] if len(exposed)==1 else unary_union(exposed)
     for poly in _parts(exposed):
         rings=[list(poly.exterior.coords)[:-1]]+[list(r.coords)[:-1] for r in poly.interiors]
         if bottom_z:
@@ -121,8 +128,8 @@ def _project_prism(base,top_z,target,sun,config,bottom_z=None):
                 points=[]
                 for i,a in enumerate(ring):
                     b=ring[(i+1)%len(ring)];points.append(a)
-                    ha=bottom_z(*a)-surface_z(target,*a,config)
-                    hb=bottom_z(*b)-surface_z(target,*b,config)
+                    ha=bottom_z(*a)-receiver(*a)
+                    hb=bottom_z(*b)-receiver(*b)
                     if (ha>0)!=(hb>0) and abs(ha-hb)>1e-12:
                         t=ha/(ha-hb)
                         if 1e-10<t<1-1e-10:points.append((a[0]+t*(b[0]-a[0]),a[1]+t*(b[1]-a[1])))
@@ -132,15 +139,19 @@ def _project_prism(base,top_z,target,sun,config,bottom_z=None):
         for coords in rings:
             projected=[];bottom=[]
             for x,y in coords:
-                height=top_z(x,y)-surface_z(target,x,y,config)
+                height=top_z(x,y)-receiver(x,y)
                 above=above or height>1e-6
                 distance=min(10000,max(0,height)/denominator)
                 projected.append((x-distance*ux,y-distance*uy))
-                lower_height=bottom_z(x,y)-surface_z(target,x,y,config) if bottom_z else 0
+                lower_height=bottom_z(x,y)-receiver(x,y) if bottom_z else 0
                 lower_distance=min(10000,max(0,lower_height)/denominator)
                 bottom.append((x-lower_distance*ux,y-lower_distance*uy))
             projected_rings.append(projected);bottom_rings.append(bottom)
         if not above:continue
+        if len(rings)==1 and _is_convex(poly):
+            # A convex solid cut by the receiver's plane stays convex, so its shadow is the hull of its projected
+            # corners: same outline as the union below, without merging one quad per side (round tree crowns).
+            pieces.append(MultiPoint(projected_rings[0]+bottom_rings[0]).convex_hull);continue
         lower=Polygon(bottom_rings[0],bottom_rings[1:])
         if not lower.is_valid:lower=lower.buffer(0)
         pieces.append(lower)
@@ -153,7 +164,8 @@ def _project_prism(base,top_z,target,sun,config,bottom_z=None):
                 side=Polygon([a,coords[j],projected[j],projected[i]])
                 if not side.is_valid:side=side.buffer(0)
                 pieces.append(side)
-    return unary_union(pieces) if pieces else None
+    if not pieces:return None
+    return pieces[0] if len(pieces)==1 and pieces[0].is_valid else unary_union(pieces)
 
 TOP_PREFIX='top-'
 
@@ -213,7 +225,8 @@ def shadow_polygon(o:RectObstacle,sun:SunPosition|None,config:ProjectConfig|None
     def top(x,y):
         # Same flat top as the 3D view and an installable top.
         return (seat if seat is not None else obstacle_base_z(o,x,y,source,cfg))+o.height_m
-    return _project_prism(base,top,target,sun,cfg,lambda x,y:obstacle_base_z(o,x,y,source,cfg))
+    clear=min(o.clear_height_m,max(0,o.height_m-.1))
+    return _project_prism(base,top,target,sun,cfg,lambda x,y:obstacle_base_z(o,x,y,source,cfg)+clear)
 
 def top_installable_obstacles(config:ProjectConfig,obstacles:list[RectObstacle]):
     roof=roof_polygon(config)

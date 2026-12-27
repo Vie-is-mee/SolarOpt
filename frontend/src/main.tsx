@@ -1,18 +1,12 @@
 import React from 'react'
 import ReactDOM from 'react-dom/client'
-import Account from './Account'
-import './studio.css'
-import './readability.css'
-import './slide-theme.css'
+import Studio from './hub/Studio'
 import {dismissSplash} from './splash'
+import './site/font/geist.css'
 
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
-    <Account />
+    <Studio />
   </React.StrictMode>,
 )
 dismissSplash()
-
-import './handover.css'
-// Last layer: shared type scale, contrast and component finish over the older stylesheets.
-import './polish.css'

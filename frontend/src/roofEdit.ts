@@ -1,8 +1,8 @@
-import type {Obstacle,Point} from './studioTypes'
+import type {Config,Obstacle,Point} from './studioTypes'
 
 /** Editing the roof outline as a closed ring of nodes. Every operation returns a ring that is still closed and
  * does not cross itself, or a reason it was refused, so the outline can never be left broken. */
-export type RingEdit={ok:true;ring:Point[]}|{ok:false;reason:string}
+export type RingEdit={ok:true;ring:Point[]}|{ok:false;reason:string;drop?:true}
 const round=(v:number)=>Math.round(v*1000)/1000
 const cross=(o:Point,a:Point,b:Point)=>(a.x-o.x)*(b.y-o.y)-(a.y-o.y)*(b.x-o.x)
 function segmentsCross(a:Point,b:Point,c:Point,d:Point){return cross(a,b,c)*cross(a,b,d)<-1e-12&&cross(c,d,a)*cross(c,d,b)<-1e-12}
@@ -33,12 +33,37 @@ export function insertNode(ring:Point[],p:Point):RingEdit{const i=nearestEdge(ri
  const next=[...ring.slice(0,i+1),at,...ring.slice(i+1)]
  return ringIsSimple(next)?{ok:true,ring:next}:{ok:false,reason:'Node ở đây làm biên mái tự cắt; chọn điểm khác.'}}
 
-/** Removing a node joins its two neighbours. */
-export function removeNode(ring:Point[],index:number):RingEdit{if(ring.length<=3)return{ok:false,reason:'Mái cần ít nhất 3 node.'}
+/** Removing a node joins its two neighbours; removing from a 3-point ring signals dropping the whole shape. */
+export function removeNode(ring:Point[],index:number):RingEdit{if(ring.length<=3)return{ok:false,drop:true,reason:'Mái cần ít nhất 3 node.'}
  const next=ring.filter((_,i)=>i!==index)
  if(!ringIsSimple(next))return{ok:false,reason:'Xóa node này làm biên mái tự cắt.'}
  if(ringArea(next)<.2)return{ok:false,reason:'Xóa node này làm mái gần như không còn diện tích.'}
  return{ok:true,ring:next}}
+
+/** Clears the roof geometry and rooftop objects while keeping coordinates, frame reference and surroundings. */
+export function dropRoof(config:Config,obstacles:Obstacle[]):{config:Config;obstacles:Obstacle[]}{
+ return {
+  config:{...config,roof_polygon:[],roof_faces:[],roof_openings:[],dimensions_source:'assumed',dimensions_verified:false,calibration_reference_m:null,measurement_image_width_px:null,measurement_image_height_px:null,geometry_confirmed:false},
+  obstacles:obstacles.filter(o=>o.scope==='neighbor'),
+ }
+}
+
+/** Removes one drawn shape ('face:<id>', 'opening:<index>', or 'roof') from config without mutating it. */
+export function dropShape(config:Config,which:string):Config{
+ if(which==='roof')return dropRoof(config,[]).config
+ if(which.startsWith('face:')){
+  const id=which.slice(5),faces=config.roof_faces||[],next=faces.filter(f=>f.id!==id)
+  return next.length===faces.length?config:{...config,roof_faces:next,geometry_confirmed:false}
+ }
+ if(which.startsWith('opening:')){
+  const idx=Number(which.slice(8)),holes=config.roof_openings||[]
+  return Number.isInteger(idx)&&idx>=0&&idx<holes.length?{...config,roof_openings:holes.filter((_,j)=>j!==idx),geometry_confirmed:false}:config
+ }
+ return config
+}
+
+/** Drops the last placed vertex while sketching a polygon. */
+export function stepBack<T>(points:T[]):T[]{return points.slice(0,-1)}
 
 /** Length of the edge from a node to the node before (-1) or after (+1) it. */
 export function edgeLength(ring:Point[],index:number,side:1|-1){const n=ring.length,a=ring[index],b=ring[(index+side+n)%n];return Math.hypot(b.x-a.x,b.y-a.y)}

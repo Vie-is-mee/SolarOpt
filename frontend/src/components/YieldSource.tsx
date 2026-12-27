@@ -8,7 +8,7 @@ const num=(v:number,d=1)=>v.toLocaleString('vi-VN',{maximumFractionDigits:d})
 const area=(pts:{x:number;y:number}[])=>Math.abs(pts.reduce((s,p,i)=>{const q=pts[(i+1)%pts.length];return s+p.x*q.y-q.x*p.y},0))/2
 
 /** The plane the temperature loss is computed for: a rack's own tilt, otherwise the largest roof face. */
-function mainPlane(c:Config){
+export function mainPlane(c:Config){
  const mounting=c.mounting||'flush'
  if(mounting==='tilted_rack')return {tilt:c.rack_tilt_deg??15,azimuth:c.rack_azimuth_deg??180,mounting}
  if(mounting==='tracker')return {tilt:0,azimuth:180,mounting}

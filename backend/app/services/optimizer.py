@@ -9,6 +9,7 @@ except Exception:  # Cho phép chạy demo tối thiểu trước khi cài OR-To
     cp_model = None
 
 from app.services.layout_search import search_layouts, same_position, match_panels_1to1, score
+from app.services.row_layout import arrange_rows
 from app.services.design_policy import capacity, select_for_target
 from app.services.energy import summarize, monthly_energy, month_hour_energy, model_note
 
@@ -117,6 +118,9 @@ def generate_design(req: DesignRequest) -> DesignResult:
             search_warnings.append(f'Bộ chọn kết thúc với trạng thái {status_name}; dùng bố trí khả thi theo thứ tự điện năng trên lưới đã chọn.')
         status_name = "GREEDY_FALLBACK"
 
+    selected, given_up = arrange_rows(req, candidates, selected)
+    if given_up > .0005:
+        search_warnings.append(f'Tấm được xếp thành hàng liền, thẳng mép để dễ lắp và đi dây; đổi lại sản lượng thấp hơn {str(round(given_up*100, 1)).replace(".", ",")}% so với chọn rời từng vị trí nắng nhất.')
     preserved = len(match_panels_1to1(req.previous_panels, selected)) if req.previous_panels else 0
     roof_area = ctx.roof.area
 

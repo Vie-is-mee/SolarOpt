@@ -24,10 +24,16 @@ UTC_OFFSET = 7
 MIN_COS_ZENITH = 0.087        # sun below 5°: an hour's beam is treated as diffuse
 
 
+class ServiceDown(Exception):
+    pass
+
+
 @lru_cache(maxsize=32)
 def _download(lat: float, lon: float):
     r = requests.get(PVGIS_TMY, params={"lat": lat, "lon": lon, "outputformat": "json"}, timeout=40)
     r.raise_for_status()
+    if "json" not in r.headers.get("content-type", ""):  # during maintenance PVGIS redirects to a web page
+        raise ServiceDown()
     return r.json()
 
 
@@ -94,6 +100,8 @@ def fetch_weather(lat: float, lon: float, tilt: float, azimuth: float, mounting:
     """Typical-year weather for the site plus a loss breakdown with its temperature loss filled in."""
     try:
         data = _download(round(lat, 3), round(lon, 3))
+    except ServiceDown as exc:
+        raise ValueError("PVGIS đang tạm ngừng phục vụ. Thử lại sau; dự án vẫn dùng mô hình trời quang.") from exc
     except Exception as exc:
         raise ValueError(f"Chưa tải được dữ liệu thời tiết PVGIS ({type(exc).__name__}). Kiểm tra mạng rồi thử lại; dự án vẫn dùng mô hình trời quang.") from exc
     weather = build_weather(lat, lon, data)

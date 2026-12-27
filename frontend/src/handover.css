@@ -12,10 +12,10 @@
 .table-scroll caption{text-align:left;padding:8px 0;font-weight:600;white-space:normal}
 .economics-panel h3,.installation-guide h3{margin-top:0}
 .economics-panel p,.installation-guide p,.scenario-dialog p,.scenario-dialog li{font-size:13px;line-height:1.7;overflow-wrap:anywhere}
-.economics-panel textarea{width:100%;min-height:80px;padding:10px;border:1px solid #d1dfcb;border-radius:8px;resize:vertical;background:white}
-.economic-summary{background:#eff6e8;border-radius:10px;padding:12px 18px}
+.economics-panel textarea{width:100%;min-height:80px;padding:10px;border:1px solid #d1dfcb;border-radius:5px;resize:vertical;background:white}
+.economic-summary{background:#eff6e8;border-radius:6px;padding:12px 18px}
 .scenario-backdrop{position:fixed;inset:0;z-index:1000;background:#163a2ab3;padding:24px;display:flex;justify-content:center;align-items:flex-start}
-.scenario-dialog{background:#f8faf5;border-radius:16px;padding:24px;width:min(1500px,100%);max-height:calc(100dvh - 48px);overflow:auto;box-shadow:0 20px 80px #102b3260}
+.scenario-dialog{background:#f8faf5;border-radius:6px;padding:24px;width:min(1500px,100%);max-height:calc(100dvh - 48px);overflow:auto;box-shadow:0 20px 80px #102b3260}
 .scenario-dialog>header{display:flex;justify-content:space-between;align-items:center;gap:16px}
 .scenario-dialog h2{margin:0;font-size:22px}
 .scenario-comparison{display:grid;grid-template-columns:1fr 1fr;gap:16px}
@@ -33,10 +33,10 @@
 
 .brand-mark{background:transparent!important;overflow:visible}.brand-mark img{display:block;width:100%;height:100%;object-fit:contain}
 .panel-selection-info{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;padding:10px 14px;background:#fff9e9;border-top:1px solid #ecdfb8;font-size:12px;color:#665226}
-.panel-selection-info strong{padding:4px 8px;background:#f5e8bd;border-radius:6px}.panel-selection-info small{color:#6c7567}
+.panel-selection-info strong{padding:4px 8px;background:#f5e8bd;border-radius:5px}.panel-selection-info small{color:#6c7567}
 .roof-svg [data-panel][role=button]{cursor:pointer}/* SVG groups are transformed in metres; browser focus outlines and filters
    can scale into large artifacts. Draw keyboard focus on the panel itself. */
-.roof-svg [data-panel]:focus,.roof-svg [data-panel]:focus-visible{outline:none;filter:none}
+.roof-svg [data-panel]:focus,.roof-svg [data-panel]:focus-visible{outline:2px solid transparent;filter:none}
 .roof-svg [data-panel]:focus-visible>rect:first-of-type{stroke:#f2bd48;stroke-width:2.5px;vector-effect:non-scaling-stroke}
 .roof-svg [data-panel]:focus-visible[aria-pressed=true]>rect:first-of-type{stroke:#f2bd48}
 @media print{.panel-selection-info{font-size:9px}}

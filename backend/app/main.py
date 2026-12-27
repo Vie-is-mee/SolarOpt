@@ -18,13 +18,15 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from app.auth import COOKIE, ensure_env_admin, router as auth_router, optional_user, require_user
+from app.geo import router as geo_router
+from app.projects import router as projects_router
 from app.billing import router as billing_router, ProjectQuota, chat_block, check_ai, record_ai, record_chat, team_member_ids, project_ref, visible_versions, hidden_projects
 from fastapi import Request
 from app.database import init_db, list_versions, save_version, get_version
 from app.schemas import (
     DesignRequest, DesignResult, RepairRequest, RepairResult, RobustAuditResult, StressRequest, StressResult, StressPreviewRequest,
     SunPosition, SunRequest, VerifyRequest, VerifyResult, VisionResult, IrradianceResult,
-    UncertaintyRequest, UncertaintyResult, SceneRequest, ProjectConfig,
+    UncertaintyRequest, UncertaintyResult, SceneRequest, SunMapRequest, ProjectConfig,
 )
 from app.services.advisor.agent import propose
 from app.services.assistant import AssistantReply, AssistantRequest, answer as assistant_answer
@@ -34,9 +36,11 @@ from app import demo
 from app.services.dependency import trace_impact
 from app.services.electrical import CATALOG, ElectricalRequest, ElectricalResult, design_electrical
 from app.services.site import SiteReview, SiteReviewRequest, review_site
+from app.services.roof_strength import RoofStrength, StrengthRequest, screen_strength
 from app.services.vision import analyze_images, provider_status, VisionError
 from app.services.object_kinds import resolve_kind, scope_of
 from app.services.scene import simulate_scene
+from app.services.sun_map import sun_map
 from app.services.optimizer import generate_design
 from app.services.solar import fetch_pvgis, sun_position
 from app.services.stress import run_stress_tests, preview_stress
@@ -53,6 +57,8 @@ app = FastAPI(title="SolarOpt API", version="2.0.0", description="Bộ tính to�
 limit_arenas()
 app.include_router(auth_router)
 app.include_router(billing_router)
+app.include_router(geo_router)
+app.include_router(projects_router)
 
 
 @app.middleware("http")
@@ -60,7 +66,7 @@ async def private_responses(request, call_next):
     response = await call_next(request)
     if getattr(request.state, "invalid_session", False):
         response.delete_cookie(COOKIE, path="/api")
-    if request.url.path.startswith(("/api/auth/", "/api/history", "/api/projects/")):
+    if request.url.path.startswith(("/api/auth/", "/api/history", "/api/projects/", "/api/studio/")):
         response.headers["Cache-Control"] = "private, no-store"
     return response
 
@@ -68,8 +74,8 @@ async def private_responses(request, call_next):
 compute_slots = BoundedSemaphore(max(1, int(os.getenv("SOLAROPT_MAX_COMPUTE", "1"))))
 # Interactive calculations (the shadow scene is requested several times a second while the hour slider
 # plays) wait their turn instead of running side by side in the thread pool: each one allocates a lot.
-light_paths = {"/api/solar/scene", "/api/design/electrical", "/api/site/review", "/api/design/verify", "/api/design/evaluate",
-               "/api/solar/weather", "/api/roof/template", "/api/projects/validate"}
+light_paths = {"/api/map/trees", "/api/map/read", "/api/map/outline", "/api/map/outlines", "/api/solar/map", "/api/solar/scene", "/api/design/electrical", "/api/site/review", "/api/design/verify", "/api/design/evaluate",
+               "/api/solar/weather", "/api/site/strength", "/api/roof/template", "/api/projects/validate"}
 light_slots = asyncio.Semaphore(max(1, int(os.getenv("SOLAROPT_MAX_LIGHT", "2"))))
 _served = 0
 heavy_paths = {"/api/advisor/propose", "/api/assistant/chat", "/api/design/mounting-compare", "/api/design/stress-preview", "/api/design/generate", "/api/design/repair", "/api/design/stress-test", "/api/design/robust-audit", "/api/uncertainty/evaluate", "/api/roof/trace", "/api/vision/analyze"}
@@ -223,6 +229,11 @@ def assistant_chat(req: AssistantRequest, user=Depends(optional_user)):
 @app.post("/api/solar/scene")
 def solar_scene(req: SceneRequest):
     return simulate_scene(req)
+
+
+@app.post("/api/solar/map")
+def solar_map(req: SunMapRequest):
+    return sun_map(req.config, req.obstacles)
 
 
 @app.post("/api/roof/prepare")
@@ -475,3 +486,8 @@ def approve_project(req: VerifyRequest, user=Depends(require_user)):
     owner, key = project_ref(user, req.config)
     version_id = save_version(req.config.project_name,"approved","Kỹ sư xác nhận trong phạm vi kiểm tra MVP",{**req.model_dump(mode='json'),"verification":verification.model_dump()}, user_id=user["id"], owner=owner, project_key=key)
     return {"version_id":version_id,"verification":verification,"scope":"Xác nhận nội bộ bản sơ bộ; không phải chứng nhận đủ điều kiện thi công."}
+
+
+@app.post("/api/site/strength", response_model=RoofStrength)
+def site_strength_route(req: StrengthRequest):
+    return screen_strength(req)

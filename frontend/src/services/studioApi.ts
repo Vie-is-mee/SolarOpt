@@ -10,6 +10,7 @@ async function request<T>(path:string,body?:unknown,signal?:AbortSignal,waitMs=1
   try {response = await fetch(base+path,{credentials:'include',headers,method:body===undefined?'GET':'POST',...(body===undefined?{}:body instanceof FormData?{body}:{headers:{...headers,'Content-Type':'application/json'},body:JSON.stringify(body)}),signal:signal ? AbortSignal.any([signal, timeout]) : timeout})}
   catch(error){
     if(timeout.aborted&&!signal?.aborted)throw new Error('Máy chủ tính quá thời gian chờ. Các phương án đã hoàn tất vẫn được giữ lại. Với mái lớn, chọn góc xếp thủ công hoặc giảm phạm vi mái rồi tính lại.')
+    if(error instanceof TypeError)throw new Error('Chưa kết nối được máy chủ. Kiểm tra mạng rồi thử lại.')
     throw error
   }
   if(response.status===401&&typeof window!=='undefined')window.dispatchEvent(new CustomEvent('solaropt-auth-required',{detail:identity}))
@@ -24,7 +25,9 @@ export const studioApi={
   roofTemplate:(body:unknown)=>request<{roof_faces:import('../studioTypes').RoofFace[];notes:string[]}>('/api/roof/template',body),
   validateProject:(config:Config,panel:Panel,obstacles:Obstacle[],evidence?:ProjectEvidence|null)=>request<{valid:boolean}>('/api/projects/validate',{config,panel,obstacles,evidence}),
   health:()=>request<Health>('/api/health'),
-  scene:(config:Config,obstacles:Obstacle[],date:string,hour_local:number,signal?:AbortSignal)=>request<Scene>('/api/solar/scene',{config,obstacles,date,hour_local},signal),
+  scene:(config:Config,obstacles:Obstacle[],date:string,hour_local:number,signal?:AbortSignal,heatmap=true)=>request<Scene>('/api/solar/scene',{config,obstacles,date,hour_local,heatmap},signal),
+  /** Sunlight over a whole year on every spot of the roof. */
+  sunMap:(config:Config,obstacles:Obstacle[],signal?:AbortSignal)=>request<import('../editor/sunPaint').SunMap>('/api/solar/map',{config,obstacles},signal),
   // demo: replay a matching recording of a real AI answer (labelled as such) instead of calling the model.
   analyze:(file:File,context:File[],kind:string,config:Config,demo=false)=>{const data=new FormData();data.append('file',file);context.forEach(f=>data.append('context_files',f));data.append('input_kind',kind);if(demo)data.append('demo_mode','true');// Unknown sizes are omitted, e.g. when the drawing itself is read for its dimensions.
   if(config.roof_width_m>0)data.append('roof_width_m',String(config.roof_width_m));if(config.roof_height_m>0)data.append('roof_height_m',String(config.roof_height_m));return request<Vision>('/api/vision/analyze',data,undefined,240_000)},

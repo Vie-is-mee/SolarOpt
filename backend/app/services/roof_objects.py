@@ -1,0 +1,134 @@
+"""Compact roof features at several brightness levels, in ground metres."""
+from __future__ import annotations
+
+import cv2
+import numpy as np
+from shapely.geometry import Polygon, box
+
+
+def _pct(coords, n):
+    return [{"x": round(float(x) / n * 100, 4), "y": round(float(y) / n * 100, 4)} for x, y in coords]
+
+
+def _regions(channel, inside, scale, levels):
+    # A closed level contour can survive a change of roofing colour nearby.
+    bridge = np.ones((2 * round(.25 * scale) + 1,) * 2, np.uint8)
+    for level in levels:
+        for sign in (1, -1):
+            mask = (channel > level if sign > 0 else channel < level).astype(np.uint8)
+            mask = cv2.morphologyEx(mask, cv2.MORPH_CLOSE, bridge) & inside
+            for c in cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)[0]:
+                x, y, w, h = cv2.boundingRect(c)
+                if (x == 0) + (y == 0) + (x + w == len(mask)) + (y + h == len(mask)) > 1:
+                    continue
+                area = cv2.contourArea(c)
+                if not .28 <= area / scale**2 <= 40:
+                    continue
+                rect = cv2.minAreaRect(c)
+                w, h = sorted(rect[1])
+                if w < .36 * scale or h >= 5 * w or area < .62 * w * h:
+                    continue
+                yield c, rect, sign, area / (w * h)
+
+
+def _shadow(gray, rim, center, background):
+    # A cast shadow darkens one side. A dark outline wraps around the top.
+    y, x = np.nonzero(rim & (gray < background - 32))
+    if len(x) < .12 * rim.sum():
+        return False
+    dx, dy = x - center[0], y - center[1]
+    length = np.maximum(1, np.hypot(dx, dy))
+    return np.hypot((dx / length).mean(), (dy / length).mean()) > .55
+
+
+def find_objects(image: np.ndarray, width_m: float, roof: list[dict], latitude: float | None = None,
+                 longitude: float | None = None, object_map: np.ndarray | None = None) -> dict:
+    """The sun elevation is unknown even with coordinates. Leave heights unset."""
+    empty = {"objects": [], "notes": []}
+    if len(roof) < 3 or width_m <= 0:
+        return empty
+    n = min(len(image), 800, max(1, round(width_m * 8)))
+    scale = n / width_m
+    boundary = Polygon([(p["x"] * n / 100, p["y"] * n / 100) for p in roof]).buffer(0)
+    boundary = boundary.intersection(box(0, 0, n, n))
+    if boundary.area < 2 * scale**2:
+        return empty
+    inside = np.zeros((n, n), np.uint8)
+    for part in getattr(boundary, "geoms", [boundary]):
+        if part.geom_type == "Polygon":
+            cv2.fillPoly(inside, [np.int32(np.round(np.array(part.exterior.coords) - .5))], 1)
+    core = cv2.erode(inside, np.ones((2 * round(.3 * scale) + 1,) * 2, np.uint8))
+    small = cv2.resize(image, (n, n), interpolation=cv2.INTER_AREA)
+    smooth = cv2.GaussianBlur(small, (5, 5), .85)
+    gray = cv2.cvtColor(smooth, cv2.COLOR_BGR2GRAY)
+    sat = cv2.cvtColor(smooth, cv2.COLOR_BGR2HSV)[..., 1]
+    prob = None if object_map is None else cv2.resize(object_map.astype(np.float32), (n, n))
+    pad = max(2, round(.48 * scale))
+    kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * pad + 1,) * 2)
+    candidates = []
+    for channel, levels in ((gray, range(24, 245, 14)), (sat, range(30, 211, 24))):
+        for c, rect, sign, fill in _regions(channel, inside, scale, levels):
+            if not core[c[:, 0, 1], c[:, 0, 0]].all():
+                continue
+            x, y, w, h = cv2.boundingRect(c)
+            x0, y0 = max(0, x - pad), max(0, y - pad)
+            roi = np.s_[y0:y+h+pad, x0:x+w+pad]
+            blob = np.zeros_like(gray[roi])
+            cv2.drawContours(blob, [c - (x0, y0)], 0, 1, -1)
+            rim = (cv2.dilate(blob, kernel) & inside[roi] & (1 - blob)).astype(bool)
+            if rim.sum() < 8:
+                continue
+            body = blob.astype(bool)
+            inner, outer = channel[roi][body], channel[roi][rim]
+            tone = float(np.median(inner))
+            contrast = sign * (tone - np.median(outer))
+            light = float(np.median(gray[roi][body]))
+            around = gray[roi][rim]
+            background = np.median(around)
+            delta = light - background
+            model = prob is not None and prob[roi][body].mean() >= .5
+            area = np.prod(rect[1]) / scale**2
+            edge = np.percentile(sign * (tone - outer), 80)
+            strength = .65 * contrast + .35 * edge
+            if contrast < 20 or abs(delta) < 18 or strength < (25 if model else 35):
+                continue
+            center = rect[0][0] - x0, rect[0][1] - y0
+            shadow = delta > 0 and _shadow(gray[roi], rim, center, background)
+            if not model:
+                # Small specks on weathered roofs need stronger evidence.
+                if area < 7 and (fill < .74 or (not shadow and abs(delta) < 85)):
+                    continue
+                if area >= 7 and not shadow and edge < 55:
+                    continue
+                if contrast < 2 * np.median(np.abs(inner - tone)):
+                    continue
+            score = .36 + min(.4, (strength - 32) / 160) + .25 * (fill - .6) + .12 * shadow + .14 * model
+            if score < .38:
+                continue
+            # The bounding box can include a large strip of the adjacent roof.
+            corners = cv2.boxPoints(rect) if area <= 40 else cv2.approxPolyDP(c, .2 * scale, True)[:, 0]
+            if len(corners) < 3:
+                continue
+            shape = Polygon(corners + .5).buffer(0)
+            # Dark cores lose a blurred edge to the brighter background.
+            if delta < 0 and shape.area < 30 * scale**2:
+                shape = shape.buffer(.16 * scale, join_style=2)
+            shape = shape.intersection(boundary)
+            if shape.geom_type != "Polygon" or not .4 <= shape.area / scale**2 <= 40:
+                continue
+            seen = ["contrast"] + (["shadow"] if shadow else []) + (["model"] if model else [])
+            kind = "Tấm tối" if delta < 0 else "Hộp sáng"
+            if shadow and .72 < fill < .86 and min(rect[1]) > .8 * max(rect[1]) and area < 6:
+                kind = "Bồn nước"
+            candidates.append((float(score), shape, kind, seen, delta < 0))
+    objects, kept = [], []
+    tops = [p for _, p, _, seen, _ in candidates if "shadow" in seen]
+    for score, shape, kind, seen, dark in sorted(candidates, key=lambda a: -a[0]):
+        if dark and "model" not in seen and any(shape.distance(p) < .35 * scale for p in tops):
+            continue
+        if any(shape.intersection(p).area > .35 * min(p.area, shape.area) for p in kept):
+            continue
+        kept.append(shape)
+        objects.append(dict(ring=_pct(list(shape.exterior.coords)[:-1], n), kind_guess=kind,
+                            height_m=None, height_from="guess", score=round(min(score, .98), 3), seen_by=seen))
+    return {"objects": objects, "notes": ["Chưa biết góc nắng để ước tính chiều cao."] if objects else []}
