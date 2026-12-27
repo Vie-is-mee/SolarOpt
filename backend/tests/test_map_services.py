@@ -42,6 +42,7 @@ def test_config_switches_to_keyed_tiles_and_custom_layer(monkeypatch):
     keyed = client.get("/api/map/config").json()
     assert [l["id"] for l in keyed["layers"]] == ["custom", "satellite", "street"] and keyed["layers"][0]["maxzoom"] == 20
     assert keyed["layers"][1]["tiles"].endswith("token=abc%26x")
+    assert "static-basemap-tiles-service" in keyed["layers"][2]["tiles"] and "{z}/{y}/{x}?token=abc%26x" in keyed["layers"][2]["tiles"]
     monkeypatch.setenv("MAP_TILE_URL", "http://insecure.example/{z}/{x}/{y}")
     assert client.get("/api/map/config").json()["layers"][0]["id"] == "satellite"
 
@@ -64,6 +65,16 @@ def test_search_prefers_vietnam_and_survives_a_bad_key(monkeypatch):
     monkeypatch.setattr(geo.requests, "get", reply); monkeypatch.setenv("ARCGIS_API_KEY", "expired")
     found = client.get("/api/map/search", params={"q": "nhà a"}).json()["results"]
     assert [r["label"] for r in found] == ["Nhà A", "Abroad"] and "_vn" not in found[0]
+
+
+def test_keyed_search_names_the_site_and_an_empty_answer_is_not_an_error(monkeypatch):
+    def reply(url, **k):
+        if "arcgis" not in url: raise requests.ConnectionError("photon down")
+        assert k["headers"]["Referer"] == "https://my.example/" and k["headers"]["User-Agent"]
+        return Reply({"candidates": []})
+    monkeypatch.setattr(geo.requests, "get", reply); monkeypatch.setenv("ARCGIS_API_KEY", "k"); monkeypatch.setenv("ARCGIS_REFERER", "https://my.example/")
+    r = client.get("/api/map/search", params={"q": "không có"})
+    assert r.status_code == 200 and r.json()["results"] == []
 
 
 def test_short_link_reads_only_the_redirect_target(monkeypatch):

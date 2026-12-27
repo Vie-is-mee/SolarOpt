@@ -47,10 +47,13 @@ def map_config():
         base = "https://ibasemaps-api.arcgis.com/arcgis/rest/services/{name}/MapServer/tile/{{z}}/{{y}}/{{x}}?blankTile=false&token=" + requests.utils.quote(key, safe="")
     else:
         base = "https://services.arcgisonline.com/ArcGIS/rest/services/{name}/MapServer/tile/{{z}}/{{y}}/{{x}}?blankTile=false"
+    # With a key, Esri serves streets from its static tiles service, not from the imagery host.
+    street = ("https://static-map-tiles-api.arcgis.com/arcgis/rest/services/static-basemap-tiles-service/v1/arcgis/streets/static/tile/{z}/{y}/{x}?token="
+              + requests.utils.quote(key, safe="")) if key else base.format(name="World_Street_Map")
     layers = [
         {"id": "satellite", "label": "Esri World Imagery", "tiles": base.format(name="World_Imagery"), "maxzoom": 19,
          "attribution": "Esri, Vantor, Earthstar Geographics, GIS User Community", "dated": True},
-        {"id": "street", "label": "Bản đồ đường phố", "tiles": base.format(name="World_Street_Map"), "maxzoom": 19,
+        {"id": "street", "label": "Bản đồ đường phố", "tiles": street, "maxzoom": 19,
          "attribution": "Esri, TomTom, Garmin, OpenStreetMap contributors", "dated": False},
     ]
     custom = os.getenv("MAP_TILE_URL", "").strip()
@@ -67,7 +70,7 @@ def map_config():
 
 def _get(url, **kwargs):
     with _outbound:
-        response = requests.get(url, headers=_headers(), timeout=kwargs.pop("timeout", 12), **kwargs)
+        response = requests.get(url, headers={**_headers(), **kwargs.pop("headers", {})}, timeout=kwargs.pop("timeout", 12), **kwargs)
     response.raise_for_status()
     return response
 
@@ -88,7 +91,9 @@ def _arcgis(q, near):
     params = {"SingleLine": q, "f": "json", "maxLocations": 6, "outFields": "Match_addr,Addr_type", "sourceCountry": "VNM", "token": _key()}
     if near:
         params["location"] = f"{near[1]},{near[0]}"
-    data = _get(_ARCGIS_GEOCODE, params=params).json()
+    # The key only answers calls that name one of its allowed sites, including calls made by this server.
+    site = os.getenv("ARCGIS_REFERER", "").strip() or "https://solaropt-chi.vercel.app/"
+    data = _get(_ARCGIS_GEOCODE, params=params, headers={"Referer": site}).json()
     if "error" in data:
         raise ValueError("geocoder refused")
     return [{"label": c["address"].split(",")[0], "detail": ", ".join(p.strip() for p in c["address"].split(",")[1:]),
@@ -124,14 +129,20 @@ def _photon(q, near):
 
 @lru_cache(maxsize=512)
 def _search(q, near, keyed):
+    answered = False
     if keyed:
         try:
-            found = _arcgis(q, near)
+            found, answered = _arcgis(q, near), True
             if found:
                 return found
         except (requests.RequestException, ValueError, KeyError):
             pass   # a restricted or expired key must not take the search box down
-    return _photon(q, near)
+    try:
+        return _photon(q, near)
+    except (requests.RequestException, ValueError, KeyError):
+        if answered:
+            return []   # the first service answered: there is no such address
+        raise
 
 
 @router.get("/search")
