@@ -1,11 +1,12 @@
 // The editor's fixed furniture: menus, address search, sun strip, view controls, layer switches.
 import {useEffect,useId,useRef,useState,type MutableRefObject,type ReactNode} from 'react'
+import {sharp,type SharpStatus} from './sharpTiles'
 import type {Point} from '../studioTypes'
 import {Icon} from '../components/Icon'
 import {solarPosition} from '../solarPosition'
 import {directionName} from '../orientation'
-import {parseLocation} from './geo'
-import {mapApi,type MapConfig,type Place} from './mapImagery'
+import type {MapConfig} from './mapImagery'
+export {SearchBox,type Found} from './SearchBox'
 import {TILT_3D,tilt,useMapMoves,type BaseLayer,type GeoMap} from './MapStage'
 import {LAYER_NAMES,type Layers} from './tools'
 import {sunGradient,type SunMode,type SunPaint} from './sunPaint'
@@ -22,30 +23,14 @@ export function Menu({icon,label,children,className='',title,text=false,side='le
 }
 export const MenuItem=({icon,children,onClick,disabled,hint}:{icon?:string;children:ReactNode;onClick:()=>void;disabled?:boolean;hint?:string})=><button type="button" className="ed-item" disabled={disabled} onClick={onClick}>{icon&&<Icon name={icon} size={16}/>}<span>{children}</span>{hint&&<kbd>{hint}</kbd>}</button>
 
-export type Found={latitude:number;longitude:number;label:string;exact:boolean}
-export function SearchBox({near,onFound,autoFocus,big=false}:{near:{latitude:number;longitude:number}|null;onFound:(f:Found)=>void;autoFocus?:boolean;big?:boolean}){
- const [text,setText]=useState(''),[list,setList]=useState<Place[]>([]),[state,setState]=useState<'idle'|'busy'|'none'|'error'>('idle'),[error,setError]=useState(''),[at,setAt]=useState(-1),[open,setOpen]=useState(false)
- const id=useId(),input=useRef<HTMLInputElement>(null),spot=parseLocation(text),asked=useRef('')
- useEffect(()=>{setAt(-1);const q=text.trim();if(spot||q.length<3){setList([]);setState('idle');return}
-  const stop=new AbortController(),t=setTimeout(async()=>{setState('busy');try{const r=await mapApi.search(q,near,stop.signal);asked.current=q;setList(r);setState(r.length?'idle':'none')}catch(e){if(!stop.signal.aborted){setList([]);setError(e instanceof Error?e.message:'');setState('error')}}},350)
-  return()=>{clearTimeout(t);stop.abort()}},[text])
- const choose=(f:Found)=>{setOpen(false);input.current?.blur();setText(f.label);asked.current=f.label;onFound(f)}
- const place=(p:Place)=>choose({latitude:p.latitude,longitude:p.longitude,label:p.label,exact:p.exact})
- const typed=()=>spot&&choose({...spot,label:/^https?:/i.test(text)?`${spot.latitude.toFixed(6)}, ${spot.longitude.toFixed(6)}`:text.trim(),exact:true})
- return <div className={`ed-search${big?' big':''}`} onBlur={e=>{if(!e.currentTarget.contains(e.relatedTarget as Node))setOpen(false)}}>
-  <Icon name="search" size={big?20:16}/>
-  <input ref={input} value={text} autoFocus={autoFocus} placeholder="Địa chỉ, tọa độ hoặc link Google Maps" aria-label="Tìm căn nhà theo địa chỉ, tọa độ hoặc link Google Maps" role="combobox" aria-expanded={open} aria-controls={id} aria-autocomplete="list" onFocus={()=>setOpen(true)} onChange={e=>{setText(e.target.value);setOpen(true)}}
-   onKeyDown={e=>{if(e.key==='ArrowDown'||e.key==='ArrowUp'){e.preventDefault();setAt(v=>list.length?(v+(e.key==='ArrowDown'?1:-1)+list.length)%list.length:-1)}else if(e.key==='Enter'){e.preventDefault();if(spot)typed();else if(list.length)place(list[Math.max(0,at)])}else if(e.key==='Escape'){e.stopPropagation();setOpen(false);input.current?.blur()}}}/>
-  {state==='busy'&&<span className="spinner"/>}{text&&state!=='busy'&&<button type="button" className="clear" aria-label="Xóa ô tìm kiếm" onClick={()=>{setText('');input.current?.focus()}}><Icon name="close" size={14}/></button>}
-  {open&&(spot||list.length>0||state==='none'||state==='error')&&<div className="ed-results" id={id} role="listbox">
-   {spot&&<button type="button" role="option" aria-selected onClick={typed}><Icon name="pin" size={16}/><span><strong>Đến {spot.latitude.toFixed(6)}, {spot.longitude.toFixed(6)}</strong><small>Tọa độ chính xác</small></span></button>}
-   {list.map((p,i)=><button key={i} type="button" role="option" aria-selected={at===i} className={at===i?'on':''} onClick={()=>place(p)}><Icon name={p.exact?'home':'pin'} size={16}/><span><strong>{p.label}</strong><small>{p.detail}{p.exact?'':' · chỉ đến con đường hoặc khu vực'}</small></span></button>)}
-   {state==='none'&&<p>Không thấy địa chỉ này. Dán tọa độ từ Google Maps (nhấp chuột phải vào ngôi nhà rồi chép dòng đầu tiên).</p>}{state==='error'&&<p role="alert">{error||'Chưa tìm được địa chỉ.'} Vẫn có thể dán tọa độ.</p>}</div>}
- </div>
+/** Close-up satellite detail redrawn on the graphics card. For the eye only: reading and measuring keep the original. */
+function SharpSwitch(){
+ const [s,setS]=useState<SharpStatus>({state:'none',left:0});useEffect(()=>sharp.subscribe(setS),[]);if(s.state==='none')return null;const on=s.state!=='off'
+ return <><button type="button" role="switch" aria-checked={on} className={`ed-item${on?'':' off'}`} onClick={()=>sharp.setOn(!on)}><Icon name={on?'eye':'eyeoff'} size={16}/><span>Làm nét ảnh khi phóng gần</span></button><p className="ed-tip">{s.state==='working'||s.state==='loading'?'Đang vẽ nét phần đang nhìn…':'Chỉ để nhìn. Nhận diện và đo vẫn dùng ảnh gốc.'}</p></>
 }
-
 export function LayersMenu({layers,onLayers,base,onBase,config,hasPhoto}:{layers:Layers;onLayers:(l:Layers)=>void;base:BaseLayer;onBase:(b:BaseLayer)=>void;config:MapConfig;hasPhoto:boolean}){
  return <Menu icon="layers" label="Lớp hiển thị">{()=><div className="ed-layers"><p>Nền</p><div className="ed-seg">{config.layers.map(l=><button key={l.id} type="button" className={base===l.id?'on':''} onClick={()=>onBase(l.id)}>{l.id==='street'?'Đường phố':l.id==='custom'?l.label:'Vệ tinh'}</button>)}<button type="button" className={base==='none'?'on':''} onClick={()=>onBase('none')}>Trống</button></div>
+  {(base==='satellite'||base==='custom')&&<SharpSwitch/>}
   <p>Lớp vẽ</p>{LAYER_NAMES.filter(([k])=>k!=='photo'||hasPhoto).map(([k,name])=><button key={k} type="button" role="switch" aria-checked={layers[k]} className={`ed-item${layers[k]?'':' off'}`} onClick={()=>onLayers({...layers,[k]:!layers[k]})}><Icon name={layers[k]?'eye':'eyeoff'} size={16}/><span>{name}</span></button>)}</div>}</Menu>
 }
 
@@ -94,8 +79,8 @@ export function SunStrip({latitude,longitude,now,preview,onPreview,irradiance,po
  </div>
 }
 
-/** Wide panel over the right of the map for electrical, money and handover work. */
-export function Sheet({title,onClose,children}:{title:string;onClose:()=>void;children:ReactNode}){
- const ref=useRef<HTMLElement>(null);useEffect(()=>{ref.current?.focus({preventScroll:true})},[title])
- return <section ref={ref} className="ed-sheet" tabIndex={-1} aria-label={title}><header><h2>{title}</h2><button type="button" className="ed-x" aria-label="Đóng" title="Về bản đồ (Esc)" onClick={onClose}><Icon name="close" size={18}/></button></header><div className="ed-sheet-body">{children}</div></section>
+/** The working panel for electrical, money and handover work: narrow like a tool panel, wider when a table needs it. */
+export function Sheet({title,onClose,wide,onWide,children}:{title:string;onClose:()=>void;wide:boolean;onWide:(v:boolean)=>void;children:ReactNode}){
+ const ref=useRef<HTMLElement>(null);useEffect(()=>{ref.current?.focus({preventScroll:true});ref.current?.querySelector('.ed-sheet-body')?.scrollTo(0,0)},[title])
+ return <section ref={ref} className={'ed-sheet'+(wide?' wide':'')} tabIndex={-1} aria-label={title}><header><h2>{title}</h2><button type="button" className="ed-x grow" aria-pressed={wide} aria-label={wide?'Thu hẹp bảng':'Mở rộng bảng'} title={wide?'Thu hẹp':'Mở rộng để xem bảng số'} onClick={()=>onWide(!wide)}><Icon name="chevron" size={16}/></button><button type="button" className="ed-x" aria-label="Đóng" title="Về bản đồ (Esc)" onClick={onClose}><Icon name="close" size={16}/></button></header><div className="ed-sheet-body">{children}</div></section>
 }

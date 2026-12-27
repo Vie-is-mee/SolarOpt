@@ -103,6 +103,15 @@ def test_house_under_a_spot_and_nothing_far_away():
     assert read(m, at={"x": 80, "y": 80})["outline"] is None
 
 
+def test_a_roof_cut_by_the_edge_stays_inside_the_picture():
+    m = empty()
+    for y in range(0, 60):                                       # a turned house leaving through the top edge
+        put_from, put_to = 100 + y // 3, 160 + y // 3
+        m[y, put_from:put_to, 0] = 1
+    r = read(m, at={"x": 45, "y": 5})
+    assert all(0 <= v <= 100 for p in r["outline"] for v in p.values())
+
+
 def test_mapped_outlines_move_onto_the_roofs():
     m = empty()
     places = [(60, 60, 100, 90), (140, 70, 170, 120), (80, 200, 130, 230)]

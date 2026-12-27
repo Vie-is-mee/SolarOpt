@@ -1,0 +1,10 @@
+/* The drawing screen's older stylesheets, kept in one layer: outside it the studio's own rules always win. */
+@import 'maplibre-gl/dist/maplibre-gl.css' layer(desk);
+@import '../account.css' layer(desk);
+@import '../studio.css' layer(desk);
+@import '../readability.css' layer(desk);
+@import '../slide-theme.css' layer(desk);
+@import '../report.css' layer(desk);
+@import '../handover.css' layer(desk);
+@import '../polish.css' layer(desk);
+@import '../editor/editor.css' layer(desk);

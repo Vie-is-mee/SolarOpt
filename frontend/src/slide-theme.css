@@ -46,7 +46,7 @@ body {
   min-height: 330px;
   padding: 34px 38px;
   border: 1px solid #ffffff;
-  border-radius: 18px;
+  border-radius:6px;
   background: #eaf2df;
   box-shadow: 0 8px 32px #335d2620;
 }
@@ -66,7 +66,7 @@ body {
   width: auto;
   height: auto;
   border: 0;
-  border-radius: inherit;
+  border-radius:inherit;
   z-index: -1;
   background: linear-gradient(90deg, #f8fbedf5 0%, #f8fbeded 30%, #f4f8e9b8 49%, #f4f8e91a 70%, transparent 100%);
 }

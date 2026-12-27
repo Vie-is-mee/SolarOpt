@@ -13,12 +13,13 @@ from threading import BoundedSemaphore
 
 import requests
 from fastapi import APIRouter, HTTPException, Query
-from pydantic import Field
+from pydantic import Field, model_validator
 from starlette.concurrency import run_in_threadpool
 
 from app.schemas import NormalizedPoint, StrictModel
-from app.services import roof_sense
+from app.services import roof_sense, roof_outline
 from app.services.roof_extract import decode_image
+from app.services.roof_objects import find_objects
 from app.services.roof_sense import ReadRequest
 
 router = APIRouter(prefix="/api/map")
@@ -60,7 +61,8 @@ def map_config():
             maxzoom = 20
         layers.insert(0, {"id": "custom", "label": os.getenv("MAP_TILE_LABEL", "Ảnh riêng").strip()[:40] or "Ảnh riêng",
                           "tiles": custom, "maxzoom": maxzoom, "attribution": os.getenv("MAP_TILE_ATTRIBUTION", "").strip()[:200], "dated": False})
-    return {"layers": layers, "keyed": bool(key), "geocoder": "arcgis" if key else "photon", "reader": roof_sense.available()}
+    return {"layers": layers, "keyed": bool(key), "geocoder": "arcgis" if key else "photon", "reader": roof_sense.available(),
+            "outliner": roof_outline.available()}
 
 
 def _get(url, **kwargs):
@@ -272,12 +274,95 @@ def detect_trees(req: TreeRequest):
             "notes": ["Nhận diện theo màu và độ nhám của tán trên ảnh; chiều cao là giả định theo đường kính tán, cần kiểm tra tại chỗ."]}
 
 
+class OutlineImage(StrictModel):
+    image_data_url: str = Field(max_length=8_000_000)
+    width_m: float = Field(ge=4, le=320)
+
+
+class OutlineRequest(OutlineImage):
+    at: NormalizedPoint | None = None
+    box: tuple[NormalizedPoint, NormalizedPoint] | None = None
+    hint: list[NormalizedPoint] | None = Field(None, min_length=3, max_length=200)
+    plus: list[NormalizedPoint] = Field(default_factory=list, max_length=12)
+    minus: list[NormalizedPoint] = Field(default_factory=list, max_length=12)
+
+    @model_validator(mode="after")
+    def check_prompt(self):
+        if not (self.at or self.box or self.hint):
+            raise ValueError("Hãy bấm vào mái, kéo khung hoặc gửi biên mái.")
+        if len(self.plus)+len(self.minus)+int(self.at is not None) > 12:
+            raise ValueError("Tối đa 12 điểm.")
+        if self.box and (self.box[0].x == self.box[1].x or self.box[0].y == self.box[1].y):
+            raise ValueError("Khung phải có diện tích.")
+        return self
+
+
+class OutlinesRequest(OutlineImage):
+    houses: list[roof_sense.HouseOutline] = Field(min_length=1, max_length=24)
+
+
+def _outlines(req):
+    if not roof_outline.available():
+        raise HTTPException(503, "Máy chủ chưa có mô hình khớp mép mái.")
+    with roof_outline.inference_lock:
+        try:
+            image = decode_image(req.image_data_url, max_pixels=4096**2)
+        except ValueError as exc:
+            raise HTTPException(422, "Ảnh không hợp lệ hoặc quá lớn.") from exc
+        if image.shape[0] != image.shape[1] or len(image) < 32:
+            raise HTTPException(422, "Ảnh vệ tinh cần có dạng vuông, từ 32 điểm ảnh mỗi cạnh.")
+        batch = isinstance(req, OutlinesRequest)
+        maps = roof_outline.roof_maps(image, req.width_m)
+
+        def response(result):
+            return {**result, "notes": []} if result else {
+                "ring": None, "notes": ["Chưa thấy rõ mép mái. Hãy kéo khung sát mái hơn hoặc vẽ tay."]}
+
+        if batch:
+            results = roof_outline.outlines(image, req.width_m, req.houses, maps)
+            return [{"id": h.id, **response(r)} for h, r in zip(req.houses, results)]
+        return response(roof_outline.outline(image, req.width_m, maps=maps, at=req.at, box=req.box,
+                                             hint=req.hint, plus=req.plus, minus=req.minus))
+
+
+@router.post("/outline")
+def outline_place(req: OutlineRequest):
+    return _outlines(req)
+
+
+@router.post("/outlines")
+def outline_places(req: OutlinesRequest):
+    return _outlines(req)
+
+
 @router.post("/read")
 async def read_place(req: ReadRequest):
     """Roof planes, rooftop objects, trees and neighbours in one straight-down picture (our own network, no outside service)."""
     if not roof_sense.available():
         raise HTTPException(503, "Máy chủ chưa có mô hình đọc mái.")
     return await run_in_threadpool(lambda: roof_sense.read_picture(decode_image(req.image_data_url), req))
+
+
+class ObjectsRequest(StrictModel):
+    image_data_url: str = Field(max_length=18_000_000)
+    width_m: float = Field(ge=4, le=220)
+    roof: list[NormalizedPoint] = Field(min_length=3, max_length=200)
+    latitude: float | None = Field(default=None, ge=-90, le=90)
+    longitude: float | None = Field(default=None, ge=-180, le=180)
+
+
+def rooftop_objects(req: ObjectsRequest) -> dict:
+    image = decode_image(req.image_data_url)
+    # The network hints at objects when it is installed; contrast and shadow find them without it.
+    maps = roof_sense.read_maps(image, req.width_m) if roof_sense.available() else None
+    return find_objects(image, req.width_m, [p.model_dump() for p in req.roof], req.latitude, req.longitude,
+                        None if maps is None else maps[..., 2])
+
+
+@router.post("/objects")
+async def objects(req: ObjectsRequest):
+    """What stands on one roof: tanks, stair heads, skylights. A closer picture than /read, one roof at a time."""
+    return await run_in_threadpool(rooftop_objects, req)
 
 
 @router.post("/trees")

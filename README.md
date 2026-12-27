@@ -30,6 +30,10 @@ Bố trí điện mặt trời áp mái đòi hỏi xem xét đồng thời di�
 | Nhóm chức năng | Mô tả |
 | --- | --- |
 | Tìm nhà trên bản đồ | Gõ địa chỉ, dán tọa độ hoặc link Google Maps; bản đồ vệ tinh trong ứng dụng phóng tới căn nhà. Kéo khung quanh mái để tự dò biên, hoặc bấm vào nền nhà có sẵn trên OpenStreetMap. Quét cây xanh và nhà xung quanh để tính bóng. |
+| Trang giới thiệu và studio | Trang giới thiệu ở `/`. Studio ở `/studio/`: dự án, lịch sử, kho, nhóm, gói và giá; bản vẽ chỉ mở khi bấm vào một dự án. |
+| Khoanh vùng nhận diện (Q) | Kéo một khung, phần mềm đọc mái, vật trên mái, cây và nhà bên trong khung rồi hiện thành danh sách để nhận hoặc bỏ. Viền sửa được ngay ở bước này: kéo node, bấm giữa cạnh để thêm, bấm đúp để xóa, *Nắn vuông góc*, *Thêm phần thiếu*, *Bớt phần thừa*. Cạnh nét đứt đỏ là cạnh khó thấy trên ảnh. |
+| Bấm vào mái để dò viền (W) | Viền bám theo mép mái trên ảnh vệ tinh, không lấy thẳng nền nhà OpenStreetMap. |
+| Sức chịu của mái | Cộng tải tấm, khung và gió theo vùng, so với sức đỡ của xà gồ hoặc sàn, trả lời: còn dư, sát ngưỡng hay chưa đủ số liệu. Là bước sàng lọc, không thay hồ sơ kết cấu. |
 | Tự đọc mái từ ảnh | Sau khi có biên mái, mô hình riêng của SolarOpt đọc các mặt mái dốc, vật trên mái, cây, nhà bên và ước tính chiều cao từ ảnh vệ tinh; nền nhà trên bản đồ được nắn cho khớp ảnh. Mọi kết quả là đề xuất để kỹ sư sửa và duyệt. |
 | Ảnh drone, bản vẽ | Vẫn nhập được ảnh chụp mái, bản vẽ hoặc ảnh một phần mái khi cần độ chính xác cao hơn ảnh vệ tinh. |
 | Một màn hình làm việc | Vẽ, sửa, xếp pin, xoay 3D ngay trên bản đồ; phần điện, tài chính và bàn giao mở bên phải. Mặt trời và bóng theo thời gian thực tại vị trí công trình, xem thử được giờ và mùa khác. |
@@ -46,7 +50,7 @@ Bố trí điện mặt trời áp mái đòi hỏi xem xét đồng thời di�
 ### Quy trình sử dụng
 
 1. **Tìm căn nhà:** Gõ địa chỉ hoặc dán tọa độ.
-2. **Khoanh mái:** Kéo khung quanh mái, chỉnh các góc, nhập một cạnh đo thực tế nếu có.
+2. **Khoanh mái:** Bấm vào mái (W) hoặc khoanh vùng (Q), kéo node cho khớp, nhập một cạnh đo thực tế nếu có.
 3. **Quét xung quanh:** Lấy cây và nhà bên cạnh, chỉnh chiều cao các vật gần mái, rồi xác nhận mặt bằng.
 4. **Xếp tấm pin:** So sánh các mục tiêu, thêm hoặc bớt từng tấm; khi mặt bằng đổi thì cập nhật mà vẫn giữ tấm cũ.
 5. **Kiểm tra và bàn giao:** Thiết kế điện, dự toán, thử sai số, lưu bản duyệt và xuất báo cáo.
@@ -230,7 +234,9 @@ SolarOpt/
 
 Các mô-đun chính có thể tham khảo:
 
-- `frontend/src/App.tsx`: quy trình sử dụng năm bước.
+- `frontend/src/site/`: trang giới thiệu; `frontend/src/hub/`: danh sách dự án, lịch sử, gói.
+- `frontend/src/App.tsx`, `frontend/src/editor/`: bản vẽ trên bản đồ, 3D, dòng thời gian nắng.
+- `backend/app/services/roof_outline.py`: dò viền mái trên ảnh vệ tinh.
 - `frontend/src/components/RoofCanvas.tsx`: bản vẽ mái tương tác.
 - `backend/app/services/roof_extract.py`: xử lý biên mái từ ảnh.
 - `backend/app/services/solar.py`: tính toán liên quan đến vị trí mặt trời.
@@ -243,6 +249,9 @@ Các mô-đun chính có thể tham khảo:
 SolarOpt là công cụ **hỗ trợ đánh giá sơ bộ**. Khi sử dụng kết quả, cần lưu ý:
 
 - Chưa tự tái dựng chính xác mô hình ba chiều của mái và công trình xung quanh từ ảnh; kích thước và cao độ cần được đo, nhập hoặc xác nhận.
+- Viền mái dò từ ảnh vệ tinh là bản nháp. Trên 19 mái tự đánh dấu tay ở Việt Nam, khi kéo khung quanh mái thì viền trùng khoảng 88% với mái thật, sai số cạnh giữa khoảng 0,4 m; khi chỉ bấm một điểm thì kém hơn (trùng khoảng 80%) và có mái bị nhận sai cỡ. Cảnh báo cạnh đỏ bắt được khoảng nửa số cạnh lệch, nên vẫn phải nhìn cả viền.
+- *Làm nét ảnh khi phóng gần* chỉ để dễ nhìn, chạy trên trình duyệt có WebGPU. Nó không thêm chi tiết thật; phần dò mái luôn dùng ảnh gốc.
+- Máy chủ cần khoảng 400 MB RAM trống khi dò viền. Gói 512 MB dễ thiếu, nên dùng gói từ 1 GB.
 - Chưa hợp nhất tọa độ từ nhiều ảnh chụp thành một mô hình hình học hoàn chỉnh.
 - Bức xạ tại thời điểm dựa trên mô hình trời quang, không phải dữ liệu đo hiện trường hoặc dự báo mây.
 - Điện năng năm được quy đổi theo hướng/độ dốc riêng từng mặt mái từ 12 ngày trời quang đại diện; bóng tính cho mọi giờ có nắng của 12 ngày đó, theo 3 chuỗi cell có diode bypass của mỗi tấm (xem `backend/app/services/energy.py`). Chưa mô phỏng thời tiết từng giờ cả năm hoặc đối chuẩn với hệ thống thực. Mặt tham chiếu dữ liệu nắng phải được khai báo đúng.

@@ -1,7 +1,7 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {loadTs} from './tsload.mjs'
-const {insertNode,removeNode,setEdgeLength,moveNode,nearestEdge,edgeLength,ringIsSimple,insideRing,pasteObjects}=await loadTs('roofEdit')
+const {insertNode,removeNode,setEdgeLength,moveNode,nearestEdge,edgeLength,ringIsSimple,insideRing,pasteObjects,dropRoof,dropShape,stepBack}=await loadTs('roofEdit')
 
 const square=[{x:0,y:0},{x:10,y:0},{x:10,y:10},{x:0,y:10}],frame={width:20,height:20}
 
@@ -44,3 +44,41 @@ test('a group keeps its spacing and is pushed back as one at the frame edge',()=
  const left={...tank,x:18.8,y:.2},right={...tank,id:'b',x:17,y:3}
  const [a,b]=pasteObjects([left,right],[left,right],1,frame,id)
  assert.ok(a.x+a.width_m<=20&&a.y>=0);assert.equal(+(a.x-b.x).toFixed(3),1.8);assert.equal(+(b.y-a.y).toFixed(3),2.8)})
+
+test('removing a node from a 3-point ring signals dropping the whole shape',()=>{
+ const r=removeNode(square.slice(0,3),1)
+ assert.equal(r.ok,false);assert.equal(r.drop,true)})
+
+test('dropRoof clears roof geometry and rooftop objects while keeping coordinates and surroundings',()=>{
+ const cfg={latitude:10.78,longitude:106.7,north_rotation_deg:15,roof_width_m:12,roof_height_m:9,roof_polygon:square,roof_faces:[{id:'f1',label:'Mái 1',polygon:square,elevation_m:7,tilt_deg:15,azimuth_deg:180,installable:true}],roof_openings:[[{x:2,y:2},{x:4,y:2},{x:4,y:4}]],dimensions_source:'reference',dimensions_verified:true,calibration_reference_m:10,measurement_image_width_px:1200,measurement_image_height_px:900,geometry_confirmed:true}
+ const tree={...tank,id:'t1',label:'Cây 1',scope:'neighbor',kind:'tree_round'}
+ const house={...tank,id:'h1',label:'Nhà bên',scope:'neighbor',kind:'house'}
+ const res=dropRoof(cfg,[tank,tree,house])
+ assert.deepEqual(res.config.roof_polygon,[])
+ assert.deepEqual(res.config.roof_faces,[])
+ assert.deepEqual(res.config.roof_openings,[])
+ assert.equal(res.config.dimensions_source,'assumed')
+ assert.equal(res.config.measurement_image_width_px,null)
+ assert.equal(res.config.measurement_image_height_px,null)
+ assert.equal(res.config.geometry_confirmed,false)
+ assert.equal(res.config.latitude,10.78);assert.equal(res.config.longitude,106.7)
+ assert.deepEqual(res.obstacles.map(o=>o.id),['t1','h1'])
+ assert.equal(cfg.roof_polygon.length,4)})
+
+test('dropShape removes a face, an opening, or the roof without mutating config',()=>{
+ const f1={id:'f1',label:'Mặt 1',polygon:square,elevation_m:7,tilt_deg:10,azimuth_deg:180,installable:true}
+ const f2={id:'f2',label:'Mặt 2',polygon:square,elevation_m:8,tilt_deg:10,azimuth_deg:0,installable:true}
+ const h0=[{x:1,y:1},{x:2,y:1},{x:2,y:2}],h1=[{x:5,y:5},{x:6,y:5},{x:6,y:6}]
+ const cfg={roof_polygon:square,roof_faces:[f1,f2],roof_openings:[h0,h1],dimensions_source:'reference',geometry_confirmed:true}
+ const noFace=dropShape(cfg,'face:f1')
+ assert.deepEqual(noFace.roof_faces.map(f=>f.id),['f2']);assert.equal(noFace.geometry_confirmed,false)
+ const noHole=dropShape(cfg,'opening:0')
+ assert.equal(noHole.roof_openings.length,1);assert.deepEqual(noHole.roof_openings[0],h1);assert.equal(noHole.geometry_confirmed,false)
+ assert.equal(dropShape(cfg,'face:missing'),cfg)
+ assert.equal(dropShape(cfg,'opening:9'),cfg)
+ assert.deepEqual(dropShape(cfg,'roof').roof_polygon,[])})
+
+test('stepBack drops the last point and handles empty lists',()=>{
+ assert.deepEqual(stepBack(square),square.slice(0,3))
+ assert.deepEqual(stepBack([{x:1,y:2}]),[])
+ assert.deepEqual(stepBack([]),[])})

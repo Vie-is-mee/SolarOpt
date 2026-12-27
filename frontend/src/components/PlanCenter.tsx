@@ -1,4 +1,4 @@
-import {useCallback,useEffect,useRef,useState,type ReactNode} from 'react'
+import {createContext,useCallback,useContext,useEffect,useRef,useState,type ReactNode} from 'react'
 import {accountIdentity} from '../draftOwner'
 import {Icon} from './Icon'
 import {vnd} from '../format'
@@ -48,7 +48,12 @@ const PLAN_ICON:Record<string,string>={free:'sun',single:'bolt',start:'building'
 const STORAGE_MONTHS=[1,3,6,12]
 const PERIOD_LABEL={month:'tháng',year:'năm'} as const
 const STATE_TONE:Record<StoredProject['state'],string>={included:'',paid:'',grace:'amber',expired:'red',purged:'red'}
-function Modal({title,onClose,children,wide=false,art=false}:{title:string;onClose:()=>void;children:ReactNode;wide?:boolean;art?:boolean}){
+/** In the studio each view is a page of its own; from the editor it opens as a window. */
+const AsPage=createContext(false)
+function Modal(props:{title:string;onClose:()=>void;children:ReactNode;wide?:boolean;art?:boolean}){
+ return useContext(AsPage)?<section className="plan-page"><h1>{props.title}</h1>{props.children}</section>:<Window {...props}/>
+}
+function Window({title,onClose,children,wide=false,art=false}:{title:string;onClose:()=>void;children:ReactNode;wide?:boolean;art?:boolean}){
  const ref=useRef<HTMLDialogElement>(null)
  useEffect(()=>{const d=ref.current!;d.showModal();return()=>d.close()},[])
  return <dialog ref={ref} className={`account-dialog plan-dialog${wide?' wide':''}`} aria-label={title} onCancel={e=>{e.preventDefault();onClose()}}>
@@ -79,8 +84,9 @@ function PlanCard({id,p,usage,signedIn,team,onLogin,onRequest}:{id:string;p:Plan
 }
 
 /** Usage meter, project plans with purchase requests, project storage, team management and the admin console. */
-export function PlanCenter({signedIn,onLogin}:{signedIn:boolean;onLogin:()=>void}){
- const [usage,setUsage]=useState<Usage|null>(null),[open,setOpen]=useState<'plans'|'storage'|'team'|'admin'|null>(null),[message,setMessage]=useState(''),[error,setError]=useState('')
+export type PlanView='plans'|'storage'|'team'|'admin'
+export function PlanCenter({signedIn,onLogin,view}:{signedIn:boolean;onLogin:()=>void;view?:PlanView}){
+ const [usage,setUsage]=useState<Usage|null>(null),[open,setOpen]=useState<PlanView|null>(view??null),[message,setMessage]=useState(''),[error,setError]=useState('')
  const [users,setUsers]=useState<AdminUser[]>([]),[teams,setTeams]=useState<AdminTeam[]>([]),[stored,setStored]=useState<StoredProject[]>([]),[accounts,setAccounts]=useState<StorageAccount[]>([]),[bill,setBill]=useState<StorageBill|null>(null),[choice,setChoice]=useState<Record<string,Choice>>({})
  const [months,setMonths]=useState<Record<string,number>>({})
  const [teamName,setTeamName]=useState(''),[memberEmail,setMemberEmail]=useState('')
@@ -95,7 +101,8 @@ export function PlanCenter({signedIn,onLogin}:{signedIn:boolean;onLogin:()=>void
  async function run(action:()=>Promise<unknown>,ok:string){setError('');setMessage('');try{await action();setMessage(ok);refresh()}catch(e){setError((e as Error).message)}}
  async function loadAdmin(){try{const [u,t,st]=await Promise.all([call<AdminUser[]>('/api/admin/users'),call<AdminTeam[]>('/api/admin/teams'),call<{projects:StoredProject[];accounts:StorageAccount[]}>('/api/admin/storage')]);setUsers(u);setTeams(t);setStored(st.projects);setAccounts(st.accounts)}catch(e){setError((e as Error).message)}}
  async function loadStorage(){try{const st=await call<StorageBill&{projects:StoredProject[]}>('/api/account/storage');setStored(st.projects);setBill(st)}catch(e){setError((e as Error).message)}}
- if(!usage)return null
+ useEffect(()=>{if(view)show(view)},[view,signedIn])
+ if(!usage)return view?<p className="plan-note" role="status">Đang tải…</p>:null
  const team=usage.team,unlimited=usage.limits.projects===null,terms=usage.storage_terms
  const left=unlimited?1:Math.max(0,usage.limits.projects!-usage.used.projects)
  const pick=(key:string,fallback:string)=>choice[key]||{plan:fallback in usage.plans?fallback:'free',periods:1}
@@ -108,15 +115,7 @@ export function PlanCenter({signedIn,onLogin}:{signedIn:boolean;onLogin:()=>void
  const request=(id:string,p:Plan)=>()=>void run(()=>call('/api/account/upgrade-request',{plan:id,note:''}),`Đã gửi yêu cầu mua gói ${p.name}. Quản trị viên sẽ liên hệ thanh toán và kích hoạt.`)
  const card=([id,p]:[string,Plan])=><PlanCard key={id} id={id} p={p} usage={usage} signedIn={signedIn} team={team} onLogin={()=>{setOpen(null);onLogin()}} onRequest={request(id,p)}/>
  const extend=(key:string,feeMonth:number|null)=><select aria-label="Số tháng lưu trữ" value={monthsOf(key)} onChange={e=>setMonths({...months,[key]:Number(e.target.value)})}>{STORAGE_MONTHS.map(m=><option key={m} value={m}>{m} tháng{feeMonth===null?'':` · ${money(feeMonth*billed(m))}`}</option>)}</select>
- return <>
-  <span className={`plan-meter${left===0?' empty':''}`} title={usage.plan==='guest'?'Khách: tính thử theo ngày':'Mỗi dự án chỉ trừ một lượt; khi còn gói, sửa lại dự án đã tính trong 12 tháng không trừ thêm'}>
-   <strong>{usage.plan_name}</strong> · {unlimited?'không giới hạn':<>{usage.used.projects}/{usage.limits.projects} dự án{usage.plan==='guest'?' hôm nay':usage.limits.cycle_end?` · đến ${date(usage.limits.cycle_end)}`:''}{usage.plan!=='guest'&&<> · AI {usage.used.ai_reads}/{usage.limits.ai_reads}{usage.limits.chat!=null&&<> · trợ lý {usage.used.chat??0}/{usage.limits.chat}</>}</>}</>}
-  </span>
-  {!usage.is_admin&&<button className="button secondary small" onClick={()=>show('plans')}>{usage.plan==='free'||usage.plan==='guest'?'Mua gói':'Gói của bạn'}</button>}
-  {signedIn&&!usage.is_admin&&<button className={`button secondary small${usage.storage_due?' attention':''}`} onClick={()=>show('storage')}>Lưu trữ{usage.storage_due?` · ${usage.storage_due} sắp xóa`:''}</button>}
-  {signedIn&&<button className="button secondary small" onClick={()=>show('team')}>{team?`Nhóm: ${team.name}`:'Nhóm'}</button>}
-  {usage.is_admin&&<button className="button secondary small" onClick={()=>show('admin')}>Quản trị</button>}
-
+ return <AsPage.Provider value={!!view}>
   {open==='plans'&&<Modal title="Gói dự án SolarOpt" art onClose={()=>setOpen(null)}>
    <p className="plan-note">{left===0?'Bạn đã dùng hết số dự án của gói trong chu kỳ này. ':''}Gói bán theo <strong>số dự án</strong>: mỗi dự án chỉ trừ một lượt. Khi còn gói, tính lại, so sánh 3 phương án hay sửa dự án đã tính trong 12 tháng đều không trừ thêm, kể cả khi công trình kéo dài qua chu kỳ sau. Dự án lẻ dùng trong 30 ngày, gói năm trong 12 tháng; dự án chưa dùng không cộng dồn sang chu kỳ sau. Trên 60 dự án mỗi năm: liên hệ để nhận báo giá.{usage.plan_until?` Gói hiện tại hiệu lực đến ${date(usage.plan_until)}.`:''}</p>
    <h3 className="plan-group">Gói theo năm</h3>
@@ -152,7 +151,7 @@ export function PlanCenter({signedIn,onLogin}:{signedIn:boolean;onLogin:()=>void
       <label className="field"><span>Thêm kỹ sư (email đã đăng ký)</span><input type="email" value={memberEmail} required onChange={e=>setMemberEmail(e.target.value)}/></label>
       <button className="button primary small">Thêm</button>
      </form>}
-     <div className="inline-actions">{team.role==='owner'&&team.plan==='free'&&<button className="button secondary small" onClick={()=>show('plans')}>Mua gói cho nhóm</button>}
+     <div className="inline-actions">{team.role==='owner'&&team.plan==='free'&&<button className="button secondary small" onClick={()=>view?(window.location.hash='#/goi'):show('plans')}>Mua gói cho nhóm</button>}
       <button className="text-button danger" onClick={()=>{if(confirm(team.role==='owner'?'Giải tán nhóm này?':'Rời nhóm này?'))void run(()=>call('/api/team/leave',{}),team.role==='owner'?'Đã giải tán nhóm.':'Đã rời nhóm.')}}>{team.role==='owner'?'Giải tán nhóm':'Rời nhóm'}</button></div>
     </>}
    {message&&<p role="status" className="plan-ok">{message}</p>}{error&&<p role="alert">{error}</p>}
@@ -188,5 +187,5 @@ export function PlanCenter({signedIn,onLogin}:{signedIn:boolean;onLogin:()=>void
    </tbody></table></div>
    <p className="plan-note">Quyền quản trị chỉ cấp trên máy chủ: <code>python scripts/manage_admin.py grant email</code>.</p>
   </Modal>}
- </>
+ </AsPage.Provider>
 }

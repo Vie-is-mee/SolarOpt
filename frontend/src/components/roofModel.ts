@@ -3,7 +3,7 @@
 import * as THREE from 'three'
 import type {Config,Design,Obstacle,Scene} from '../studioTypes'
 import {footprint} from '../editorGeometry'
-import {panelCorners} from '../layoutMeasurements'
+import {panelPose,panelRows,railEnds,type Seat} from './panelField'
 import {lossColor} from '../reportData'
 import {assetModel,type AssetMats} from './scenery3d'
 
@@ -40,32 +40,47 @@ const facadeTexture=(base:string)=>canvasTexture(256,256,g=>{
  g.fillStyle='rgba(0,0,0,.06)';g.fillRect(0,250,256,6)
 })
 const plinthTexture=()=>canvasTexture(64,64,g=>{g.fillStyle=PALETTE.plinth;g.fillRect(0,0,64,64);for(let i=0;i<200;i++){g.fillStyle=`rgba(0,0,0,${Math.random()*.06})`;g.fillRect(Math.random()*64,Math.random()*64,2,2)}})
-/** Module seen from the sky: anodised aluminium frame, 6 x 10 mono cells with clipped corners and a faint
- * per-cell tone (real modules are never one flat colour), three busbars per cell column. */
-const cellTexture=()=>canvasTexture(256,420,g=>{
- const W=256,H=420,f=7,cw=(W-2*f)/6,ch=(H-2*f)/10
- const al=g.createLinearGradient(0,0,W,H);al.addColorStop(0,'#dfe4e8');al.addColorStop(.5,'#a9b2ba');al.addColorStop(1,'#d3d9de');g.fillStyle=al;g.fillRect(0,0,W,H)
- g.fillStyle='#0b1828';g.fillRect(f,f,W-2*f,H-2*f)
- for(let i=0;i<6;i++)for(let j=0;j<10;j++){const x=f+i*cw,y=f+j*ch;g.fillStyle=`hsl(214,44%,${17+Math.random()*6}%)`;g.fillRect(x+1.2,y+1.2,cw-2.4,ch-2.4)
-  g.fillStyle='#0b1828';for(const [cx,cy] of [[x+1.2,y+1.2],[x+cw-1.2,y+1.2],[x+1.2,y+ch-1.2],[x+cw-1.2,y+ch-1.2]]){g.beginPath();g.arc(cx,cy,3,0,Math.PI*2);g.fill()}}
- g.strokeStyle='rgba(200,214,228,.32)';g.lineWidth=1
- for(let i=0;i<6;i++)for(const k of [.25,.5,.75]){g.beginPath();g.moveTo(f+(i+k)*cw,f);g.lineTo(f+(i+k)*cw,H-f);g.stroke()}
+const cellTexture=()=>canvasTexture(1024,2048,g=>{
+ g.fillStyle='#050b12';g.fillRect(0,0,1024,2048)
+ const w=170,h=84.5
+ g.fillStyle='#0e1622'
+ for(let i=0;i<6;i++)for(let j=0;j<24;j++){
+  const x=3+i*w,y=5+j*h+(j>=12?12:0)
+  g.beginPath();g.roundRect(x,y,w-2,h-2,3);g.fill()
+ }
+ g.strokeStyle='rgba(166,187,209,.19)';g.lineWidth=.8;g.beginPath()
+ for(let i=0;i<60;i++){const x=2+(i+.5)*17;g.moveTo(x,5);g.lineTo(x,2043)}
+ g.stroke()
+},false)
+const contactTexture=()=>canvasTexture(128,128,g=>{
+ for(let i=0;i<9;i++){g.fillStyle='rgba(0,0,0,.23)';g.fillRect(i,i,128-2*i,128-2*i)}
 },false)
 /** Weathered concrete / waterproofing screed, one tile = 4 m with joints every 2 m. */
-const concreteTexture=()=>canvasTexture(512,512,g=>{
- g.fillStyle='#c8c4ba';g.fillRect(0,0,512,512)
+function* concreteTexture(){
+ const t=canvasTexture(512,512,g=>{
+  g.fillStyle='#c8c4ba';g.fillRect(0,0,512,512)
  for(let i=0;i<16;i++){const x=Math.random()*512,y=Math.random()*512,r=40+Math.random()*120,s=g.createRadialGradient(x,y,0,x,y,r);s.addColorStop(0,`rgba(95,88,72,${.04+Math.random()*.06})`);s.addColorStop(1,'rgba(95,88,72,0)');g.fillStyle=s;g.fillRect(0,0,512,512)}
- for(let i=0;i<9000;i++){g.fillStyle=Math.random()>.5?'rgba(255,255,255,.06)':'rgba(0,0,0,.07)';g.fillRect(Math.random()*512,Math.random()*512,1.5,1.5)}
+ })
+ const g=(t.image as HTMLCanvasElement).getContext('2d')!
+ for(let i=0;i<9000;i++){
+  if(i%1500===0)yield
+  g.fillStyle=Math.random()>.5?'rgba(255,255,255,.06)':'rgba(0,0,0,.07)';g.fillRect(Math.random()*512,Math.random()*512,1.5,1.5)}
  g.strokeStyle='rgba(80,74,62,.22)';g.lineWidth=2
  for(const q of [1,256]){g.beginPath();g.moveTo(q,0);g.lineTo(q,512);g.stroke();g.beginPath();g.moveTo(0,q);g.lineTo(512,q);g.stroke()}
-})
+ return t
+}
 /** Trapezoidal steel roof sheet, one tile = 1 m across the slope with four ribs; colour map or bump map. */
 const sheetTexture=(bump:boolean)=>canvasTexture(256,16,g=>{
  g.fillStyle=bump?'#000':'#74889a';g.fillRect(0,0,256,16)
  for(let i=0;i<4;i++){const x=i*64+20,r=g.createLinearGradient(x,0,x+24,0)
   r.addColorStop(0,bump?'#000':'#627586');r.addColorStop(.5,bump?'#fff':'#a8b8c5');r.addColorStop(1,bump?'#000':'#627586');g.fillStyle=r;g.fillRect(x,0,24,16)}
 })
-const skyTexture=()=>canvasTexture(4,256,g=>{const s=g.createLinearGradient(0,0,0,256);s.addColorStop(0,PALETTE.sky);s.addColorStop(.75,PALETTE.horizon);s.addColorStop(1,'#f4f1e8');g.fillStyle=s;g.fillRect(0,0,4,256)},false)
+const skyTexture=()=>canvasTexture(512,256,g=>{
+ const s=g.createLinearGradient(0,0,0,256);s.addColorStop(0,'#497fbd');s.addColorStop(.4,PALETTE.sky);s.addColorStop(.5,PALETTE.horizon);s.addColorStop(.56,'#949b85');s.addColorStop(1,'#525749')
+ g.fillStyle=s;g.fillRect(0,0,512,256)
+ const glow=g.createRadialGradient(320,70,2,320,70,36);glow.addColorStop(0,'#fffcf2');glow.addColorStop(.22,'rgba(255,249,225,.55)');glow.addColorStop(1,'rgba(255,255,255,0)')
+ g.fillStyle=glow;g.fillRect(280,30,80,80)
+},false)
 const groundTexture=()=>canvasTexture(256,256,g=>{g.fillStyle='#9fb284';g.fillRect(0,0,256,256);for(let i=0;i<4000;i++){const l=Math.random();g.fillStyle=l>.5?'rgba(255,255,230,.06)':'rgba(40,60,20,.07)';g.fillRect(Math.random()*256,Math.random()*256,2,2)}})
 
 /** Outer walls under a face: textured facade above a darker plinth; inner seams between faces get none. */
@@ -128,7 +143,8 @@ function roofSurface(face:Face,rot:number,cfg:Config,material:THREE.Material,mod
   region.openings.forEach(h=>shape.holes.push(new THREE.Path(h.map(([x,y])=>new THREE.Vector2(x,y)))))
   const geo=new THREE.ShapeGeometry(shape),pos=geo.attributes.position as THREE.BufferAttribute,uv=geo.attributes.uv as THREE.BufferAttribute
   for(let i=0;i<pos.count;i++){const x=pos.getX(i),y=pos.getY(i);pos.setXYZ(i,x,zOn(face,x,y,rot)+.005,-y);const [u,v]=uvOf(x,y);uv.setXY(i,u,v)}
-  geo.computeVertexNormals()
+  const photoUV=uv.clone();for(let i=0;i<pos.count;i++)photoUV.setXY(i,pos.getX(i)/cfg.roof_width_m,-pos.getZ(i)/cfg.roof_height_m)
+  geo.setAttribute('uv1',photoUV);geo.computeVertexNormals()
   const mesh=new THREE.Mesh(geo,material);mesh.receiveShadow=true;mesh.castShadow=true;group.add(mesh)
  }
  return group
@@ -141,57 +157,180 @@ function prism(points:{x:number;y:number}[],base:number,height:number,material:T
  const mesh=new THREE.Mesh(geo,material);mesh.castShadow=true;mesh.receiveShadow=true;return mesh
 }
 
-/** Tracker rotation about a N-S axis: ideal angle tan(theta)=tan(zenith)*sin(az-180), clamped. */
-function trackerAngle(sunAz:number,sunAlt:number,max:number){
- if(sunAlt<=0)return 0
- const theta=Math.atan(Math.tan((90-sunAlt)*D)*Math.sin((sunAz-180)*D))/D
- return Math.max(-max,Math.min(max,theta))
+// Materials outlive geometry changes but never cross WebGL contexts.
+function palette(A:ModelAssets){
+ const frameSize=new THREE.Vector2()
+ const real=new THREE.MeshPhysicalMaterial({map:A.cells,roughness:.11,ior:1.46,clearcoat:.12,clearcoatRoughness:.13})
+ const loss=new THREE.MeshBasicMaterial({toneMapped:false}),heat=new THREE.MeshBasicMaterial({toneMapped:false})
+ // Heat coordinates follow the drawing, independent of cell orientation and tracker angle.
+ heat.onBeforeCompile=shader=>{
+  shader.uniforms.frameSize={value:frameSize}
+  shader.vertexShader='uniform vec2 frameSize;\n'+shader.vertexShader.replace('#include <uv_vertex>',`#include <uv_vertex>
+   vMapUv = (instanceMatrix * vec4(position,1.)).xz * vec2(1.,-1.) / frameSize;`)
+ }
+ const frame=new THREE.MeshStandardMaterial({color:0x343940,metalness:.77,roughness:.32})
+ const back=new THREE.MeshStandardMaterial({color:0xf2f0e5,side:THREE.BackSide,roughness:.8})
+ const metal=new THREE.MeshStandardMaterial({color:0xbac1c6,roughness:.33,metalness:.74})
+ const shade=new THREE.MeshBasicMaterial({map:A.contact,transparent:true,opacity:.35,depthWrite:false,blending:THREE.CustomBlending,blendSrc:THREE.ZeroFactor,blendDst:THREE.OneMinusSrcAlphaFactor,blendSrcAlpha:THREE.ZeroFactor,blendDstAlpha:THREE.OneFactor})
+  // The roof photo (satellite / drone crop aligned to the roof frame) is kept as-is so the engineer sees the
+  // real objects; without a photo, flat faces get weathered concrete and sloped faces a ribbed steel sheet.
+  const photoMat=new THREE.MeshStandardMaterial({roughness:.92})
+  // Sunlight view: the colours are data, so no lamp, shadow or tone curve may change them; pale edges keep the shape readable.
+  const heatMat=new THREE.MeshBasicMaterial({toneMapped:false,side:THREE.DoubleSide}),edgeMat=new THREE.LineBasicMaterial({color:0xffffff,transparent:true,opacity:.7,toneMapped:false})
+  const concreteMat=new THREE.MeshStandardMaterial({map:A.concrete,roughness:.95})
+  const sheetMat=new THREE.MeshStandardMaterial({map:A.sheet,bumpMap:A.sheetBump,bumpScale:3,roughness:.45,metalness:.45})
+  const facadeMat=new THREE.MeshStandardMaterial({map:A.facade,roughness:.9,side:THREE.DoubleSide}),plinthMat=new THREE.MeshStandardMaterial({map:A.plinth,roughness:1,side:THREE.DoubleSide})
+  const wallMat=new THREE.MeshStandardMaterial({color:PALETTE.parapet,roughness:.9,side:THREE.DoubleSide})
+  const parapetMat=new THREE.MeshStandardMaterial({color:PALETTE.parapet,roughness:.9}),capMat=new THREE.MeshStandardMaterial({color:PALETTE.cap,roughness:.8})
+  const obstacleMat=new THREE.MeshStandardMaterial({color:PALETTE.concrete,roughness:.85}),steelMat=new THREE.MeshStandardMaterial({color:PALETTE.steel,roughness:.3,metalness:.7})
+  const neighbourMat=new THREE.MeshStandardMaterial({map:A.neighbour,roughness:.9})
+  // With the real picture on their roofs, neighbours need no drawn windows: plain walls let the house being designed stand out.
+  const aroundMat=new THREE.MeshStandardMaterial({roughness:.95}),plainWall=new THREE.MeshStandardMaterial({color:0xd8d3c8,roughness:.95})
+  const assetMats:AssetMats={concrete:obstacleMat,steel:steelMat,dark:new THREE.MeshStandardMaterial({color:0x3a4046,roughness:.6}),white:new THREE.MeshStandardMaterial({color:0xeef0ee,roughness:.5}),
+   glass:new THREE.MeshPhysicalMaterial({color:0x8fb5c9,roughness:.08,metalness:0,transparent:true,opacity:.75}),trunk:new THREE.MeshStandardMaterial({color:0x6b4f36,roughness:1}),
+   leaf:new THREE.MeshStandardMaterial({color:0x4f7d3a,roughness:.9,flatShading:true}),leaf2:new THREE.MeshStandardMaterial({color:0x6b9a45,roughness:.9,flatShading:true}),facade:neighbourMat,cap:capMat}
+ return {real,loss,heat,frame,back,metal,shade,frameSize,photoMat,heatMat,edgeMat,concreteMat,sheetMat,facadeMat,plinthMat,wallMat,parapetMat,capMat,aroundMat,plainWall,assetMats,obstacleMat,steelMat,neighbourMat}
+}
+const cache=new WeakMap<ModelAssets,ReturnType<typeof palette>>()
+function materials(A:ModelAssets){
+ let m=cache.get(A)
+ if(!m)cache.set(A,m=palette(A))
+ return m
+}
+export function disposeAssets(A:ModelAssets){
+ const m=cache.get(A)
+ if(m)for(const item of new Set([...Object.values(m),...Object.values(m.assetMats)]))if(item instanceof THREE.Material)item.dispose()
+ cache.delete(A);Object.values(A).forEach(t=>t.dispose())
 }
 
-type PanelMats={back:THREE.Material;post:THREE.Material}
-function panelModel(p:Design['panels'][number],index:number,face:Face|undefined,cfg:Config,scene:Scene|null,glassMat:THREE.Material,mats:PanelMats){
- const rot=cfg.north_rotation_deg,corners=panelCorners(p).map(c=>[c.x,c.y]),cx=p.x+p.width_m/2,cy=p.y+p.height_m/2
- const roofZ=(x:number,y:number)=>face?zOn(face,x,y,rot):cfg.roof_elevation_m,base=roofZ(cx,cy)
- let pts:THREE.Vector3[],raised=false
- if(face?.mount==='tilted_rack'||face?.mount==='tracker'){
-  raised=true
-  let tilt:number,facing:number,lift:number,offsets=corners.map(([x,y])=>[x-cx,y-cy])
-  if(face.mount==='tilted_rack'){tilt=face.mount_tilt??15;facing=face.mount_azimuth??180
-   const [ux,uy]=downhill(facing,rot),along=Math.max(...offsets.map(([dx,dy])=>dx*ux+dy*uy))*2
-   lift=.3+along*Math.tan(tilt*D)/2
-  }else{const theta=trackerAngle(scene?.sun.azimuth_deg??180,scene?.sun.altitude_deg??0,cfg.tracker_max_angle_deg??55)
-   tilt=Math.abs(theta);facing=theta<0?90:270;lift=1.1
-   // Footprint is the flat panel; rotating it shortens the east-west side by cos(theta).
-   const [ex,ey]=downhill(90,rot);offsets=offsets.map(([dx,dy])=>{const e=dx*ex+dy*ey,k=e*(1-Math.cos(tilt*D));return [dx-ex*k,dy-ey*k]})}
-  const [ux,uy]=downhill(facing,rot),g=-Math.tan(tilt*D)
-  pts=offsets.map(([dx,dy])=>v3(cx+dx,cy+dy,base+lift+g*(ux*dx+uy*dy)))
- }else pts=corners.map(([x,y])=>v3(x,y,roofZ(x,y)+.08))
- const group=new THREE.Group()
- const top=new THREE.BufferGeometry().setFromPoints([pts[0],pts[1],pts[2],pts[0],pts[2],pts[3]])
- top.setAttribute('uv',new THREE.Float32BufferAttribute([0,0,1,0,1,1,0,0,1,1,0,1],2));top.computeVertexNormals()
- const glass=new THREE.Mesh(top,glassMat);glass.castShadow=true;glass.receiveShadow=true;glass.userData.panel=index;group.add(glass)
- // Back sheet 4 cm below gives the module visible thickness from low viewing angles.
- const normal=new THREE.Vector3().subVectors(pts[1],pts[0]).cross(new THREE.Vector3().subVectors(pts[3],pts[0])).normalize()
- if(normal.y<0)normal.negate()
- const under=pts.map(v=>v.clone().addScaledVector(normal,-.04))
- const back=new THREE.Mesh(new THREE.BufferGeometry().setFromPoints([under[0],under[2],under[1],under[0],under[3],under[2]]),mats.back);back.castShadow=true;group.add(back)
- if(raised)for(const v of pts){const h=v.y-roofZ(v.x,-v.z);if(h<.12)continue
-  const post=new THREE.Mesh(new THREE.BoxGeometry(.05,h,.05),mats.post);post.position.set(v.x,v.y-h/2,v.z);post.castShadow=true;group.add(post)}
- group.userData.glass=glass
- return group
+function panels(content:THREE.Group,A:ModelAssets,seats:Seat[],cfg:Config,sun?:Scene['sun']){
+ const poses=seats.map(s=>panelPose(s,cfg.north_rotation_deg,sun,cfg.tracker_max_angle_deg))
+ const rows=panelRows(seats,cfg.panel_gap_m),moving=rows.filter(r=>seats[r[0]].mount==='tracker')
+ const {real,loss,heat,frame,back,metal,shade,frameSize}=materials(A)
+ frameSize.set(cfg.roof_width_m,cfg.roof_height_m)
+ const batch=(geo:THREE.BufferGeometry,mat:THREE.Material,count:number)=>{
+  const mesh=new THREE.InstancedMesh(geo,mat,count)
+  mesh.castShadow=mesh.receiveShadow=mat!==shade
+  if(count)content.add(mesh)
+  return mesh
+ }
+ const count=seats.length,glass=batch(new THREE.PlaneGeometry(),real,count),backs=batch(new THREE.PlaneGeometry(),back,count)
+ const frames=batch(new THREE.BoxGeometry(),frame,count*4),contacts=batch(new THREE.PlaneGeometry(),shade,poses.filter(p=>p.flush).length)
+ contacts.raycast=()=>{}
+ let ci=0
+ const moduleAt=(i:number)=>{
+  const {w,h,matrix,glass:top,flush}=poses[i]
+  glass.setMatrixAt(i,top);backs.setMatrixAt(i,matrix(0,0,-.03,w-.022,h-.022,1))
+  let k=i*4
+  for(const sign of [-1,1]){
+   frames.setMatrixAt(k++,matrix(sign*(w-.011)/2,0,-.015,.011,h,.03))
+   frames.setMatrixAt(k++,matrix(0,sign*(h-.011)/2,-.015,w-.022,.011,.03))
+  }
+  if(flush)contacts.setMatrixAt(ci++,matrix(0,0,-.117,w+.12,h+.12,1))
+ }
+ poses.forEach((_,i)=>moduleAt(i))
+ const hardware:THREE.Matrix4[]=[],starts=new Map<number,number>(),ends=new Map<number,number>()
+ const support=(row:number[])=>{
+  const i=row[0],first=poses[i],last=poses[row[row.length-1]],seat=seats[i]
+  let k=starts.get(i)??hardware.length;starts.set(i,k)
+  const beam=(a:THREE.Vector3,b:THREE.Vector3,t:number)=>{
+   const d=b.clone().sub(a),len=d.length()
+   hardware[k++]=new THREE.Matrix4().compose(a.clone().lerp(b,.5),new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(1,0,0),d.normalize()),new THREE.Vector3(len,t,t))
+  }
+  const feet:THREE.Vector3[]=[]
+  for(const sign of [-1,1]){
+   const [a,b]=railEnds(first,last,sign)
+   hardware[k++]=new THREE.Matrix4().makeBasis(first.x,first.y,first.n).scale(new THREE.Vector3(a.distanceTo(b),.04,.04)).setPosition(a.clone().lerp(b,.5))
+   const clamp=(p:typeof first,u:number,width:number,stem:number)=>{
+    const v=sign*p.h*.28
+    hardware[k++]=p.matrix(u,v,.004,width,.045,.008)
+    hardware[k++]=p.matrix(stem,v,-.016,.008,.04,.032)
+   }
+   clamp(first,-first.w/2,.034,-first.w/2-.004)
+   for(let j=1;j<row.length;j++){
+    const p=poses[row[j-1]],next=poses[row[j]]
+    const gap=p.at(p.w/2,0,0).distanceTo(next.at(-next.w/2,0,0)),mid=(p.w+gap)/2
+    if(gap<=.04)clamp(p,mid,gap+.022,mid)
+    else{clamp(p,p.w/2,.034,p.w/2+.004);clamp(next,-next.w/2,.034,-next.w/2-.004)}
+   }
+   clamp(last,last.w/2,.034,last.w/2+.004)
+   // Keep topology fixed as the tracker swings.
+   const length=a.distanceTo(b),span=seat.mount==='tracker'?seat.p.width_m+.12:length
+   const steps=Math.max(1,Math.round((span-.32)/1.2))
+   for(let j=0;j<=steps;j++){
+    const top=a.clone().lerp(b,(.16+(length-.32)*j/steps)/length)
+    const foot=top.clone().setY(seat.roof(top.x,-top.z))
+    beam(foot,top,.044)
+    if(sign<0)feet.push(foot)
+    else if(!first.flush)beam(feet[j],top,.032)
+   }
+  }
+  ends.set(i,k)
+ }
+ rows.forEach(support)
+ const rails=batch(new THREE.BoxGeometry(),metal,hardware.length)
+ hardware.forEach((m,i)=>rails.setMatrixAt(i,m))
+ let previous=sun
+ const updateSun=(light?:Scene['sun'])=>{
+  if(!moving.length||previous?.altitude_deg===light?.altitude_deg&&previous?.azimuth_deg===light?.azimuth_deg)return
+  previous=light
+  for(const row of moving){
+   const i=row[0];poses[i]=panelPose(seats[i],cfg.north_rotation_deg,light,cfg.tracker_max_angle_deg)
+   moduleAt(i);support(row)
+   const start=starts.get(i)!
+   const end=ends.get(i)!
+   for(let j=start;j<end;j++)rails.setMatrixAt(j,hardware[j])
+  }
+  for(const m of [glass,frames,backs,rails]){m.instanceMatrix.needsUpdate=true;m.boundingSphere=null;m.boundingBox=null}
+ }
+ const paint=(map:THREE.Texture|null,showLoss:boolean)=>{
+  heat.map=map;glass.material=map?heat:showLoss?loss:real;contacts.visible=!map
+  seats.forEach(({p},i)=>{
+   const tone=1+.02*Math.sin(i*73.7)
+   glass.setColorAt(i,map?new THREE.Color(0xffffff):showLoss?new THREE.Color(lossColor(Math.round(p.shading_loss_pct*2)/2)):new THREE.Color(tone,tone,tone))
+  })
+  if(glass.instanceColor)glass.instanceColor.needsUpdate=true
+ }
+ const pick=(hit?:THREE.Intersection)=>{
+  if(hit?.instanceId===undefined)return null
+  if(hit.object===frames)return Math.floor(hit.instanceId/4)
+  return hit.object===glass||hit.object===backs?hit.instanceId:null
+ }
+ return {pick,updateSun,paint,cornersOf:(i:number)=>poses[i]?.corners}
 }
 
-/** Soft outdoor reflections: a sky dome over a grass-coloured floor, pre-filtered once for PBR materials. */
-export function outdoorEnvironment(renderer:THREE.WebGLRenderer,sky:THREE.Texture){
- const pmrem=new THREE.PMREMGenerator(renderer),env=new THREE.Scene()
- env.add(new THREE.Mesh(new THREE.SphereGeometry(50,32,16),new THREE.MeshBasicMaterial({map:sky,side:THREE.BackSide})))
- const floor=new THREE.Mesh(new THREE.CircleGeometry(49,32),new THREE.MeshBasicMaterial({color:0x7d8c68}));floor.rotation.x=-Math.PI/2;floor.position.y=-2;env.add(floor)
- const texture=pmrem.fromScene(env,.03).texture;pmrem.dispose();return texture
+export function outdoorEnvironment(renderer:THREE.WebGLRenderer,sky:THREE.Texture,pmrem=new THREE.PMREMGenerator(renderer)){
+ const target=pmrem.fromEquirectangular(sky);pmrem.dispose();return target
 }
 
+const textures={facade:()=>facadeTexture(PALETTE.plaster),neighbour:()=>facadeTexture(PALETTE.neighbour),plinth:plinthTexture,cells:cellTexture,contact:contactTexture,sky:skyTexture,ground:groundTexture,sheet:()=>sheetTexture(false),sheetBump:()=>sheetTexture(true)}
+export type ModelAssets=Record<keyof typeof textures|'concrete',THREE.Texture>
+export function* assetSteps(assets:Partial<ModelAssets>,renderer:THREE.WebGLRenderer){
+ let start=performance.now()
+ for(const key of Object.keys(textures) as (keyof typeof textures)[]){
+  const t=assets[key]=textures[key]()
+  if(key==='cells')t.anisotropy=renderer.capabilities.getMaxAnisotropy()
+  if(key==='cells'||performance.now()-start>5){yield;start=performance.now()}
+  renderer.initTexture(t)
+  if(key==='cells'||performance.now()-start>5){yield;start=performance.now()}
+ }
+ yield
+ assets.concrete=yield* concreteTexture()
+ yield
+ renderer.initTexture(assets.concrete);yield
+}
+export function modelAssets(renderer:THREE.WebGLRenderer){
+ const assets={} as ModelAssets
+ for(const _ of assetSteps(assets,renderer))continue
+ return assets
+}
+export const shadowSize=()=>window.devicePixelRatio<=1||navigator.hardwareConcurrency<=4?1536:2048
 
-export type ModelAssets=Record<'facade'|'neighbour'|'plinth'|'cells'|'sky'|'ground'|'concrete'|'sheet'|'sheetBump',THREE.Texture>
-export const modelAssets=():ModelAssets=>({facade:facadeTexture(PALETTE.plaster),neighbour:facadeTexture(PALETTE.neighbour),plinth:plinthTexture(),cells:cellTexture(),sky:skyTexture(),ground:groundTexture(),concrete:concreteTexture(),sheet:sheetTexture(false),sheetBump:sheetTexture(true)})
+/** Ignore changing irradiance when the server returns the same roof for another hour. */
+export const shapeKey=(scene:Scene|null)=>JSON.stringify([scene?.faces?.map(f=>{
+ const a=f as Face
+ return [a.id,a.polygons,a.regions,a.origin,a.elevation_m,a.tilt_deg,a.azimuth_deg,a.mount,a.mount_tilt,a.mount_azimuth]
+}),scene?.roof_polygons,scene?.obstacle_elevations])
 
 /** Satellite square around the roof: its texture, side length and lower-left corner in the roof frame, metres. */
 export type Around={tex:THREE.Texture;side:number;x0:number;y0:number}
@@ -199,38 +338,29 @@ export type Around={tex:THREE.Texture;side:number;x0:number;y0:number}
 function lid(pts:{x:number;y:number}[],z:number,mat:THREE.Material,uvOf:(x:number,y:number)=>[number,number]){
  const g=new THREE.ShapeGeometry(new THREE.Shape(pts.map(p=>new THREE.Vector2(p.x,p.y)))),at=g.attributes.position,uv=g.attributes.uv as THREE.BufferAttribute
  for(let i=0;i<at.count;i++)uv.setXY(i,...uvOf(at.getX(i),at.getY(i)))
- g.rotateX(-Math.PI/2);g.translate(0,z,0);const mesh=new THREE.Mesh(g,mat);mesh.receiveShadow=true;return mesh}
+ g.setAttribute('uv1',uv);g.rotateX(-Math.PI/2);g.translate(0,z,0);const mesh=new THREE.Mesh(g,mat);mesh.receiveShadow=true;return mesh}
 
-/** Fills `content` with the model in the roof frame; returns the glass mesh of each panel. */
-export function buildModel(content:THREE.Group,assets:ModelAssets,{config,obstacles,scene,design,photo,loss,heat=null,around=null}:{config:Config;obstacles:Obstacle[];scene:Scene|null;design:Design|null;photo:THREE.Texture|null;loss:boolean;heat?:THREE.Texture|null;around?:Around|null}){
+export type PanelField=ReturnType<typeof buildModel>
+export function buildModel(content:THREE.Group,assets:ModelAssets,{config,obstacles,scene,design}:{config:Config;obstacles:Obstacle[];scene:Scene|null;design:Design|null}){
+  const surfaces:((photo:THREE.Texture|null,around:Around|null,heat:THREE.Texture|null)=>void)[]=[]
+  const toggle=(mesh:THREE.Mesh,visible:boolean)=>{mesh.visible=visible;mesh.raycast=visible?THREE.Mesh.prototype.raycast:()=>{}}
   const rot=config.north_rotation_deg,faces=(scene?.faces||[]) as Face[],outline=scene?.roof_polygons||[],A=assets
-  // The roof photo (satellite / drone crop aligned to the roof frame) is kept as-is so the engineer sees the
-  // real objects; without a photo, flat faces get weathered concrete and sloped faces a ribbed steel sheet.
-  const photoMat=photo?new THREE.MeshStandardMaterial({map:photo,roughness:.92}):null
-  // Sunlight view: the colours are data, so no lamp, shadow or tone curve may change them; pale edges keep the shape readable.
-  const heatMat=heat?new THREE.MeshBasicMaterial({map:heat,toneMapped:false,side:THREE.DoubleSide}):null,edgeMat=new THREE.LineBasicMaterial({color:0xffffff,transparent:true,opacity:.7,toneMapped:false})
-  const concreteMat=new THREE.MeshStandardMaterial({map:A.concrete,roughness:.95})
-  const sheetMat=new THREE.MeshStandardMaterial({map:A.sheet,bumpMap:A.sheetBump,bumpScale:3,roughness:.45,metalness:.45})
-  const facadeMat=new THREE.MeshStandardMaterial({map:A.facade,roughness:.9,side:THREE.DoubleSide}),plinthMat=new THREE.MeshStandardMaterial({map:A.plinth,roughness:1,side:THREE.DoubleSide})
-  const wallMat=new THREE.MeshStandardMaterial({color:PALETTE.parapet,roughness:.9,side:THREE.DoubleSide})
-  const parapetMat=new THREE.MeshStandardMaterial({color:PALETTE.parapet,roughness:.9}),capMat=new THREE.MeshStandardMaterial({color:PALETTE.cap,roughness:.8})
+  const {photoMat,heatMat,edgeMat,concreteMat,sheetMat,facadeMat,plinthMat,wallMat,parapetMat,capMat,aroundMat,plainWall,assetMats,obstacleMat,steelMat,neighbourMat}=materials(A)
   for(const f of faces){
    const sloped=(f.tilt_deg||0)>3
-   content.add(roofSurface(f,rot,config,heatMat??photoMat??(sloped?sheetMat:concreteMat),heatMat||photoMat?'photo':sloped?'sheet':'tile'))
-   if(heatMat)for(const region of f.regions||f.polygons.map(p=>({boundary:p,openings:[]})))for(const ring of [region.boundary,...region.openings])content.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(ring.map(([x,y])=>v3(x,y,zOn(f,x,y,rot)+.02))),edgeMat))
+   const base=sloped?sheetMat:concreteMat,roof=roofSurface(f,rot,config,base,sloped?'sheet':'tile'),edges=new THREE.Group()
+   content.add(roof,edges)
+   surfaces.push((photo,_,heat)=>{edges.visible=!!heat;roof.children.forEach(m=>{if(m instanceof THREE.Mesh)m.material=heat?heatMat:photo?photoMat:base})})
+   for(const region of f.regions||f.polygons.map(p=>({boundary:p,openings:[]})))for(const ring of [region.boundary,...region.openings]){
+    const line=new THREE.Line(new THREE.BufferGeometry().setFromPoints(ring.map(([x,y])=>v3(x,y,zOn(f,x,y,rot)+.02))),edgeMat)
+    line.raycast=()=>{};edges.add(line)
+   }
    const {facade,plinth}=wallQuads(f,rot,outline)
    for(const [g,m] of [[facade,facadeMat],[plinth,plinthMat]] as const){const mesh=new THREE.Mesh(g,m);mesh.castShadow=true;mesh.receiveShadow=true;content.add(mesh)}
    if(!f.id.startsWith('top-'))content.add(parapet(f,rot,outline,parapetMat,capMat))
    if(/^sub\d+-/.test(f.id)){const mesh=new THREE.Mesh(riserWalls(f,rot,faces,config.roof_elevation_m),wallMat);mesh.castShadow=true;mesh.receiveShadow=true;content.add(mesh)}
   }
   const levels=new Map((scene?.obstacle_elevations||[]).map(e=>[e.id,e]))
-  const obstacleMat=new THREE.MeshStandardMaterial({color:PALETTE.concrete,roughness:.85}),steelMat=new THREE.MeshStandardMaterial({color:PALETTE.steel,roughness:.3,metalness:.7})
-  const neighbourMat=new THREE.MeshStandardMaterial({map:A.neighbour,roughness:.9})
-  // With the real picture on their roofs, neighbours need no drawn windows: plain walls let the house being designed stand out.
-  const aroundMat=around?new THREE.MeshStandardMaterial({map:around.tex,roughness:.95}):null,plainWall=new THREE.MeshStandardMaterial({color:0xd8d3c8,roughness:.95})
-  const assetMats:AssetMats={concrete:obstacleMat,steel:steelMat,dark:new THREE.MeshStandardMaterial({color:0x3a4046,roughness:.6}),white:new THREE.MeshStandardMaterial({color:0xeef0ee,roughness:.5}),
-   glass:new THREE.MeshPhysicalMaterial({color:0x8fb5c9,roughness:.08,metalness:0,transparent:true,opacity:.75}),trunk:new THREE.MeshStandardMaterial({color:0x6b4f36,roughness:1}),
-   leaf:new THREE.MeshStandardMaterial({color:0x4f7d3a,roughness:.9,flatShading:true}),leaf2:new THREE.MeshStandardMaterial({color:0x6b9a45,roughness:.9,flatShading:true}),facade:neighbourMat,cap:capMat}
   for(const o of obstacles){
    const own=new THREE.Group();own.userData.obstacle=o.id;content.add(own)
    const lv=levels.get(o.id),base=lv?lv.base_min_m:o.scope==='neighbor'?0:config.roof_elevation_m
@@ -238,10 +368,11 @@ export function buildModel(content:THREE.Group,assets:ModelAssets,{config,obstac
    if(o.scope==='neighbor'){
     // Neighbour: facade-textured block (UV in metres for one window per bay and floor) with a roof cap.
     const pts=footprint(o)
-    if(aroundMat&&around){own.add(prism(pts,base,o.height_m,plainWall),lid(pts,base+o.height_m+.03,aroundMat,(x,y)=>[(x-around.x0)/around.side,(y-around.y0)/around.side]));continue}
     const mesh=prism(pts,base,o.height_m,neighbourMat)
     const uv=mesh.geometry.attributes.uv as THREE.BufferAttribute;for(let i=0;i<uv.count;i++)uv.setXY(i,uv.getX(i)/BAY,uv.getY(i)/FLOOR)
-    own.add(mesh,prism(pts,base+o.height_m,.25,capMat))
+    const cap=prism(pts,base+o.height_m,.25,capMat),top=lid(pts,base+o.height_m+.03,aroundMat,(x,y)=>[x,y])
+    own.add(mesh,cap,top)
+    surfaces.push((_,around)=>{mesh.material=around?plainWall:neighbourMat;toggle(cap,!around);toggle(top,!!around)})
    }else{
     // On a slope or across a ridge the object keeps its height above the highest roof point under it,
     // on a plinth down to the lowest one, the way a tank sits on a pitched roof; the roof never swallows it.
@@ -250,22 +381,32 @@ export function buildModel(content:THREE.Group,assets:ModelAssets,{config,obstac
     if(seat-low>.01)own.add(prism(footprint(o),low,seat-low,obstacleMat))
     own.add(assetModel(o,seat,assetMats,()=>prism(footprint(o),seat,o.height_m,o.shape==='ellipse'?steelMat:obstacleMat)))
     // An object read from the picture shows what it looks like from above.
-    if(photoMat&&!heatMat&&!o.kind)own.add(lid(footprint(o),seat+o.height_m+.02,photoMat,(x,y)=>[x/config.roof_width_m,y/config.roof_height_m]))
+    if(!o.kind){const top=lid(footprint(o),seat+o.height_m+.02,photoMat,(x,y)=>[x/config.roof_width_m,y/config.roof_height_m])
+     own.add(top);surfaces.push((photo,_,heat)=>toggle(top,!!photo&&!heat))}
    }
   }
-  // Solar glass: low roughness and the outdoor environment give real sky reflections; no clear-coat
-  // (that layer is what made modules look like plastic). Loss view: one flat colour per loss level.
-  const glassMat=new THREE.MeshPhysicalMaterial({map:A.cells,roughness:.14,metalness:0,ior:1.5,specularIntensity:.9,side:THREE.DoubleSide})
-  const byColour=new Map<string,THREE.Material>()
-  const lossMat=(pct:number)=>{const c=lossColor(Math.round(pct*2)/2);if(!byColour.has(c))byColour.set(c,new THREE.MeshStandardMaterial({color:c,roughness:.55,emissive:c,emissiveIntensity:.18,side:THREE.DoubleSide}));return byColour.get(c)!}
-  const panelMats:PanelMats={back:new THREE.MeshStandardMaterial({color:0xc9d0d6,roughness:.5,metalness:.4}),post:new THREE.MeshStandardMaterial({color:0x9aa3aa,metalness:.6,roughness:.4})}
-  const panelEdge=new THREE.LineBasicMaterial({color:0x0b1828,toneMapped:false})
   const faceById=new Map(faces.map(f=>[f.id,f]))
   const faceAt=(x:number,y:number)=>faces.find(f=>(f.regions||[]).some(r=>inside([x,y],r.boundary)&&!r.openings.some(h=>inside([x,y],h))))
-  const glass:THREE.Mesh[]=[]
-  ;(design?.panels||[]).forEach((p,i)=>{const id=p.face_id,model=panelModel(p,i,(id&&faceById.get(id))||faceAt(p.x+p.width_m/2,p.y+p.height_m/2),config,scene,loss?lossMat(p.shading_loss_pct):glassMat,panelMats)
-   glass[i]=model.userData.glass;content.add(model)
-   if(heatMat){const top=glass[i].geometry,at=top.attributes.position,uv=top.attributes.uv as THREE.BufferAttribute;for(let k=0;k<at.count;k++)uv.setXY(k,at.getX(k)/config.roof_width_m,-at.getZ(k)/config.roof_height_m)
-    glass[i].material=heatMat;model.add(new THREE.LineSegments(new THREE.EdgesGeometry(top),panelEdge))}})
-  return glass
+  const seats=(design?.panels??[]).map(p=>{
+   const f=(p.face_id&&faceById.get(p.face_id))||faceAt(p.x+p.width_m/2,p.y+p.height_m/2)
+   return {p,face:f?.id??p.face_id??'',mount:f?.mount,az:f?.mount_azimuth,tilt:f?.mount_tilt,roof:(x:number,y:number)=>f?zOn(f,x,y,rot):config.roof_elevation_m}
+  })
+  const field=panels(content,A,seats,config,scene?.sun)
+  const finish=(photo:THREE.Texture|null,around:Around|null,heat:THREE.Texture|null,loss:boolean)=>{
+   if(photo)photo.channel=1
+   if(heat)heat.channel=1
+   const bind=(m:THREE.MeshStandardMaterial|THREE.MeshBasicMaterial,t:THREE.Texture|null)=>{
+    if(!!m.map!==!!t)m.needsUpdate=true
+    m.map=t
+   }
+   bind(photoMat,photo);bind(heatMat,heat);bind(aroundMat,around?.tex??null)
+   if(around){
+    const {tex,side,x0,y0}=around
+    tex.repeat.set(1/side,1/side);tex.offset.set(-x0/side,-y0/side)
+   }
+   surfaces.forEach(apply=>apply(photo,around,heat))
+   field.paint(heat,loss)
+  }
+  return {...field,finish}
 }
+

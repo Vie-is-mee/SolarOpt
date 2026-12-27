@@ -18,7 +18,7 @@ export function NodeTools({ring,selected,adding,onAdding,onDelete,onMove,onEdge}
     <div className="node-fields">{number('X',node.x,v=>onMove(selected!,{x:v,y:node.y}),'x')}{number('Y',node.y,v=>onMove(selected!,{x:node.x,y:v}),'y')}</div>
     <div className="node-fields">{number('Cạnh tới node sau',edgeLength(ring,selected!,1),v=>onEdge(selected!,1,v),'next')}{number('Cạnh tới node trước',edgeLength(ring,selected!,-1),v=>onEdge(selected!,-1,v),'prev')}</div>
     <p className="muted-note">Node đang chọn đứng yên, đầu kia của cạnh dời theo chiều dài bạn nhập.</p>
-    <button type="button" className="button secondary small" disabled={ring.length<=3} onClick={()=>onDelete(selected!)}><Icon name="trash" size={14}/>Xóa node (Backspace)</button>
+    <button type="button" className="button secondary small" onClick={()=>onDelete(selected!)}><Icon name="trash" size={14}/>{ring.length<=3?'Xóa mái (Backspace)':'Xóa node (Backspace)'}</button>
    </>}
   </div>
  </details>

@@ -1,22 +1,23 @@
-import {useEffect,useRef,useState} from 'react'
+import {useMemo,useEffect,useRef,useState} from 'react'
 import {Icon} from './Icon'
 import * as THREE from 'three'
 import {OrbitControls} from 'three/examples/jsm/controls/OrbitControls.js'
 import type {Config,Design,Obstacle,Scene} from '../studioTypes'
 import {panelLabel} from '../layoutMeasurements'
 import {lossColor} from '../reportData'
-import {compass,skyPoint,sunModel,sunPath} from './scenery3d'
-import {PALETTE,buildModel,downhill,modelAssets,outdoorEnvironment,type ModelAssets} from './roofModel'
+import {empty,compass,skyPoint,sunModel,sunPath} from './scenery3d'
+import {PALETTE,disposeAssets,buildModel,downhill,modelAssets,outdoorEnvironment,shadowSize,shapeKey,type PanelField,type ModelAssets} from './roofModel'
 
 const D=Math.PI/180
 type Look='real'|'loss'
 type Tool='orbit'|'measure'
 type Views={home:()=>void;top:()=>void;fromSun:()=>void;sunArc:()=>void}
 type Stage={renderer:THREE.WebGLRenderer;scene:THREE.Scene;camera:THREE.PerspectiveCamera;controls:OrbitControls;content:THREE.Group;decor:THREE.Group;overlay:THREE.Group;sun:THREE.DirectionalLight;ambient:THREE.HemisphereLight;
- framed:number;assets:ModelAssets;photo?:{src:string;tex:THREE.Texture};views?:Views;glass:THREE.Mesh[]}
+ framed:number;assets:ModelAssets;photo?:{src:string;tex:THREE.Texture};views?:Views;field?:PanelField;photoReady?:()=>void}
 const fmt=(n:number,d=1)=>n.toLocaleString('vi-VN',{minimumFractionDigits:d,maximumFractionDigits:d})
 
 export default function Roof3D({config,obstacles,scene,design,photo,sunDate}:{config:Config;obstacles:Obstacle[];scene:Scene|null;design:Design|null;photo?:string|null;sunDate?:string}){
+ const shape=useMemo(()=>shapeKey(scene),[scene])
  const host=useRef<HTMLDivElement>(null),state=useRef<Stage|null>(null)
  const [glError,setGlError]=useState(''),[epoch,setEpoch]=useState(0)
  const [look,setLook]=useState<Look>('real'),[tool,setTool]=useState<Tool>('orbit'),[picked,setPicked]=useState<number|null>(null),[points,setPoints]=useState<THREE.Vector3[]>([])
@@ -37,22 +38,22 @@ export default function Roof3D({config,obstacles,scene,design,photo,sunDate}:{co
   setGlError('')
   const lost=(e:Event)=>{e.preventDefault();setGlError('Mất kết nối đồ họa 3D (trình duyệt đã thu hồi WebGL).')}
   renderer.domElement.addEventListener('webglcontextlost',lost)
-  renderer.setPixelRatio(Math.min(2,window.devicePixelRatio));renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap
+  renderer.setPixelRatio(Math.min(2,window.devicePixelRatio));renderer.shadowMap.autoUpdate=false;renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap
   renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=1
   el.appendChild(renderer.domElement)
-  const assets=modelAssets()
+  const assets=modelAssets(renderer)
   const s=new THREE.Scene();s.background=assets.sky;s.fog=new THREE.Fog(PALETTE.horizon,120,420)
-  s.environment=outdoorEnvironment(renderer,assets.sky);s.environmentIntensity=.55
+  const env=outdoorEnvironment(renderer,assets.sky);s.environment=env.texture;s.environmentIntensity=.55
   const camera=new THREE.PerspectiveCamera(42,1,.1,2000),controls=new OrbitControls(camera,renderer.domElement)
   controls.enableDamping=true;controls.maxPolarAngle=Math.PI*.48;controls.minDistance=2
   // normalBias keeps surfaces from shadowing themselves (acne) without detaching contact shadows.
   const ambient=new THREE.HemisphereLight(0xe6f1ff,0x8d9b74,.45),sun=new THREE.DirectionalLight(0xfff1d6,3)
-  sun.castShadow=true;sun.shadow.mapSize.set(4096,4096);sun.shadow.bias=-.0002;sun.shadow.normalBias=.04;sun.shadow.radius=3;s.add(ambient,sun,sun.target)
+  sun.castShadow=true;sun.shadow.mapSize.setScalar(shadowSize());sun.shadow.bias=-.0002;sun.shadow.normalBias=.012;sun.shadow.radius=3;s.add(ambient,sun,sun.target)
   assets.ground.repeat.set(60,60)
   const ground=new THREE.Mesh(new THREE.CircleGeometry(400,64),new THREE.MeshStandardMaterial({map:assets.ground,roughness:1}))
   ground.rotation.x=-Math.PI/2;ground.receiveShadow=true;s.add(ground)
   const content=new THREE.Group(),decor=new THREE.Group(),overlay=new THREE.Group();s.add(content,decor,overlay)
-  state.current={renderer,scene:s,camera,controls,content,decor,overlay,sun,ambient,framed:0,assets,glass:[]}
+  state.current={renderer,scene:s,camera,controls,content,decor,overlay,sun,ambient,framed:0,assets}
   const resize=()=>{const w=el.clientWidth,h=el.clientHeight;renderer.setSize(w,h);camera.aspect=w/Math.max(1,h);camera.updateProjectionMatrix()}
   const ro=new ResizeObserver(resize);ro.observe(el);resize()
   // A click (not a drag) picks a panel, or drops a measuring point on whatever surface is under the cursor.
@@ -63,18 +64,30 @@ export default function Roof3D({config,obstacles,scene,design,photo,sunDate}:{co
    const r=renderer.domElement.getBoundingClientRect();ray.setFromCamera(new THREE.Vector2((e.clientX-r.left)/r.width*2-1,-(e.clientY-r.top)/r.height*2+1),camera)
    const hit=ray.intersectObject(content,true)[0]
    if(toolRef.current==='measure'){if(hit)setPoints(p=>p.length>=2?[hit.point.clone()]:[...p,hit.point.clone()]);return}
-   setPicked(hit&&hit.object.userData.panel!==undefined?hit.object.userData.panel:null)
+   setPicked(state.current?.field?.pick(hit)??null)
   }
   renderer.domElement.addEventListener('pointerdown',onDown);renderer.domElement.addEventListener('pointerup',onUp)
   let frame=0;const loop=()=>{frame=requestAnimationFrame(loop);controls.update();renderer.render(s,camera)};loop()
-  return()=>{cancelAnimationFrame(frame);ro.disconnect();renderer.domElement.removeEventListener('pointerdown',onDown);renderer.domElement.removeEventListener('webglcontextlost',lost);renderer.domElement.removeEventListener('pointerup',onUp);controls.dispose();Object.values(assets).forEach(t=>t.dispose());s.environment?.dispose();state.current?.photo?.tex.dispose();renderer.dispose();renderer.forceContextLoss();el.removeChild(renderer.domElement);state.current=null}
+  return()=>{cancelAnimationFrame(frame);ro.disconnect();renderer.domElement.removeEventListener('pointerdown',onDown);renderer.domElement.removeEventListener('webglcontextlost',lost);renderer.domElement.removeEventListener('pointerup',onUp);controls.dispose();disposeAssets(assets);empty(content,false);empty(s);sun.shadow.dispose();env.dispose();state.current?.photo?.tex.dispose();renderer.dispose();el.removeChild(renderer.domElement);state.current=null}
  },[epoch])
  useEffect(()=>{
   const st=state.current;if(!st)return
-  for(const g of [st.content,st.decor]){g.traverse(o=>{if(o instanceof THREE.Mesh||o instanceof THREE.Line)o.geometry.dispose()});g.clear()}
-  if(photo&&st.photo?.src!==photo){st.photo?.tex.dispose();const tex=new THREE.TextureLoader().load(photo);tex.colorSpace=THREE.SRGBColorSpace;tex.anisotropy=8;st.photo={src:photo,tex}}
+  empty(st.content,false)
+  st.field=buildModel(st.content,st.assets,{config,obstacles,scene,design})
+ },[config,obstacles,shape,design,epoch])
+ useEffect(()=>{
+  const st=state.current;if(!st)return
+  const apply=()=>{st.field?.finish(st.photo?.tex.image?st.photo.tex:null,null,null,look==='loss')}
+  if(st.photo?.src!==photo){
+   st.photo?.tex.dispose();st.photo=undefined
+   if(photo){const tex=new THREE.TextureLoader().load(photo,()=>{if(state.current===st&&st.photo?.tex===tex)st.photoReady?.()});tex.colorSpace=THREE.SRGBColorSpace;tex.anisotropy=8;st.photo={src:photo,tex}}
+  }
+  st.photoReady=apply;apply()
+ },[config,obstacles,shape,design,photo,look,epoch])
+ useEffect(()=>{
+  const st=state.current;if(!st)return
+  st.field?.updateSun(scene?.sun);st.renderer.shadowMap.needsUpdate=true
   const rot=config.north_rotation_deg
-  st.glass=buildModel(st.content,st.assets,{config,obstacles,scene,design,photo:photo&&st.photo?st.photo.tex:null,loss:look==='loss'})
   const box=new THREE.Box3().setFromObject(st.content),size=box.getSize(new THREE.Vector3()),centre=box.getCenter(new THREE.Vector3())
   const reach=Math.max(8,size.length())
   const alt=scene?.sun.altitude_deg??45,az=scene?.sun.azimuth_deg??180,[bx,by]=downhill(az,rot)
@@ -83,9 +96,14 @@ export default function Roof3D({config,obstacles,scene,design,photo,sunDate}:{co
   // Sun disc on its sky position for this hour, the whole day's path, and a ground compass,
   // kept outside `content` so they never change the camera framing.
   const ground=new THREE.Vector3(centre.x,0,centre.z),skyR=Math.max(25,reach*1.5)
-  if(alt>0){const disc=sunModel(skyR*.035);disc.position.copy(skyPoint(ground,skyR,az,alt,rot));st.decor.add(disc)}
+  const key=JSON.stringify([config.latitude,config.longitude,sunDate,rot,ground,skyR,size.x,size.z])
+  if(st.decor.userData.key!==key){
+   empty(st.decor);st.decor.userData.key=key
+   const disc=sunModel(skyR*.035);disc.name='sun';st.decor.add(disc)
   if(sunDate)st.decor.add(sunPath(ground,skyR,config.latitude,config.longitude,sunDate,rot))
   st.decor.add(compass(ground,Math.max(size.x,size.z)*.62+4,rot))
+  }
+  const disc=st.decor.getObjectByName('sun')!;disc.visible=alt>0;disc.position.copy(skyPoint(ground,skyR,az,alt,rot))
   st.controls.maxDistance=skyR*3
   const place=(position:THREE.Vector3,target:THREE.Vector3)=>{st.camera.position.copy(position);st.controls.target.copy(target);st.controls.update()}
   st.views={
@@ -100,18 +118,19 @@ export default function Roof3D({config,obstacles,scene,design,photo,sunDate}:{co
     const sunPos=skyPoint(ground,skyR,180,55,rot),aim=ground.clone().lerp(sunPos,.5)
     place(aim.clone().addScaledVector(side,skyR*2.4).add(new THREE.Vector3(0,skyR*.2,0)),aim)},
   }
-  const cam=st.sun.shadow.camera;cam.left=-reach;cam.right=reach;cam.top=reach;cam.bottom=-reach;cam.near=.1;cam.far=reach*5;cam.updateProjectionMatrix()
+  const cam=st.sun.shadow.camera;cam.left=cam.bottom=-reach*.55;cam.right=cam.top=reach*.55;cam.near=.1;cam.far=reach*5;cam.updateProjectionMatrix()
   // Frame from the south-east, above the roof; reframe only when the model size changes a lot
   // (e.g. roof faces arrive after obstacles), so user orbiting is kept on ordinary updates.
   if(!box.isEmpty()&&(st.framed===0||reach>st.framed*1.3||reach<st.framed/1.3)){st.views.home();st.framed=reach}
- },[config,obstacles,scene,design,photo,look,epoch])
+ },[config,obstacles,shape,scene?.sun,design,sunDate,epoch])
  // Selection highlight and measuring line live in their own group, so they never rebuild the model.
  useEffect(()=>{
   const st=state.current;if(!st)return
-  st.overlay.traverse(o=>{if(o instanceof THREE.Mesh||o instanceof THREE.Line)o.geometry.dispose()});st.overlay.clear()
-  const glass=picked!==null?st.glass[picked]:undefined
-  if(glass){const mark=new THREE.Mesh(glass.geometry.clone(),new THREE.MeshBasicMaterial({color:0xffc928,transparent:true,opacity:.55,depthTest:false,side:THREE.DoubleSide}));mark.renderOrder=5;st.overlay.add(mark)
-   const edge=new THREE.LineSegments(new THREE.EdgesGeometry(glass.geometry),new THREE.LineBasicMaterial({color:0xff9d00,depthTest:false}));edge.renderOrder=6;st.overlay.add(edge)}
+  empty(st.overlay)
+  const corners=picked!==null?st.field?.cornersOf(picked):undefined
+  if(corners){const plane=new THREE.BufferGeometry().setFromPoints([...corners]);plane.setIndex([0,1,2,0,2,3])
+   const mark=new THREE.Mesh(plane,new THREE.MeshBasicMaterial({color:0xffc928,transparent:true,opacity:.55,depthTest:false,side:THREE.DoubleSide}));mark.renderOrder=5;st.overlay.add(mark)
+   const edge=new THREE.LineSegments(new THREE.EdgesGeometry(plane),new THREE.LineBasicMaterial({color:0xff9d00,depthTest:false}));edge.renderOrder=6;st.overlay.add(edge)}
   const dot=new THREE.MeshBasicMaterial({color:0xff5a1f,depthTest:false})
   for(const p of points){const m=new THREE.Mesh(new THREE.SphereGeometry(.07,16,8),dot);m.position.copy(p);m.renderOrder=7;st.overlay.add(m)}
   if(points.length===2){const line=new THREE.Line(new THREE.BufferGeometry().setFromPoints(points),new THREE.LineBasicMaterial({color:0xff5a1f,depthTest:false}));line.renderOrder=7;st.overlay.add(line)}

@@ -69,6 +69,25 @@ def init_db() -> None:
                      "first_used INTEGER NOT NULL, covered_until INTEGER NOT NULL, storage_until INTEGER, purged_at INTEGER, PRIMARY KEY(owner, project_key))")
         conn.execute("CREATE TABLE IF NOT EXISTS storage_requests (id INTEGER PRIMARY KEY, owner TEXT NOT NULL, project_key TEXT NOT NULL, months INTEGER NOT NULL, "
                      "user_id INTEGER REFERENCES users(id) ON DELETE SET NULL, status TEXT NOT NULL DEFAULT 'pending', created_at INTEGER NOT NULL)")
+        conn.execute("""
+        CREATE TABLE IF NOT EXISTS studio_projects (
+            id TEXT PRIMARY KEY,
+            owner TEXT NOT NULL,
+            name TEXT NOT NULL,
+            place TEXT NOT NULL DEFAULT '',
+            latitude REAL,
+            longitude REAL,
+            status TEXT NOT NULL DEFAULT 'draft',
+            archived INTEGER NOT NULL DEFAULT 0,
+            created_at INTEGER NOT NULL,
+            updated_at INTEGER NOT NULL,
+            revision INTEGER NOT NULL DEFAULT 1,
+            summary TEXT NOT NULL DEFAULT '{}',
+            draft TEXT NOT NULL,
+            thumb TEXT
+        )
+        """)
+        conn.execute("CREATE INDEX IF NOT EXISTS studio_projects_owner_updated ON studio_projects(owner, updated_at DESC)")
         conn.commit()
 
 

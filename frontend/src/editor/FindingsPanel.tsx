@@ -1,0 +1,78 @@
+// Review panel for region detection results before anything is committed to the drawing.
+import {Icon} from '../components/Icon'
+import {ringDims,type Finding,type FindingKind} from './detect'
+
+export type FindingsPanelProps={
+ findings:Finding[]
+ busy?:boolean
+ onToggle:(id:string)=>void
+ onToggleGroup:(kinds:FindingKind[],picked:boolean)=>void
+ onAccept:()=>void
+ onDrop:()=>void
+ onRescan?:()=>void
+ /** Which outline shows its corners on the map. */
+ editing?:string|null
+ onEdit?:(id:string|null)=>void
+ onExtend?:(add:boolean)=>void
+ onSquare?:()=>void
+}
+
+const GROUPS:{id:string;title:string;icon:string;kinds:FindingKind[]}[]=[
+ {id:'roof',title:'Mái',icon:'roof',kinds:['roof','face']},
+ {id:'object',title:'Vật trên mái',icon:'cube',kinds:['object']},
+ {id:'tree',title:'Cây',icon:'tree',kinds:['tree']},
+ {id:'house',title:'Nhà xung quanh',icon:'building',kinds:['house']},
+]
+
+const num=(v:number)=>v.toLocaleString('vi-VN',{maximumFractionDigits:1})
+/** Weak sides that nobody has moved yet. */
+const weak=(f:Finding)=>(f.unsure??[]).filter(([a,b])=>f.ring.some((p,i)=>{const q=f.ring[(i+1)%f.ring.length],same=(u:number[],v:number[])=>Math.hypot(u[0]-v[0],u[1]-v[1])<3e-7;return same(p,a)&&same(q,b)||same(p,b)&&same(q,a)})).length
+const trust=(score:number)=>score>=.7?'rõ':score>=.45?'vừa':'mờ'
+
+function sizeText(f:Finding):string{
+ if(f.kind==='tree'){const d=f.diameter_m??Math.max(ringDims(f.ring).width_m,ringDims(f.ring).height_m);return `tán ${num(d)} m`}
+ const {width_m,height_m,area_m2}=ringDims(f.ring)
+ if(f.kind==='object')return `${num(width_m)} × ${num(height_m)} m`
+ if(f.kind==='face'&&f.tilt_deg)return `${num(area_m2)} m² · dốc ${num(f.tilt_deg)}°`
+ return `${num(area_m2)} m²`
+}
+
+export function FindingsPanel({findings,busy=false,onToggle,onToggleGroup,onAccept,onDrop,onRescan,editing,onEdit,onExtend,onSquare}:FindingsPanelProps){
+ const pickedCount=findings.filter(f=>f.picked).length
+ return <section className="ed-panel-box" aria-label="Kết quả nhận diện">
+  <header><Icon name="sparkles" size={17}/><strong>Kết quả nhận diện</strong><span className="ed-count">{pickedCount}/{findings.length}</span><button type="button" className="ed-x" aria-label="Bỏ kết quả nhận diện" onClick={onDrop}><Icon name="close" size={15}/></button></header>
+  {findings.length===0?<>
+   <p className="ed-note">Không thấy gì? Khoanh nhỏ lại quanh đúng mái.</p>
+   <footer>{onRescan&&<button type="button" className="ed-btn primary" disabled={busy} onClick={onRescan}><Icon name="crop" size={15}/>Khoanh lại</button>}<button type="button" className="ed-btn" disabled={busy} onClick={onDrop}>Bỏ hết</button></footer>
+  </>:<>
+   <p className="ed-note">Bấm từng mục trên bản đồ hoặc chọn bên dưới. Mọi chiều cao đều là ước tính.</p>
+   {GROUPS.map(g=>{
+    const items=findings.filter(f=>g.kinds.includes(f.kind))
+    if(!items.length)return null
+    const allPicked=items.every(f=>f.picked)
+    return <div key={g.id} style={{display:'grid',gap:6}}>
+     <div style={{display:'flex',alignItems:'center',justifyContent:'space-between',gap:8}}>
+      <strong style={{display:'inline-flex',alignItems:'center',gap:6,fontSize:12.5}}><Icon name={g.icon} size={14}/>{g.title} ({items.length})</strong>
+      <button type="button" className="text-button" onClick={()=>onToggleGroup(g.kinds,!allPicked)}>{allPicked?'Bỏ nhóm':'Chọn cả nhóm'}</button>
+     </div>
+     {items.map(f=>{const outline=f.kind==='roof'||f.kind==='house',open=outline&&editing===f.id;return <div key={f.id} className="fd-item"><label className="check-line">
+      <input type="checkbox" checked={f.picked} onChange={()=>onToggle(f.id)}/>
+      <span style={{display:'grid',minWidth:0,flex:1}}>
+       <strong style={{fontSize:12.5,fontWeight:600}}>{f.label}</strong>
+       <small style={{fontSize:11.5,color:'var(--ed-ink-2)'}}>{sizeText(f)} · {trust(f.score)} · {f.height_m!=null?`cao ${num(f.height_m)} m (ước tính)`:'chiều cao ước tính'}</small>
+      </span>
+     </label>
+     {outline&&!open&&onEdit&&<button type="button" className="text-button" disabled={busy} onClick={()=>onEdit(f.id)}>Sửa viền</button>}
+     {open&&<div className="fd-edit">{!!weak(f)&&<p className="weak"><i/>{weak(f)} cạnh nét đứt đỏ khó thấy trên ảnh, xem trước. Các cạnh khác cũng nên nhìn qua.</p>}
+      <p>Kéo node để khớp mái. Bấm chấm nhỏ giữa cạnh để thêm node, bấm đúp để xóa.</p>
+      {(onExtend||onSquare)&&<div>{onSquare&&<button type="button" className="ed-btn" disabled={busy} onClick={onSquare}>Nắn vuông góc</button>}{onExtend&&<><button type="button" className="ed-btn" disabled={busy} onClick={()=>onExtend(true)}>Thêm phần thiếu</button><button type="button" className="ed-btn" disabled={busy} onClick={()=>onExtend(false)}>Bớt phần thừa</button></>}</div>}</div>}
+     </div>})}
+    </div>
+   })}
+   <footer>
+    <button type="button" className="ed-btn primary" disabled={busy||pickedCount===0} onClick={onAccept}>Đưa {pickedCount} mục vào bản vẽ</button>
+    <button type="button" className="ed-btn" disabled={busy} onClick={onDrop}>Bỏ hết</button>
+   </footer>
+  </>}
+ </section>
+}

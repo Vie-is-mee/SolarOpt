@@ -205,7 +205,9 @@ def _ring(mask):
     whole = whole if whole.is_valid else whole.buffer(0)
     box = Polygon(cv2.boxPoints(cv2.minAreaRect(contour)) / 3)
     if box.is_valid and box.area > 0 and whole.intersection(box).area / whole.union(box).area > .86:
-        return box
+        # A roof cut by the edge of the picture: its rectangle may reach past that edge.
+        box = box.intersection(shapely.box(0, 0, mask.shape[1], mask.shape[0]))
+        return box if box.geom_type == "Polygon" else None
     shape = whole.simplify(.7 / MPP)
     shape = max(shape.geoms, key=lambda g: g.area) if shape.geom_type == "MultiPolygon" else shape
     return Polygon(shape.exterior) if shape.geom_type == "Polygon" and not shape.is_empty else None

@@ -224,7 +224,7 @@ def _simplify_valid_outline(contour,base_tolerance):
     return approx
 
 
-def decode_image(url):
+def decode_image(url, *, max_pixels=40_000_000):
     try:
         header,payload=url.split(',',1)
         if not header.startswith('data:image/') or ';base64' not in header:
@@ -232,7 +232,7 @@ def decode_image(url):
         raw=base64.b64decode(payload,validate=True)
         from PIL import Image,ImageOps
         with Image.open(io.BytesIO(raw)) as image:
-            if image.width*image.height>40_000_000: raise ValueError()
+            if image.width*image.height>max_pixels: raise ValueError()
             image=ImageOps.exif_transpose(image).convert('RGB');image.thumbnail((1200,1200))
             return cv2.cvtColor(np.array(image),cv2.COLOR_RGB2BGR)
     except Exception as exc:raise ValueError("Ảnh không hợp lệ hoặc quá lớn.") from exc

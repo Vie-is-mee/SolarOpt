@@ -33,7 +33,21 @@ cách dò cũ (theo màu mái và nền nhà OpenStreetMap).
 
 ## Kết quả
 
-<!-- RESULTS -->
+Đo trên những thành phố không dùng để huấn luyện:
+
+| | Bản đang dùng (mobilenet, 11,6 MB) | Bản lớn (98 MB) | Mức nền so sánh |
+| --- | --- | --- | --- |
+| Mái, IoU | 0,797 | 0,816 | 0,750 |
+| Ranh giữa các mặt mái, IoU | 0,284 | 0,296 | |
+| Vật trên mái, IoU | 0,073 | 0,097 | |
+| Tán cây, IoU | 0,507 | | |
+| Hướng dốc, sai số giữa | 4,6° | 3,5° | |
+| Hướng dốc, trong khoảng 30° | 80% | 82,7% | 75,7% |
+| Độ dốc, sai số trung bình | 13,7° | 12,9° | |
+| Chiều cao, sai số trung bình | 2,74 m | 2,62 m | |
+
+Vật nhỏ trên mái còn yếu, nên kết quả phần này luôn cần kỹ sư xem lại. Viền mái cuối cùng do
+[`roof_outline.py`](../../backend/app/services/roof_outline.py) dò lại trên ảnh.
 
 ## Giới hạn
 

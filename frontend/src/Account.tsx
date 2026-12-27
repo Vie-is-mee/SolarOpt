@@ -1,9 +1,6 @@
 import {useEffect,useRef,useState,type ReactNode} from 'react'
-import App from './App'
 import {Icon} from './components/Icon'
 import {accountIdentity,setDraftOwner} from './draftOwner'
-import './account.css'
-import {PlanCenter} from './components/PlanCenter'
 
 type User={id:number;email:string}
 const base=import.meta.env.VITE_API_BASE||''
@@ -49,7 +46,10 @@ function AuthDialog({children,busy,onDismiss}:{children:ReactNode;busy:boolean;o
  </dialog>
 }
 
-export default function Account(){
+export type Session={identity:string;email:string|null;busy:boolean;error:string;login:(mode?:'login'|'register')=>void;logout:()=>void}
+
+/** Knows who is signed in, owns the sign-in window and hands both to the studio. */
+export default function Account({children}:{children:(session:Session)=>ReactNode}){
  const [user,setUser]=useState<User|null>(null),[ready,setReady]=useState(false),[mode,setMode]=useState<'login'|'register'|null>(null)
  const [email,setEmail]=useState(''),[password,setPassword]=useState(''),[error,setError]=useState(''),[busy,setBusy]=useState(false)
  const authSequence=useRef(0),authBusy=useRef(false)
@@ -85,11 +85,7 @@ export default function Account(){
  async function logout(){authBusy.current=true;authSequence.current++;setBusy(true);setError('');try{await accountRequest('logout',{});setDraftOwner(null);setUser(null);notifyAccountChange()}catch(e){setError((e as Error).message)}finally{authBusy.current=false;setBusy(false)}}
  if(!ready)return <p className="account-loading" role="status">Đang kiểm tra tài khoản…</p>
  return <>
-  <App key={user?.id??'guest'} account={<section className="ed-account" aria-label="Tài khoản">
-   {error&&!mode&&<span role="alert">{error}</span>}
-   <PlanCenter signedIn={!!user} onLogin={()=>{setMode('register');setError('')}}/>
-   {user?<><span className="who" title={user.email}>{user.email}</span><button className="ed-btn" disabled={busy} onClick={logout}>Đăng xuất</button></>:<button className="ed-btn" title="Đăng nhập để lưu lịch sử riêng" onClick={()=>{setMode('login');setError('')}}>Đăng nhập</button>}
-  </section>}/>
+  {children({identity:user?String(user.id):'guest',email:user?.email??null,busy,error:mode?'':error,login:(m='login')=>{setMode(m);setError('')},logout:()=>void logout()})}
   {mode&&<AuthDialog busy={busy} onDismiss={closeAuth}>
    <form className="account-form" aria-busy={busy} onSubmit={submit}>
     <h2 id="account-title">{mode==='login'?'Đăng nhập':'Tạo tài khoản'}</h2>

@@ -11,12 +11,13 @@ import {vnd} from '../format'
 import {OBJECTIVES} from './DesignOptions'
 import {InstallationGuide,type Datum} from './InstallationGuide'
 import type {Electrical} from '../electricalTypes'
+import {strengthWord,strengthTone} from './StrengthPanel'
+import {roofStrengthFields,type RoofMeasurements,type RoofStrength} from '../roofStrength'
 import {datasheetOf,warrantedEnd,type SiteReview,type SiteSurvey} from '../siteSurvey'
-import '../report.css'
 
 export type ReportProps={config:Config;panel:Panel;obstacles:Obstacle[];design:Design|null;options:Partial<Record<Objective,Design>>;objective:Objective;
  verification:Verification|null;stress:Stress|null;economics:Economics;datum:Datum;scene:Scene|null;approved:number|null;sample:boolean;stale:boolean;confirmed:boolean;
- irradianceSource:string;aiNote:string;calibration:CalibrationRecord|null;electrical?:Electrical|null;siteReview?:SiteReview|null;siteSurvey?:SiteSurvey|null}
+ irradianceSource:string;aiNote:string;calibration:CalibrationRecord|null;electrical?:Electrical|null;siteReview?:SiteReview|null;siteSurvey?:SiteSurvey|null;strength?:RoofStrength|null;measured?:RoofMeasurements;photo?:string|null}
 
 const num=(n:number,d=0)=>n.toLocaleString('vi-VN',{minimumFractionDigits:d,maximumFractionDigits:d})
 const kwhText=(n:number)=>n>=10000?`${num(n/1000,1)} MWh`:`${num(n)} kWh`
@@ -36,7 +37,8 @@ const Kpi=({label,value,unit,note}:{label:string;value:string;unit?:string;note?
 const Chip=({status}:{status:string})=>{const [text,kind]=STATUS[status]??[status,'warn'];return <span className={'rp-chip '+kind}>{text}</span>}
 
 /** Plan of the roof with every panel coloured by its annual shading loss. */
-export function PanelMap({config,obstacles,design,labels=true}:{config:Config;obstacles:Obstacle[];design:Design;labels?:boolean}){
+/** Plan of the roof. With `photo` (the satellite picture of exactly the roof frame) the panels are drawn as they will look, not coloured by loss. */
+export function PanelMap({config,obstacles,design,labels=true,photo=null}:{config:Config;obstacles:Obstacle[];design:Design;labels?:boolean;photo?:string|null}){
  const roof=outerRoof(config),onRoof=obstacles.filter(o=>o.scope!=='neighbor').map(o=>({o,pts:footprint(o)}))
  const all=[...roof,...onRoof.flatMap(v=>v.pts)],xs=all.map(p=>p.x),ys=all.map(p=>p.y)
  const span=Math.max(Math.max(...xs)-Math.min(...xs),Math.max(...ys)-Math.min(...ys),1),pad=span*.07
@@ -49,11 +51,12 @@ export function PanelMap({config,obstacles,design,labels=true}:{config:Config;ob
  const panels=design.panels.map((p,i)=>({p,i,c:panelCorners(p)})),showLabels=labels&&panels.length<=160&&s*Math.min(design.panels[0]?.width_m??1,design.panels[0]?.height_m??1)>=22
  return <svg className="rp-map" viewBox={`0 0 ${W} ${H.toFixed(1)}`} role="img" aria-label="Mặt bằng bố trí tấm pin tô màu theo tổn thất bóng">
   <defs><pattern id={hatch}width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="8" height="8" fill="#e4dfd3"/><line x1="0" y1="0" x2="0" y2="8" stroke="#b9b0a0" strokeWidth="2"/></pattern></defs>
-  <path d={path(roof)+(config.roof_openings||[]).map(path).join('')} fill="#f4f6f1" fillRule="evenodd" stroke="#153e30" strokeWidth="2.5"/>
+  {photo&&<image href={photo} x={X(0)} y={Y(config.roof_height_m)} width={config.roof_width_m*s} height={config.roof_height_m*s} preserveAspectRatio="none"/>}
+  <path d={path(roof)+(config.roof_openings||[]).map(path).join('')} fill={photo?'none':'#f4f6f1'} fillRule="evenodd" stroke={photo?'#f2a91b':'#153e30'} strokeWidth={photo?4:2.5}/>
   {(config.roof_faces||[]).map(f=><path key={f.id} d={path(f.polygon)} fill="none" stroke="#9fb3a8" strokeWidth="1.2" strokeDasharray="6 4"/>)}
-  {onRoof.map(({o,pts})=><g key={o.id}><path d={path(pts)} fill={`url(#${hatch})`} stroke="#8a8273" strokeWidth="1.5"/>
+  {onRoof.map(({o,pts})=>!photo&&<g key={o.id}><path d={path(pts)} fill={`url(#${hatch})`} stroke="#8a8273" strokeWidth="1.5"/>
    {o.width_m*s>70&&<text x={X(o.x+o.width_m/2)} y={Y(o.y+o.depth_m/2)+4} className="rp-map-obstacle">{o.label}</text>}</g>)}
-  {panels.map(({p,i,c})=><g key={p.id}><path d={path(c)} fill={lossColor(p.shading_loss_pct)} stroke="#fff" strokeWidth="1.2"/>
+  {panels.map(({p,i,c})=><g key={p.id}><path d={path(c)} fill={photo?'#0f1317':lossColor(p.shading_loss_pct)} stroke={photo?'#c3c9cd':'#fff'} strokeWidth="1.2"/>
    {showLabels&&<text x={X(p.x+p.width_m/2)} y={Y(p.y+p.height_m/2)+font/3} fontSize={font} className="rp-map-label">{panelLabel(i).slice(1)}</text>}</g>)}
   <g transform={`translate(${W-46},44) rotate(${-config.north_rotation_deg})`}><circle r="26" fill="#fff" stroke="#c9d3cc"/><path d="M0,-20L8,8L0,3L-8,8Z" fill="#153e30"/><text y="-28" className="rp-map-north" transform={`rotate(${config.north_rotation_deg},0,-31)`}>B</text></g>
   <g transform={`translate(24,${(H-22).toFixed(1)})`}><rect width={bar*s} height="7" fill="#153e30"/><rect width={bar*s/2} height="7" fill="#fff" stroke="#153e30"/><text x={bar*s+8} y="8" className="rp-map-scale">{num(bar,bar<1?1:0)} m</text></g>
@@ -118,10 +121,12 @@ export function ProjectReport(p:ReportProps){
   `Điện năng sơ bộ ${num(m.annual_energy_kwh)} kWh/năm, tương đương ${num(specific)} kWh cho mỗi kWp.`,
   `Bóng che làm giảm trung bình ${num(m.average_shading_loss_pct,1)}% sản lượng mỗi tấm; tấm bị che nhiều nhất mất ${num(m.maximum_shading_loss_pct??0,1)}%.`,
   econReady&&range?`Kinh tế theo ba kịch bản (thuận lợi – thận trọng): ${range.text}`:'Phần kinh tế chưa đủ số liệu đầu vào nên chưa tính hoàn vốn.',
+  p.strength&&p.strength.verdict!=='unknown'?`Sức chịu của mái: ${strengthWord(p.strength).toLowerCase()}${p.strength.max_panels!=null?`, chịu được khoảng ${p.strength.max_panels} tấm`:''}.`:'Chưa có số đo xà gồ hoặc sàn nên chưa kiểm tra được sức chịu của mái.',
   checks.length?`Kiểm tra tự động: ${passed}/${checks.length} điều kiện đạt.`:'Chưa chạy kiểm tra tự động.',
  ].join(' '):'Chưa có phương án bố trí. Báo cáo chỉ gồm dữ liệu đầu vào.'
  const rows=econ?econ.rows.filter(r=>r.year<=3||r.year%5===0||r.year===economics.replacement_year||r.year===econ.rows.length-1):[]
 
+ let part=0;const no=(name:string)=>`${String(++part).padStart(2,'0')} · ${name}`,st=p.strength&&p.strength.verdict!=='unknown'?p.strength:null
  return <div className="project-report">
   <section className="rp-sheet rp-cover">
    <div className="rp-brand"><img src="/solaropt-mark.svg" alt=""/><div><strong>SolarOpt</strong><span>Báo cáo thiết kế điện mặt trời mái nhà</span></div></div>
@@ -138,13 +143,13 @@ export function ProjectReport(p:ReportProps){
      <Kpi label="Tổng đầu tư" value={econReady?vnd(econ!.total):'—'} note={econReady&&econ!.costPerKwp!==null?`${num(econ!.costPerKwp/1e6,1)} triệu đ/kWp`:'chưa nhập đủ chi phí'}/>
      <Kpi label="Hoàn vốn (cơ sở)" value={econReady&&econ!.payback!==null?num(econ!.payback,1):'—'} unit={econReady&&econ!.payback!==null?'năm':undefined} note={econReady&&range?`khoảng ${range.scenarios[2].result.payback!=null?num(range.scenarios[2].result.payback!,1):'—'}–${range.scenarios[0].result.payback!=null?num(range.scenarios[0].result.payback!,1):`>${economics.years}`} năm`:undefined}/>
     </div>
-    <figure className="rp-cover-map"><PanelMap config={config} obstacles={p.obstacles} design={design} labels={false}/><LossLegend/></figure>
+    <figure className="rp-cover-map"><PanelMap config={config} obstacles={p.obstacles} design={design} labels={false} photo={p.photo}/>{p.photo?<figcaption>Bố trí trên ảnh vệ tinh. Viền vàng là mái đã khoanh.</figcaption>:<LossLegend/>}</figure>
    </>:null}
    <div className="rp-summary"><h3>Tóm tắt</h3><p>{summary}</p></div>
    <p className="rp-disclaimer">Bản sơ bộ phục vụ đánh giá phương án. Cần kỹ sư có chuyên môn kiểm tra kết cấu, đấu nối điện và phòng cháy trước khi thi công.</p>
   </section>
 
-  <Sheet title="Dữ liệu đầu vào và phương án" eyebrow="01 · Công trình" project={project}>
+  <Sheet title="Dữ liệu đầu vào và phương án" eyebrow={no('Công trình')} project={project}>
    <div className="rp-two">
     <table className="rp-table"><caption>Công trình</caption><tbody>
      <tr><th>Vị trí</th><td>{num(config.latitude,4)}° B, {num(config.longitude,4)}° Đ</td></tr>
@@ -172,13 +177,13 @@ export function ProjectReport(p:ReportProps){
     <thead><tr><th>Phương án</th><th className="num">Số tấm</th><th className="num">kWp</th><th className="num">kWh/năm</th><th className="num">kWh/kWp</th><th className="num">Bóng TB</th><th className="num">Chi phí tấm pin</th></tr></thead>
     <tbody>{OBJECTIVES.filter(o=>p.options[o.id]).map(o=>{const d=p.options[o.id]!,mm=d.metrics;return <tr key={o.id} className={o.id===(design?.objective??p.objective)?'rp-selected':''}>
      <td>{o.name}{o.id===(design?.objective??p.objective)?' · đã chọn':''}{o.id==='min_cost'&&d.target_met===false?' · chưa đạt mục tiêu':''}</td><td className="num">{num(mm.panel_count)}</td><td className="num">{num(mm.peak_power_kwp,2)}</td><td className="num">{num(mm.annual_energy_kwh)}</td><td className="num">{mm.peak_power_kwp?num(mm.annual_energy_kwh/mm.peak_power_kwp):'—'}</td><td className="num">{num(mm.average_shading_loss_pct,1)}%</td><td className="num">{vnd(mm.estimated_cost_vnd)}</td></tr>})}</tbody></table>}
-   {p.obstacles.length>0&&<table className="rp-table rp-data"><caption>Vật cản và công trình lân cận</caption>
+   {p.obstacles.length>0&&<table className={`rp-table rp-data${p.obstacles.length<=28?' rp-keep':''}`}><caption>Vật cản và công trình lân cận</caption>
     <thead><tr><th>Tên</th><th className="num">X / Y (m)</th><th className="num">Rộng × sâu (m)</th><th className="num">Cao (m)</th><th>Xác nhận</th></tr></thead>
     <tbody>{p.obstacles.map(o=><tr key={o.id}><td>{o.label}</td><td className="num">{num(o.x,2)} / {num(o.y,2)}</td><td className="num">{num(o.width_m,2)} × {num(o.depth_m,2)}</td><td className="num">{num(o.height_m,2)} {o.scope==='neighbor'?'từ đất':'trên mái'}</td><td>{o.height_assumed?'Giả định, cần đo':o.confirmed?'Có':'Chưa'}</td></tr>)}</tbody></table>}
   </Sheet>
 
   {design&&m&&losses&&<>
-   <Sheet title="Bố trí tấm pin và bóng che" eyebrow="02 · Mặt bằng" project={project}>
+   <Sheet title="Bố trí tấm pin và bóng che" eyebrow={no('Mặt bằng')} project={project}>
     <figure className="rp-figure"><PanelMap config={config} obstacles={p.obstacles} design={design}/><LossLegend/>
      <figcaption>Số trên tấm là mã tấm (P001…). Màu là tổn thất bóng cả năm của tấm đó; vùng gạch chéo là vật cản trên mái, nét đứt là ranh giới các mặt mái.</figcaption></figure>
     <table className="rp-table rp-data"><caption>Theo mặt mái</caption>
@@ -188,7 +193,20 @@ export function ProjectReport(p:ReportProps){
     <p className="rp-note">Bố trí được chọn trong {num(design.layout_trials?.length??0)} lưới đã thử{design.layout_trials?.find(t=>t.selected)?`, góc ${num(design.layout_trials.find(t=>t.selected)!.angle_deg,1)}° trên bản vẽ`:''}; tận dụng {num(m.roof_utilization_pct,1)}% diện tích khung mái. Đây là tối ưu trong các lưới đã thử, không phải mọi cách xếp có thể.</p>
    </Sheet>
 
-   <Sheet title="Sản lượng và tổn thất" eyebrow="03 · Điện năng" project={project}>
+   {p.strength&&<Sheet title="Sức chịu của mái" eyebrow={no('Kết cấu')} project={project}>
+    <div className="rp-kpis small"><Kpi label="Kết luận sơ bộ" value={strengthWord(p.strength)}/><Kpi label="Tải nặng nhất" value={st?num(Math.max(...Object.values(st.utilisation).map(v=>v?.ratio??0))*100):'—'} unit={st?'% giới hạn':undefined}/>
+     <Kpi label="Số tấm mái chịu được" value={p.strength.max_panels!=null?num(p.strength.max_panels):'—'} note={`bản vẽ đang có ${num(m.panel_count)} tấm`}/><Kpi label="Tải thêm được phép" value={p.strength.max_extra_load_kg_m2!=null?num(p.strength.max_extra_load_kg_m2,1):'—'} unit={p.strength.max_extra_load_kg_m2!=null?'kg/m²':undefined}/></div>
+    <p>{p.strength.headline}</p>
+    {st&&<table className="rp-table rp-data"><caption>So với giới hạn, trước và sau khi lắp pin</caption><thead><tr><th>Kiểm tra</th><th className="num">Đang có</th><th className="num">Có pin</th><th></th><th>Diễn giải</th></tr></thead>
+     <tbody>{([['bending_down','Xà gồ bị uốn'],['deflection_down','Xà gồ bị võng'],['bending_up','Gió nhấc mái lên'],['feet_pullout','Chân bắt bị nhổ']] as const).map(([k,name])=>{const v=st.utilisation[k];return v&&<tr key={k}><td>{name}</td><td className="num">{num(v.now_ratio*100)}%</td><td className={'num'+(v.ratio>1?' neg':'')}>{num(v.ratio*100)}%</td><td className="rp-gauge"><i style={{width:`${Math.min(100,v.ratio/1.3*100)}%`,background:v.ratio>1?'#c4452c':v.ratio>.8?'#e2a02a':'#236b50'}}/><b/></td><td>{v.text}</td></tr>})}</tbody></table>}
+    {(()=>{const rows=roofStrengthFields.filter(f=>f.field!=='panel_mass_kg'&&p.measured?.[f.field as keyof RoofMeasurements]!=null);return rows.length>0&&<table className="rp-table"><caption>Số đo đã nhập</caption><tbody>{rows.map(f=>{const v=p.measured![f.field as keyof RoofMeasurements];return <tr key={f.field}><th>{f.label}</th><td>{f.options?f.options[String(v)]:`${num(Number(v),f.field==='slab_year'?0:Number(v)%1?2:0)} ${f.unit&&f.unit!=='năm'?f.unit:''}`}</td></tr>})}</tbody></table>})()}
+    {p.strength.measure_next.length>0&&<table className="rp-table rp-data"><caption>Cần đo tại hiện trường, xếp theo mức ảnh hưởng</caption><thead><tr><th>Số đo</th><th>Cách đo</th><th>Vì sao cần</th></tr></thead><tbody>{p.strength.measure_next.slice(0,6).map(v=><tr key={v.field}><td>{v.label}</td><td>{v.how}</td><td>{v.why}</td></tr>)}</tbody></table>}
+    {p.strength.suggestions.length>0&&<><h3>Cách giảm tải đã thử</h3><ul className="rp-list">{p.strength.suggestions.map(v=><li key={v.text}>{v.text} (còn {num(v.ratio*100)}% giới hạn)</li>)}</ul></>}
+    <h3>Giả định và căn cứ</h3><ul className="rp-fine">{p.strength.assumptions.map(t=><li key={t}>{t}</li>)}{p.strength.sources.map(t=><li key={t}>Căn cứ: {t}</li>)}</ul>
+    <p className="rp-note">Đây là kiểm tra sơ bộ, không thay cho thẩm tra kết cấu.</p>
+   </Sheet>}
+
+   <Sheet title="Sản lượng và tổn thất" eyebrow={no('Điện năng')} project={project}>
     {design.monthly_energy_kwh?.length===12?<figure className="rp-figure"><h3>Điện năng theo tháng</h3><MonthlyChart values={design.monthly_energy_kwh}/>
      <figcaption>Tổng năm chia theo tháng bằng bức xạ {config.weather?'năm khí tượng điển hình':'trời quang'} của từng mặt mái; tổn thất bóng tính theo năm. Cho thấy tính mùa vụ, không phải dự báo thời tiết từng tháng.</figcaption></figure>
      :<p className="rp-note">Tính lại phương án để có điện năng theo tháng.</p>}
@@ -207,7 +225,7 @@ export function ProjectReport(p:ReportProps){
     </div>
    </Sheet>
 
-   <Sheet title="Hiệu quả kinh tế" eyebrow="04 · Kinh tế" project={project}>
+   <Sheet title="Hiệu quả kinh tế" eyebrow={no('Kinh tế')} project={project}>
     {econReady&&econ?<>
      {econ.hourly&&<p className="rp-note">Tự dùng tính theo từng giờ: nhu cầu {num(econ.hourly.loadKwh/12)} kWh/tháng kiểu “{LOAD_PROFILES.find(x=>x.id===(economics.load_profile??''))?.label??'mặc định theo loại khách'}”; dùng tại chỗ {num(econ.hourly.selfPct)}% sản lượng, đáp ứng {num(econ.hourly.coveragePct)}% nhu cầu, mỗi kWh tự dùng tiết kiệm {num(econ.hourly.buyPrice)} đ (theo biểu giá EVN QĐ 2892/QĐ-BCT, cao điểm 17h30–22h30).</p>}
      {range&&<><h3>Ba kịch bản: thận trọng · cơ sở · thuận lợi</h3><ScenarioTable scenarios={range.scenarios} years={economics.years} compact/><p className="rp-note">Thận trọng: vốn +15%, sản lượng −12%, tự dùng −15 điểm, không được trả tiền điện dư, giá điện không tăng thêm. Thuận lợi: vốn −10%, sản lượng +5%, tự dùng +10 điểm. Các số dưới đây theo kịch bản cơ sở.</p></>}
@@ -238,16 +256,16 @@ export function ProjectReport(p:ReportProps){
        <tr><th>Thay thiết bị</th><td>{vnd(E.replacement_cost??0)} ở năm {economics.replacement_year}</td></tr>
        <tr><th>Vay</th><td>{(E.loan_amount??0)>0?`${vnd(E.loan_amount!)} · ${num(E.loan_rate_pct??0,1)}%/năm · ${economics.loan_years} năm`:'Không vay'}</td></tr>
        <tr><th>Chiết khấu</th><td>{num(E.discount_pct??0,1)}%/năm · {economics.years} năm</td></tr>
-       <tr><th>Nguồn giá</th><td>{E.source}</td></tr>
       </tbody></table>
      </div>
+     <p className="rp-note">Nguồn giá: {E.source}</p>
      <table className="rp-table rp-data rp-keep"><caption>Dòng tiền rút gọn (triệu đồng)</caption>
       <thead><tr><th>Năm</th><th className="num">Điện năng (kWh)</th><th className="num">Tiết kiệm</th><th className="num">Bán điện dư</th><th className="num">Vận hành</th><th className="num">Trả nợ</th><th className="num">Ròng</th><th className="num">Lũy kế</th></tr></thead>
       <tbody>{rows.map(r=><tr key={r.year}><td>{r.year}</td><td className="num">{num(r.energy)}</td><td className="num">{num(r.saving/1e6,1)}</td><td className="num">{num(r.exportRevenue/1e6,1)}</td><td className="num">{num((r.maintenance+r.replacement)/1e6,1)}</td><td className="num">{num(r.debt/1e6,1)}</td><td className={'num'+(r.net<0?' neg':'')}>{num(r.net/1e6,1)}</td><td className={'num'+(r.cumulative<0?' neg':'')}>{num(r.cumulative/1e6,1)}</td></tr>)}</tbody></table>
     </>:<div className="rp-empty"><h3>Chưa đủ số liệu để tính hiệu quả kinh tế</h3><p>Nhập ở bước Phương án các mục còn thiếu: {econ?.missing.join(', ')}. Báo cáo không tự giả định giá thiết bị hay giá điện.</p></div>}
    </Sheet>
 
-   {p.electrical&&<Sheet title="Thiết kế điện sơ bộ" eyebrow="05 · Điện" project={project}>
+   {p.electrical&&<Sheet title="Thiết kế điện sơ bộ" eyebrow={no('Điện')} project={project}>
     <div className="rp-kpis"><Kpi label="Inverter" value={`${p.electrical.inverter_count} × ${num(p.electrical.inverter.ac_rated_w/1000,1)}`} unit="kW" note={`${p.electrical.inverter.manufacturer} ${p.electrical.inverter.model}`}/><Kpi label="DC/AC" value={num(p.electrical.dc_ac_ratio,2)} note={`${num(p.electrical.dc_kwp,2)} kWp`}/><Kpi label="Số chuỗi" value={num(p.electrical.strings.length)} note={`${p.electrical.string_min}–${p.electrical.string_max} tấm/chuỗi`}/></div>
     <table className="rp-table rp-data"><caption>Chuỗi pin</caption><thead><tr><th>Chuỗi</th><th>Inverter / MPPT</th><th className="num">Tấm</th><th className="num">Voc lạnh</th><th className="num">Vmp nóng</th><th>Tấm trong chuỗi</th></tr></thead>
      <tbody>{p.electrical.strings.map(s=><tr key={s.id}><td>{s.id}</td><td>INV{s.inverter+1} · MPPT{s.mppt+1}</td><td className="num">{s.length}</td><td className="num">{num(s.voc_cold_v)} V</td><td className="num">{num(s.vmp_hot_v)} V</td><td>{s.panel_ids.map(id=>panelLabel(design.panels.findIndex(x=>x.id===id))).join(' → ')}</td></tr>)}</tbody></table>
@@ -258,7 +276,7 @@ export function ProjectReport(p:ReportProps){
     <ul className="rp-list">{p.electrical.assumptions.map((a,i)=><li key={i}>{a}</li>)}</ul>
    </Sheet>}
 
-   {p.siteReview&&<Sheet title="Hiện trường, an toàn và pháp lý" eyebrow="Sàng lọc trước khảo sát chi tiết" project={project}>
+   {p.siteReview&&<Sheet title="Hiện trường, an toàn và pháp lý" eyebrow={no('Hiện trường')} project={project}>
     <div className="rp-kpis"><Kpi label="Tải thêm lên mái" value={num(p.siteReview.dead_load_kg_m2,1)} unit="kg/m²" note={`tổng ${num(p.siteReview.array_mass_kg)} kg`}/><Kpi label="Vùng gió" value={p.siteReview.mounting.wind_zone+(p.siteReview.mounting.zone_assumed?' (tạm)':'')} note={`chân đỡ ${num(p.siteReview.mounting.foot_spacing_center_m,1)} / ${num(p.siteReview.mounting.foot_spacing_edge_m,1)} m`}/><Kpi label="Ăn mòn" value={p.siteReview.mounting.corrosion_class} note={p.siteReview.mounting.rail_spec}/></div>
     <p className="rp-note"><strong>Thủ tục:</strong> {p.siteReview.legal_path}.{p.siteSurvey?'':' Chưa nhập khảo sát hiện trường: các mục dưới coi câu trả lời là chưa biết.'}</p>
     {p.siteReview.sections.map(sec=><table key={sec.id} className="rp-table rp-data"><caption>{sec.title}</caption><thead><tr><th>Hạng mục</th><th>Kết quả</th><th>Chi tiết và căn cứ</th></tr></thead>
@@ -266,7 +284,7 @@ export function ProjectReport(p:ReportProps){
     {(()=>{const d=datasheetOf(p.panel);return <ul className="rp-list"><li>Bảo hành tấm {p.panel.manufacturer} {p.panel.model}: {d?`sản phẩm ${d.product_years} năm; công suất ${d.power_years} năm, còn ≥ ${num(warrantedEnd(d),1)}% (${d.source})`:'chưa có datasheet trong thư viện, ghi theo phiếu bảo hành'}.</li><li>Inverter: bảo hành tiêu chuẩn thường 5–10 năm; dòng tiền đã tính thay inverter năm {economics.replacement_year}.</li></ul>})()}
    </Sheet>}
 
-   <Sheet title="Kiểm tra và độ tin cậy" eyebrow={p.electrical?'06 · Kiểm chứng':'05 · Kiểm chứng'} project={project}>
+   <Sheet title="Kiểm tra và độ tin cậy" eyebrow={no('Kiểm chứng')} project={project}>
     {checks.length?<table className="rp-table rp-data"><caption>Điều kiện kiểm tra tự động ({passed}/{checks.length} đạt)</caption>
      <thead><tr><th>Điều kiện</th><th>Kết quả</th><th>Chi tiết</th></tr></thead>
      <tbody>{checks.map(c=><tr key={c.id}><td>{c.label}</td><td><Chip status={c.status}/></td><td>{c.detail}</td></tr>)}</tbody></table>:<p className="rp-note">Chưa chạy kiểm tra tự động cho phương án này.</p>}
@@ -277,7 +295,7 @@ export function ProjectReport(p:ReportProps){
    </Sheet>
   </>}
 
-  <Sheet title="Giả định, giới hạn và xác nhận" eyebrow={p.electrical&&design?'07 · Phạm vi':'06 · Phạm vi'} project={project}>
+  <Sheet title="Giả định, giới hạn và xác nhận" eyebrow={no('Phạm vi')} project={project}>
    <ul className="rp-list">
     <li>Bức xạ năm quy đổi riêng cho từng mặt mái bằng pvlib với 12 ngày {config.weather?'đại diện theo năm khí tượng điển hình':'trời quang đại diện'}; bóng che tính cho mọi giờ có nắng của 12 ngày đó (khoảng 140 thời điểm), trên lưới khoảng 10 cm. Mỗi tấm được xét theo 3 chuỗi cell có diode bypass: chuỗi bị che 1/3 diện tích thì mất toàn bộ phần trực xạ; tổn thất được tính theo trực xạ từng giờ, ánh sáng tán xạ coi như không bị che. {config.weather?'Chưa phải mô phỏng đủ 8.760 giờ: ngày nắng và ngày mây được gộp thành trung bình.':'Chưa phải mô phỏng 8.760 giờ với thời tiết thực.'}</li>
     <li>Tổn thất ngoài bóng che (nhiệt độ, dây dẫn, bộ biến đổi điện, bụi) gộp trong hệ số hiệu năng PR {num(config.performance_ratio*100)}%{config.yield_losses?'; tổn thất nhiệt tính từ thời tiết năm điển hình cho mặt mái chính':''}.</li>

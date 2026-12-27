@@ -104,3 +104,17 @@ export function assetModel(o:Obstacle,base:number,m:AssetMats,prism:()=>THREE.Ob
  g.position.copy(v3(o.x+w/2,o.y+d/2,base));g.rotation.y=(o.rotation_deg||0)*D
  return g
 }
+
+/** Model materials belong to the field. Decorations own their sprite maps. */
+export function empty(group:THREE.Object3D,materials=true){
+ const used=new Set<THREE.Material>()
+ group.traverse(o=>{
+  if(o instanceof THREE.InstancedMesh)o.dispose()
+  if(o instanceof THREE.Mesh||o instanceof THREE.Line)o.geometry.dispose()
+  if(o instanceof THREE.Sprite)o.material.map?.dispose()
+  if(materials&&(o instanceof THREE.Mesh||o instanceof THREE.Line||o instanceof THREE.Sprite)){
+   for(const m of Array.isArray(o.material)?o.material:[o.material])used.add(m)
+  }
+ })
+ used.forEach(m=>m.dispose());group.clear()
+}

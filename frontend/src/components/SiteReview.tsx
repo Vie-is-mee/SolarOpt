@@ -82,7 +82,7 @@ export function SiteReview({config,panel,obstacles,design,stale,survey,onSurvey,
    {(m.recommended_setback_m>config.setback_m+1e-6||(fireIssue&&!config.fire_code))&&<div className="site-actions">
     {m.recommended_setback_m>config.setback_m+1e-6&&<button type="button" className="button secondary small" onClick={()=>onConfig({setback_m:m.recommended_setback_m},`Đã đặt lùi mép ${n(m.recommended_setback_m,2)} m theo vùng gió; tính lại phương án.`)}>Lùi mép {n(m.recommended_setback_m,2)} m theo vùng gió</button>}
     {fireIssue&&!config.fire_code&&<button type="button" className="button secondary small" onClick={()=>onConfig({fire_code:true},'Đã bật bố trí theo khuyến cáo PCCC (cách lối ra mái 3 m, nhóm ≤ 40 × 40 m); tính lại phương án.')}>Bố trí theo khuyến cáo PCCC</button>}
-    <small className="muted-note">Đổi bố trí cần tính lại phương án ở bước 4.</small>
+    <small className="muted-note">Đổi bố trí thì cần tính lại phương án.</small>
    </div>}
    {review.sections.map(sec=><details key={sec.id} className="site-section" open={sec.items.some(i=>i.status==='FAIL'||i.status==='WARN')}>
     <summary><Icon name={SECTION_ICONS[sec.id]} size={15}/>{sec.title}<span className="site-counts">{(['FAIL','WARN'] as const).map(k=>{const c=sec.items.filter(i=>i.status===k).length;return c?<span key={k} className={`badge ${TONE[k]}`}>{c} {WORD[k].toLowerCase()}</span>:null})}{sec.items.every(i=>i.status==='PASS'||i.status==='INFO')&&<span className="badge green">Ổn</span>}</span></summary>

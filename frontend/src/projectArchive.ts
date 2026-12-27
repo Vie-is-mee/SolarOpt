@@ -3,7 +3,7 @@ export type ProjectArchive={format:'solaropt-project-v2'|'solaropt-project-v3';c
 export const MAX_ARCHIVE_BYTES=10_000_000
 export function parseArchive(text:string):ProjectArchive{
  if(new TextEncoder().encode(text).length>MAX_ARCHIVE_BYTES)throw new Error('Gói dự án tối đa 10 MB.')
- const data=JSON.parse(text)
+ let data;try{data=JSON.parse(text)}catch{throw new Error('Tệp này bị hỏng hoặc không phải dự án SolarOpt.')}
  if(!['solaropt-project-v2','solaropt-project-v3'].includes(data?.format)||!data.config||!data.panel||!Array.isArray(data.obstacles)||data.obstacles.length>100)throw new Error('Không đúng định dạng dự án SolarOpt.')
  if(data.evidence){
   for(const name of ['source_image','reference_image']){
