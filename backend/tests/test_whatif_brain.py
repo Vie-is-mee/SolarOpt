@@ -578,7 +578,7 @@ class _FakeSSEResponse:
         self.headers = headers or {"content-type": "text/event-stream"}
         self.closed = False
 
-    def iter_lines(self, decode_unicode: bool = False):
+    def iter_lines(self, chunk_size: int = 512, decode_unicode: bool = False):
         for line in self._lines:
             yield line.decode("utf-8") if decode_unicode else line
 
@@ -596,7 +596,7 @@ def test_sol_client_sse_usage_fallback_and_daily_cap_23_00_vn_reset(monkeypatch)
     def fake_post(url, json=None, headers=None, timeout=None, stream=False):
         posted.append({"url": url, "body": json, "headers": headers, "timeout": timeout, "stream": stream})
         assert stream is True
-        assert timeout == (15, 300.0)
+        assert timeout == (15, 150.0)
         assert json["reasoning_effort"] == "high"
         assert "Mozilla/5.0" in headers["User-Agent"]
         # First request fails 400 on stream_options -> client retries without stream_options (and counts both!).
@@ -762,3 +762,52 @@ def test_a_dropped_connection_is_tried_once_more_and_a_timeout_is_not(monkeypatc
         with pytest.raises(LLMError):
             client.chat([{"role": "user", "content": "x"}])
         assert len(calls) == expected
+
+
+@pytest.mark.parametrize("chunked", [True, False])
+def test_sol_client_gives_up_when_gateway_only_sends_keep_alives(monkeypatch, chunked):
+    """Keep-alives restart the read timeout; without a total deadline one call held the only worker for good."""
+    from http.server import BaseHTTPRequestHandler, HTTPServer
+    import threading
+    import time
+
+    monkeypatch.setenv("NO_PROXY", "127.0.0.1")
+    stop = threading.Event()
+
+    class Drip(BaseHTTPRequestHandler):
+        protocol_version = "HTTP/1.1" if chunked else "HTTP/1.0"
+
+        def do_POST(self):
+            self.rfile.read(int(self.headers["Content-Length"]))
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream")
+            if chunked:
+                self.send_header("Transfer-Encoding", "chunked")
+            self.end_headers()
+            line = b": ping\n\n"
+            try:
+                for _ in range(100):
+                    if stop.wait(0.1):
+                        return
+                    self.wfile.write(b"%x\r\n%s\r\n" % (len(line), line) if chunked else line)
+                    self.wfile.flush()
+            except OSError:
+                pass
+
+        def log_message(self, *args):
+            pass
+
+    server = HTTPServer(("127.0.0.1", 0), Drip)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        client = sol.SolClient(
+            f"http://127.0.0.1:{server.server_port}/v1", "k", "m", read_timeout=5, total_timeout=0.5
+        )
+        started = time.monotonic()
+        with pytest.raises(LLMError, match="ngừng chờ"):
+            client.chat([{"role": "user", "content": "hi"}])
+        assert time.monotonic() - started < 2.5
+    finally:
+        stop.set()
+        server.shutdown()
+        server.server_close()

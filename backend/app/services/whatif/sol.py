@@ -7,6 +7,7 @@ import logging
 import os
 import re
 import sqlite3
+import time
 from typing import Any
 from urllib.parse import quote
 
@@ -18,7 +19,9 @@ from app.services.advisor.llm import LLMError
 logger = logging.getLogger(__name__)
 
 DEFAULT_DAILY_CALLS = 15
-DEFAULT_READ_TIMEOUT_S = 300.0
+DEFAULT_READ_TIMEOUT_S = 150.0
+# The read timeout restarts with every byte, so a gateway sending keep-alives could hold the single worker forever.
+DEFAULT_TOTAL_TIMEOUT_S = 240.0
 DEFAULT_REASONING_EFFORT = "high"
 USER_AGENT = (
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
@@ -184,6 +187,7 @@ class SolClient:
         *,
         reasoning_effort: str = DEFAULT_REASONING_EFFORT,
         read_timeout: float = DEFAULT_READ_TIMEOUT_S,
+        total_timeout: float = DEFAULT_TOTAL_TIMEOUT_S,
         daily_calls: int | None = None,
     ):
         self.url = base.rstrip("/") + "/chat/completions"
@@ -191,6 +195,7 @@ class SolClient:
         self.model = model
         self.reasoning_effort = reasoning_effort
         self.read_timeout = float(read_timeout)
+        self.total_timeout = float(total_timeout)
         self.daily_calls = daily_calls
         self._include_usage = True
         self.last_usage: dict[str, Any] | None = None
@@ -237,6 +242,7 @@ class SolClient:
         if self.key:
             headers["Authorization"] = f"Bearer {self.key}"
 
+        deadline = time.monotonic() + self.total_timeout
         try:
             response = requests.post(
                 self.url,
@@ -267,7 +273,7 @@ class SolClient:
             content_type = (response.headers.get("content-type") or "").lower()
             if "application/json" in content_type and "text/event-stream" not in content_type:
                 return self._parse_json_response(response)
-            return self._read_sse(response)
+            return self._read_sse(response, deadline)
         except LLMError:
             raise
         except requests.RequestException as exc:
@@ -303,11 +309,13 @@ class SolClient:
             out["usage"] = data["usage"]
         return out
 
-    def _read_sse(self, response: requests.Response) -> dict:
+    def _read_sse(self, response: requests.Response, deadline: float) -> dict:
         parts: list[str] = []
         tool_store: dict[int, dict[str, Any]] = {}
         usage: dict[str, Any] | None = None
-        for raw_line in response.iter_lines(decode_unicode=False):
+        for raw_line in response.iter_lines(chunk_size=1, decode_unicode=False):  # 512 would hold short keep-alives back
+            if time.monotonic() > deadline:
+                raise LLMError(f"AI trả lời quá {self.total_timeout:.0f} giây nên đã ngừng chờ")
             if not raw_line:
                 continue
             line = (
