@@ -32,6 +32,9 @@ import {isAuditCurrent} from './robustAudit'
 import {LayoutComparison} from './components/LayoutComparison'
 import {DesignOptions,OBJECTIVES} from './components/DesignOptions'
 import {AdvisorPanel,type AdvisorState} from './components/AdvisorPanel'
+import {WhatIfPanel} from './components/WhatIfPanel'
+import {useWhatIf} from './useWhatIf'
+import {applyIdeas,customerFor,type Finding as WhatIfFinding} from './whatIf'
 import {DemoGuide,DEMO_IMAGE,DEMO_NOTE,DEMO_SIZE,type DemoStep} from './components/DemoGuide'
 import {emptyCustomer,type ApplyPlan,type Proposal,type Scenario} from './advisorTypes'
 import {GeometryInspector} from './components/GeometryInspector'
@@ -90,7 +93,7 @@ const GLOBE=()=>({centre:[106.2,15.5] as LngLat,zoom:Math.log2(.53*Math.min(wind
 const placed0=(c:Config)=>Math.abs(c.latitude-DEFAULT_CONFIG.latitude)>1e-6||Math.abs(c.longitude-DEFAULT_CONFIG.longitude)>1e-6
 const isTreeKind=(o:Obstacle)=>!!o.kind?.startsWith('tree'),centreOfRing=(ring:LngLat[]):LngLat=>[(Math.min(...ring.map(p=>p[0]))+Math.max(...ring.map(p=>p[0])))/2,(Math.min(...ring.map(p=>p[1]))+Math.max(...ring.map(p=>p[1])))/2]
 const SAMPLE_OBS:Obstacle[]=[{id:'tank',kind:'tank',label:'Bồn nước',x:8.6,y:8.2,width_m:1.6,depth_m:1.4,height_m:1.2,scope:'roof',source:'demo',confidence:1,confirmed:false},{id:'stair',kind:'stair',label:'Tum thang',x:1,y:8.6,width_m:2.5,depth_m:2,height_m:2.7,scope:'roof',source:'demo',confidence:1,confirmed:false}]
-const SHEETS={advisor:'Trợ lý đề xuất phương án',compare:'So sánh phương án',electrical:'Thiết kế điện',finance:'Dự toán và dòng tiền',handover:'Kiểm tra và bàn giao'} as const
+const SHEETS={advisor:'Trợ lý đề xuất phương án',whatif:'Nếu mà sửa mái thì sao?',compare:'So sánh phương án',electrical:'Thiết kế điện',finance:'Dự toán và dòng tiền',handover:'Kiểm tra và bàn giao'} as const
 type SheetId=keyof typeof SHEETS
 const nf=new Intl.NumberFormat('vi-VN',{maximumFractionDigits:1})
 const number=(n:number)=>nf.format(n)
@@ -423,6 +426,15 @@ export default function App({start,account,project,onSave,onExit}:AppProps={}){
   setEconomics(e=>{const filled=e.monthly_use_kwh!=null||e.monthly_bill_vnd!=null?e:{...e,customer_type:kind,monthly_use_kwh:c.monthly_kwh??null,monthly_bill_vnd:c.monthly_kwh?null:c.monthly_bill_vnd??null,load_profile:e.load_profile??nearestProfile(kind,proposal.consumption.daytime_share_pct)};return extra?{...filled,extra_daytime_kwh_month:extra}:filled})
   setObjective(plan.objective);setAutoRun(true)
   log('Áp dụng đề xuất của trợ lý',`${scenario.id} · ${scenario.label}: ${scenario.panel_count} tấm dự kiến, mục tiêu ${plan.objective}${plan.layout_edge_reserve_m?`, lùi mép ${plan.layout_edge_reserve_m} m`:''}.`)
+ }
+ /* ---- Nếu mà: the search runs on the server, so it goes on while the engineer draws -------------- */
+ const whatIfCustomer=useMemo(()=>customerFor(advisor.customer,economics),[advisor.customer,economics])
+ const whatIf=useWhatIf(project?String(project.id):'draft',job=>{if(sheet!=='whatif')setNotice(job.status==='done'?'Nếu mà đã thử xong. Mở phần Hệ pin để xem.':'Nếu mà chưa làm xong. Mở lại để thử tiếp.')})
+ function applyWhatIf(chosen:WhatIfFinding[]){
+  remember()
+  const next=applyIdeas(config,obstacles,economics,whatIfCustomer,chosen,panel.price_vnd)
+  setConfig(next.config);setObstacles(next.obstacles);setEconomics(next.economics);setObjective('max_energy');setAutoRun(true)
+  log('Đưa ý Nếu mà vào bản vẽ',chosen.map(f=>f.idea.title).join('; ')+'. Đây là phương án dự kiến, chỉ đúng khi ngoài mái đã sửa.','warn')
  }
  useEffect(()=>{if(autoRun){setAutoRun(false);setSheet(null);void generate()}},[autoRun])
  function chooseObjective(id:Objective){
@@ -980,6 +992,7 @@ export default function App({start,account,project,onSave,onExit}:AppProps={}){
  const sheetBody=sheet==='advisor'?<AdvisorPanel value={advisor} onChange={setAdvisor} config={config} panel={panel} obstacles={obstacles} confirmed={confirmed} disabled={!!busy||!health} onApply={applyAdvice} demo={demo} demoNote={demo?DEMO_NOTE:undefined}/>
   :sheet==='compare'?<><DesignOptions options={options} objective={objective} ready={optionsReady} busy={!!busy} weather={!!config.weather} onChoose={chooseObjective}/>{design&&<LayoutComparison design={design}/>}</>
   :!design?null:sheet==='electrical'?<ElectricalPanel config={config} panel={panel} design={design} obstacles={obstacles} stale={stale} result={electrical} onResult={r=>setElectricalRun(r?{design,result:r,key:electricalKey}:null)} survey={siteSurvey} siteKey={electricalKey} settings={electricalSettings} onSettings={setElectricalSettings} economics={economics} onEconomics={setEconomics} disabled={!!busy||!health}/>
+  :sheet==='whatif'?<WhatIfPanel state={whatIf} config={config} obstacles={obstacles} customer={whatIfCustomer} inputKey={inputKey} confirmed={confirmed} disabled={!!busy||!health} onCustomer={p=>setAdvisor(a=>({...a,customer:{...whatIfCustomer,...p}}))} onStart={()=>void whatIf.start({request:{config,panel,obstacles,need:'max_energy',customer:whatIfCustomer},field_notes:whatIf.notes},inputKey)} onApply={applyWhatIf} onConfirm={confirmSite}/>
   :sheet==='finance'?<><EconomicsPanel value={economics} onChange={setEconomics} design={design} latitude={config.latitude}/><details className="handover-more"><summary><Icon name="chart" size={16}/>Nên lắp bao nhiêu tấm thì lời nhất?</summary><SizingAdvisor latitude={config.latitude} economics={economics} onEconomics={setEconomics} design={design} options={options} panelPrice={panel.price_vnd} budget={config.budget_vnd} onBudget={v=>{updateConfig('budget_vnd',v);setNotice('Đã đặt ngân sách tấm pin theo gợi ý. Cập nhật phương án để áp dụng.')}}/></details></>
   :<><HandoverSummary design={design} economics={economics} electrical={electrical} verification={verification} stale={stale} latitude={config.latitude}/>
    <div className="ed-handover-actions"><button className="ed-btn" disabled={!!busy||stale||!health} onClick={check}><Icon name="shield" size={16}/>{busy==='Kiểm tra phương án'?'Đang kiểm tra…':'Chạy kiểm tra'}</button><button className="ed-btn primary" onClick={approve} disabled={!!busy||stale||!confirmed||!verification?.valid||!health}><Icon name="check" size={16}/>Lưu bản kỹ sư duyệt</button><button className="ed-btn" onClick={()=>setShowReport(true)} disabled={stale}><Icon name="file" size={16}/>Báo cáo PDF</button><button className="ed-btn" onClick={exportSvg} disabled={stale}><Icon name="download" size={16}/>Bản vẽ SVG</button>{approved&&<Badge><Icon name="check" size={12}/>Bản duyệt #{approved}</Badge>}</div>
@@ -1007,7 +1020,7 @@ export default function App({start,account,project,onSave,onExit}:AppProps={}){
      {!onExit&&<MenuItem icon="plus" onClick={()=>{close();void resetProject()}}>Dự án mới</MenuItem>}<MenuItem icon="save" hint="Ctrl S" disabled={!evidenceReady||!!busy||!hasRoof} onClick={()=>{close();exportProject()}}>Lưu tệp dự án</MenuItem><MenuItem icon="upload" onClick={()=>{close();importRef.current?.click()}}>Mở tệp dự án</MenuItem><MenuItem icon="roof" onClick={()=>{close();loadSample()}}>Mở dự án mẫu</MenuItem><hr/>
      <MenuItem icon="history" onClick={()=>{close();setAllVersions(false);setShowHistory(true);void refreshVersions()}}>Lịch sử phiên bản</MenuItem><MenuItem icon="list" onClick={()=>{close();setShowLogs(true)}}>Nhật ký xử lý</MenuItem><MenuItem icon="info" onClick={()=>{close();setShowSources(true)}}>Nguồn lấy số liệu</MenuItem><MenuItem icon="play" onClick={()=>{close();setDemo(v=>!v)}}>{demo?'Tắt kịch bản trình bày':'Kịch bản trình bày'}</MenuItem></>}</Menu>
     <label className="ed-name"><input value={config.project_name} maxLength={80} aria-label="Tên dự án" onChange={e=>updateConfig('project_name',e.target.value)}/><small role="status" title={saveStatus} className={saveStatus.startsWith('Chưa')?'bad':undefined}>{approved?`Bản duyệt #${approved}`:managed?saveStatus:saveStatus.startsWith('Đã lưu')?'Đã lưu nháp':saveStatus.startsWith('Chưa')?'Chưa lưu được nháp':'Đang lưu…'}</small></label></div>
-   {exploring?<p className="ed-ask">Căn nhà cần lắp pin ở đâu?</p>:<nav className="ed-modes" aria-label="Khu vực làm việc">{([[null,'Thiết kế'],['electrical','Điện'],['finance','Tài chính'],['handover','Bàn giao']] as [SheetId|null,string][]).map(([id,name])=><button key={name} type="button" className={sheet===id||id===null&&(sheet==='advisor'||sheet==='compare')?'on':''} aria-current={sheet===id?'page':undefined} onClick={()=>id?openSheet(id):closeSheet()}>{name}</button>)}</nav>}
+   {exploring?<p className="ed-ask">Căn nhà cần lắp pin ở đâu?</p>:<nav className="ed-modes" aria-label="Khu vực làm việc">{([[null,'Thiết kế'],['electrical','Điện'],['finance','Tài chính'],['handover','Bàn giao']] as [SheetId|null,string][]).map(([id,name])=><button key={name} type="button" className={sheet===id||id===null&&(sheet==='advisor'||sheet==='compare'||sheet==='whatif')?'on':''} aria-current={sheet===id?'page':undefined} onClick={()=>id?openSheet(id):closeSheet()}>{name}</button>)}</nav>}
    <div className="ed-top-right">{account}</div>
   </header>
   <div className="ed-bar" role="toolbar" aria-label="Công cụ">{exploring?<><span className="spacer"/><SearchBox big near={null} onFound={f=>void findPlace(f)}/><div className="ed-starts">{hasRoof?<button type="button" onClick={goHome}><Icon name="home" size={15}/>Về mái đang vẽ</button>:<><button type="button" onClick={loadSample}>Dự án mẫu</button><button type="button" onClick={()=>setStepUnsafe(0)}>Ảnh drone, bản vẽ</button><button type="button" onClick={()=>importRef.current?.click()}>Mở tệp</button></>}</div></>:<>
@@ -1031,7 +1044,7 @@ export default function App({start,account,project,onSave,onExit}:AppProps={}){
    {!exploring&&<>
    <aside className="ed-left" aria-label="Dữ liệu thiết kế"><div className="ed-tabs" role="tablist"><button type="button" role="tab" aria-selected={!systemTab} onClick={()=>{setFly(null);setSheet(null);setStepUnsafe(1)}}>Hiện trạng</button><button type="button" role="tab" aria-selected={systemTab} disabled={!hasRoof} onClick={()=>{setFly(null);if(sheet)closeSheet();setStepUnsafe(3)}}>Hệ pin</button></div>
     {rows.map(v=><button key={v.id} type="button" className={`ed-row${fly===v.id?' on':''}`} aria-expanded={fly===v.id} disabled={!hasRoof&&v.id!=='roof'} onClick={()=>setFly(f=>f===v.id?null:v.id)}><Icon name={v.icon} size={18}/><span><strong>{v.title}</strong><small>{v.value}</small></span><i className="go"/></button>)}
-    {systemTab?<div className="ed-left-foot"><button type="button" className="ed-btn full" onClick={()=>openSheet('advisor')}><Icon name="sparkles" size={15}/>Trợ lý đề xuất</button><button type="button" className="ed-btn full" disabled={!design||stale} onClick={()=>pickTool('panel')} title="Phím G"><Icon name="plus" size={15}/>Thêm, bớt tấm</button></div>
+    {systemTab?<div className="ed-left-foot"><button type="button" className="ed-btn full" onClick={()=>openSheet('advisor')}><Icon name="sparkles" size={15}/>Trợ lý đề xuất</button><button type="button" className="ed-btn full" onClick={()=>openSheet('whatif')}><Icon name="roof" size={15}/>Nếu mà sửa mái?</button><button type="button" className="ed-btn full" disabled={!design||stale} onClick={()=>pickTool('panel')} title="Phím G"><Icon name="plus" size={15}/>Thêm, bớt tấm</button></div>
      :<div className="ed-left-foot"><button type="button" className="ed-btn full" disabled={!!busy} onClick={()=>pickTool('detect')} title="Phím Q"><Icon name="crop" size={15}/>Khoanh vùng nhận diện</button></div>}
     {!systemTab&&obstacles.length>0&&<div className="ed-objects">{obstacles.map(o=><button key={o.id} type="button" className={selected===o.id?'on':''} onClick={()=>setSelected(o.id)}><Icon name={placedIn(o)} size={15}/><span>{o.label}</span><small>{number(o.height_m)} m{o.height_assumed?' ?':''}</small><i className={o.confirmed?'ok':''} title={o.confirmed?'Đã duyệt':'Chờ duyệt'}/></button>)}</div>}
    </aside>
