@@ -596,7 +596,7 @@ def test_sol_client_sse_usage_fallback_and_daily_cap_23_00_vn_reset(monkeypatch)
     def fake_post(url, json=None, headers=None, timeout=None, stream=False):
         posted.append({"url": url, "body": json, "headers": headers, "timeout": timeout, "stream": stream})
         assert stream is True
-        assert timeout == (15, 150.0)
+        assert timeout == (15, 240.0)
         assert json["reasoning_effort"] == "high"
         assert "Mozilla/5.0" in headers["User-Agent"]
         # First request fails 400 on stream_options -> client retries without stream_options (and counts both!).
@@ -811,3 +811,30 @@ def test_sol_client_gives_up_when_gateway_only_sends_keep_alives(monkeypatch, ch
         stop.set()
         server.shutdown()
         server.server_close()
+
+
+def test_sol_default_timeout_covers_slow_house_and_picks_prompt_requires_precheck():
+    client = sol.SolClient("https://sol.example/v1", "k", "m")
+    assert client.total_timeout > 339
+
+    dossier, base = make_dossier(), base_outcome()
+    ideas = [
+        Idea(
+            id="N1",
+            title="Dời bồn nước inox",
+            changes=[Change(kind="move_obstacle", obstacle_id="tank1")],
+            evidence="Ống mềm.",
+            doubt="Kiểm tra chống dột sau khi dời.",
+        )
+    ]
+    tested = [ok_result("N1")]
+    fake = FakeClient([{"content": json.dumps({"picks": [], "questions": []})}])
+    brain.ask_picks(fake, dossier, base, ideas, tested)
+
+    assert len(fake.sent) == 1
+    assert fake.sent[0][0]["role"] == "system"
+    system_prompt = fake.sent[0][0]["content"]
+    assert "QUY TẮC SỐ LIỆU TUYỆT ĐỐI" in system_prompt
+    assert "kiểm tra trước khi làm" in system_prompt
+    assert "chỉ làm khi" in system_prompt
+    assert "sau khi" in system_prompt
