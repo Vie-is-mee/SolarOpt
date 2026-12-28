@@ -1,5 +1,5 @@
 """MobileSAM prompts in image percent. Geometry inside a crop is in 1024-pixel coordinates."""
-from collections import OrderedDict
+from collections import OrderedDict, namedtuple
 from functools import lru_cache
 from hashlib import blake2b
 from pathlib import Path
@@ -421,6 +421,9 @@ def _legacy(contour, tile, scale):
     return fitted
 
 
+_Candidate = namedtuple("_Candidate", "score logits confidence stability mask")
+
+
 def _candidate(logits, confidence, tile, scale, roof, pos, neg, target):
     mask = np.uint8(logits > 0)
     if not mask.any():
@@ -451,8 +454,64 @@ def _candidate(logits, confidence, tile, scale, roof, pos, neg, target):
     elif pos:
         # A point near an end of a long merged row is weaker evidence than one in the core.
         centre = np.array(cv2.minAreaRect(c)[0])*4
-        score -= .45*min(1, np.linalg.norm(centre-pos[0])/(scale*np.sqrt(area)))
-    return score, logits, float(confidence), area
+        score += .6*stability - .45*min(.4, np.linalg.norm(centre-pos[0])/(scale*np.sqrt(area)))
+        # Fade out oversized blocks instead of switching prompts at 400 m².
+        score -= max(0, 1-400/area)
+    return _Candidate(score, logits, float(confidence), stability, mask)
+
+
+def _mask_iou(a, b):
+    return np.count_nonzero(a & b)/np.count_nonzero(a | b)
+
+
+def _consensus(candidates, blend):
+    best = max(candidates, key=lambda c: c.score)
+    # Near ties should count, even when the winning decoder slot changes.
+    weights = np.exp(10*(np.array([c.score for c in candidates])-best.score))
+    overlap = np.array([_mask_iou(best.mask, c.mask) for c in candidates])
+    agreement = (np.average(overlap, weights=weights) + best.stability)/2
+    if not blend:
+        return best.logits, best, agreement
+    # Suppress votes for a different footprint (e.g. an entire row of houses).
+    weights *= overlap**4
+    logits = np.zeros_like(best.logits)
+    for candidate, weight in zip(candidates, weights/weights.sum()):
+        logits += np.float32(weight)*candidate.logits
+    return logits, best, agreement
+
+
+def _trace(logits, tile, scale, pos, neg, weak):
+    def valid(poly):
+        return (poly is not None and all(poly.covers(Point(q)) for q in pos)
+                and not any(poly.contains(Point(q)) for q in neg))
+
+    mask = cv2.resize(logits, (1024, 1024), interpolation=cv2.INTER_CUBIC)
+    contours = cv2.findContours(np.uint8(mask > 0), cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)[0]
+    if not contours:
+        return None, None
+    contour = max(contours, key=cv2.contourArea)[:, 0] + .5
+    if not weak:
+        p = straighten(contour, tile, scale)
+        if valid(p):
+            return p, contour
+    # Avoid snapping weak masks to unrelated seams or moving past a user point.
+    for tol in (.24, .14, .08):
+        q = cv2.approxPolyDP(np.float32(contour), tol*scale, True)[:, 0]
+        if 3 <= len(q) <= 32:
+            p = Polygon(q)
+            if p.is_valid and valid(p):
+                return p, contour
+    return None, contour
+
+
+def _reliable(p, edges, agreement):
+    # Even unanimous masks can follow a shadow or form an acute spike.
+    _, _, angles = _sides(np.asarray(p.exterior.coords[:-1]))
+    sharp = np.cos(angles - np.roll(angles, 1)) < -.85
+    unsupported = np.maximum(edges, np.roll(edges, 1)) < .5
+    support = np.mean(edges)
+    return bool(not (sharp & unsupported).any() and agreement >= .82 and support >= .4
+                and (agreement >= .92 or len(edges) <= 8 or support >= .47))
 
 
 def _xy(q):
@@ -467,7 +526,8 @@ def _result(poly, width, score=0., source="map"):
     if not p.is_valid or not p.area:
         return None
     return dict(edges=[.2]*len(coords), ring=[dict(x=x, y=y) for x, y in coords.tolist()], source=source,
-                score=float(np.clip(score, 0, 1)), area_m2=round(p.area*(width/100)**2, 2))
+                score=float(np.clip(score, 0, 1)), area_m2=round(p.area*(width/100)**2, 2),
+                agreement=0., sure=False)
 
 
 def _hint(points, maps):
@@ -619,36 +679,41 @@ def _solve(image, width, ref, spec, maps, ask, tile=None):
         roof = cv2.warpAffine(maps[..., 0], transform, (256, 256), flags=cv2.INTER_LINEAR | cv2.WARP_INVERSE_MAP)
     small = cv2.resize(tile, (256, 256), interpolation=cv2.INTER_AREA)
     grad = cv2.morphologyEx(small, cv2.MORPH_GRADIENT, np.ones((3, 3), np.uint8)).mean(axis=2)
-    best = None
+    candidates = []
     for i, corners in enumerate(spec["prompts"]):
-        # A large merged block warrants a second proposal at residential scale.
-        auxiliary = bool(corners) and bounds is None
-        if auxiliary and best and 35 <= best[3] <= 400:
-            break
+        if corners and bounds is None:
+            # Reward corroboration among point masks. A box itself forces similar extents.
+            for j, item in enumerate(candidates):
+                support = max((c.stability*_mask_iou(item.mask, c.mask)
+                               for c in candidates if c is not item), default=0.)
+                bonus = .3*support - max(0, .85-item.stability)
+                candidates[j] = item._replace(score=item.score + bonus)
         for confidence, logits in ask(i):
-            candidate = _candidate(logits, confidence, grad, scale, roof, pos, neg, target)
-            if candidate and (best is None or candidate[0] > best[0]):
-                best = candidate
+            item = _candidate(logits, confidence, grad, scale, roof, pos, neg, target)
+            if item:
+                candidates.append(item)
     fallback = _result(ref, width)
-    if best is None:
+    if not candidates:
         return fallback
-    _, logits, confidence, _ = best
-    mask = cv2.resize(logits, (1024, 1024), interpolation=cv2.INTER_CUBIC)
-    contours = cv2.findContours(np.uint8(mask > 0), cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)[0]
-    if not contours:
-        return fallback
-    contour = max(contours, key=cv2.contourArea)[:, 0] + .5
-    p = straighten(contour, tile, scale)
-    if p is None or any(not p.covers(Point(q)) for q in pos) or any(p.contains(Point(q)) for q in neg):
+    logits, best, agreement = _consensus(candidates, bounds is None)
+    weak = best.stability < .85 or (best.confidence < .9 and best.stability < .95)
+    if weak:
+        logits = cv2.GaussianBlur(logits, (0, 0), .4*scale/4)
+    p, contour = _trace(logits, tile, scale, pos, neg, weak)
+    if p is None and logits is not best.logits:
+        p, contour = _trace(best.logits, tile, scale, pos, neg, False)
+    if p is None:
         return fallback
     if target is not None:
         # Require shared footprint, similar size and a nearby centre even on terraced streets.
         if not .55 <= p.area/target.area <= 1.8 or _overlap(p, target) < .43 or p.centroid.distance(target.centroid) > max(4*scale, .2*np.sqrt(target.area)):
             return fallback
     polygon = Polygon((np.array(p.exterior.coords)*w/1024 + origin)*100/n)
-    result = _result(polygon, width, confidence, "sam")
+    result = _result(polygon, width, best.confidence, "sam")
     if result:
         result["edges"] = _edge_scores(p, tile, contour, scale)
+        result["agreement"] = round(float(agreement), 4)
+        result["sure"] = not weak and _reliable(p, result["edges"], agreement)
     return result or fallback
 
 
@@ -656,13 +721,12 @@ def _outline(image, width, at, box, ref, plus, minus, maps):
     spec = _prepare(image, width, at, box, ref, plus, minus)
     if spec is None:
         return None
-    tile = _tile(image, spec["crop"])
-    z = None
+    tile, z = _embed(image, spec["crop"])
 
     def ask(i):
-        nonlocal z
-        if z is None:
-            _, z = _embed(image, spec["crop"], tile)
-        return _ask(z, *spec["queries"][i])
+        for score, mask in _ask(z, *spec["queries"][i]):
+            # Match packMasks in outlineTile.ts, including ties and the sign near zero.
+            magnitude = np.clip(np.floor(abs(mask).astype(float)*1000 + .5), 1, 32767)
+            yield score, np.float32(np.sign(mask)*magnitude)/np.float32(1000)
 
     return _solve(image, width, ref, spec, maps, ask, tile=tile)

@@ -69,6 +69,7 @@ def test_shift_and_neighbour(fake):
     roof[:] = np.roll(roof, 70, axis=1)
     out = ro.outline(image, 64, hint=hint, maps=maps)
     assert out["source"] == "map"
+    assert out["agreement"] == 0. and out["sure"] is False
     assert out["edges"] == [.2]*len(out["ring"])
     assert abs(min(p["x"] for p in out["ring"])*.64-24) < .3
 
@@ -225,8 +226,33 @@ def test_plan_and_finish_match_outline(client, fake):
         assert finished.status_code == 200
         out, exp = finished.json(), ref.json()
         assert out["source"] == exp["source"] == "sam"
+        assert 0 <= out["agreement"] == exp["agreement"] <= 1
+        assert out["sure"] is exp["sure"] is True
         assert len(out["ring"]) == len(exp["ring"])
         assert _ring_diff(out["ring"], exp["ring"]) < 0.1
+
+
+def test_mask_noise(fake):
+    image, roof, calls = fake
+    # Put the transition close to zero so the perturbation changes actual pixels.
+    roof[104, 96:160] = .01
+    first = ro.outline(image, 64, at=(50, 50))
+    roof += np.random.default_rng(42).uniform(-.04, .04, roof.shape)
+    second = ro.outline(image, 64, at=(50, 50))
+
+    def polygon(out):
+        return Polygon([(p["x"], p["y"]) for p in out["ring"]])
+
+    assert ro._overlap(polygon(first), polygon(second)) > .97
+    assert len(calls) == 1
+
+
+def test_spike_without_image_support(fake):
+    image, roof, _ = fake
+    cv2.fillPoly(roof, [np.int32([(117, 105), (126, 56), (134, 105)])], 5)
+    out = ro.outline(image, 64, at=(50, 50))
+    assert out["ring"] and out["source"] == "sam"
+    assert out["sure"] is False
 
 
 def test_browser_path_never_calls_model(client, fake, monkeypatch):
