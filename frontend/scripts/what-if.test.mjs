@@ -1,8 +1,9 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {loadTs} from './tsload.mjs'
-const {applyIdeas,clash,customerFor,findings,running,signed,span}=await loadTs('whatIf')
+const {applyIdeas,clash,customerFor,findings,running,worksOf,signed,span}=await loadTs('whatIf')
 const {emptyCustomer}=await loadTs('advisorTypes')
+const {readRoof}=await loadTs('projectDraft')
 
 const outcome=panel_count=>({panel_count,peak_power_kwp:0,annual_energy_kwh:0,shading_loss_pct:0,investment_vnd:0,annual_saving_vnd:0,payback_years:null,npv_vnd:0})
 const f=(id,changes,extra={})=>({idea:{id,title:id,changes,evidence:'',who:'',cost_low_vnd:0,cost_high_vnd:0,doubt:''},pitch:'',tested:{idea_id:id,status:'ok',reason:'',outcome:outcome(8),delta_panels:3,delta_energy_kwh:0,delta_saving_vnd:0,delta_npv_vnd:0,net_low_vnd:0,net_high_vnd:0,moved_to:{},...extra}})
@@ -35,4 +36,12 @@ test('the bill typed in finance is used when the advisor has none',()=>{
 test('small helpers',()=>{
  assert.equal(running({status:'computing'}),true);assert.equal(running({status:'done'}),false);assert.equal(running(null),false)
  assert.equal(signed(-1200),'−1.200');assert.equal(span(5e6,5e6).includes('đến'),false)
+})
+test('site work stays with the project until ticked off',()=>{
+ const tank=f('N1',[{kind:'move_obstacle',obstacle_id:'a'}]),rack=f('N2',[{kind:'mounting',mounting:'flush'}])
+ tank.idea.cost_low_vnd=2e6;tank.idea.cost_high_vnd=4e6
+ const works=worksOf([tank,rack])
+ assert.equal(works.length,1);assert.match(works[0],/ước tính .* đến /)
+ assert.deepEqual(readRoof(JSON.parse(JSON.stringify({measured:{},panelMass:null,works}))).works,works)
+ assert.equal('works' in readRoof({works:[1,' ']}),false)
 })

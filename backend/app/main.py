@@ -5,8 +5,8 @@ from datetime import date
 import os
 from pathlib import Path
 from time import perf_counter
-from threading import BoundedSemaphore
 import asyncio
+from app.compute import compute_slots, take_slot
 from app.memory import limit_arenas, release_memory
 
 from dotenv import load_dotenv
@@ -20,6 +20,7 @@ from fastapi.responses import JSONResponse
 from app.auth import COOKIE, ensure_env_admin, router as auth_router, optional_user, require_user
 from app.geo import router as geo_router
 from app.projects import router as projects_router
+from app.whatif_api import router as whatif_router
 from app.billing import router as billing_router, ProjectQuota, chat_block, check_ai, record_ai, record_chat, team_member_ids, project_ref, visible_versions, hidden_projects
 from fastapi import Request
 from app.database import init_db, list_versions, save_version, get_version
@@ -59,6 +60,7 @@ app.include_router(auth_router)
 app.include_router(billing_router)
 app.include_router(geo_router)
 app.include_router(projects_router)
+app.include_router(whatif_router)
 
 
 @app.middleware("http")
@@ -66,12 +68,11 @@ async def private_responses(request, call_next):
     response = await call_next(request)
     if getattr(request.state, "invalid_session", False):
         response.delete_cookie(COOKIE, path="/api")
-    if request.url.path.startswith(("/api/auth/", "/api/history", "/api/projects/", "/api/studio/")):
+    if request.url.path.startswith(("/api/auth/", "/api/history", "/api/projects/", "/api/studio/", "/api/whatif/")):
         response.headers["Cache-Control"] = "private, no-store"
     return response
 
 
-compute_slots = BoundedSemaphore(max(1, int(os.getenv("SOLAROPT_MAX_COMPUTE", "1"))))
 # Interactive calculations (the shadow scene is requested several times a second while the hour slider
 # plays) wait their turn instead of running side by side in the thread pool: each one allocates a lot.
 light_paths = {"/api/map/trees", "/api/map/read", "/api/map/outline", "/api/map/outlines", "/api/solar/map", "/api/solar/scene", "/api/design/electrical", "/api/site/review", "/api/design/verify", "/api/design/evaluate",
@@ -95,7 +96,7 @@ async def bound_compute(request, call_next):
         return response
     if request.method != "POST" or request.url.path not in heavy_paths:
         return await call_next(request)
-    if not compute_slots.acquire(blocking=False):
+    if not await take_slot():
         return JSONResponse(status_code=429, headers={"Retry-After": "5"}, content={"detail": "Máy chủ đang xử lý tác vụ khác. Vui lòng thử lại sau vài giây."})
     try:
         return await call_next(request)

@@ -29,7 +29,7 @@ const keyOf=(c:Change)=>c.obstacle_id?'o:'+c.obstacle_id:c.kind
 /** Two ideas that touch the same object or the same setting cannot both be drawn. */
 export const clash=(a:Idea,b:Idea)=>a.id!==b.id&&a.changes.some(x=>b.changes.some(y=>keyOf(x)===keyOf(y)))
 
-export const span=(low:number,high:number)=>{const a=vnd(low),b=vnd(high);return a===b?a:`${a} đến ${b}`}
+export const span=(low:number,high:number)=>{const a=vnd(low).replace(/ /g,'\u00a0'),b=vnd(high).replace(/ /g,'\u00a0');return a===b?a:`${a} đến ${b}`}
 export const signed=(v:number)=>(v>0?'+':v<0?'−':'')+Math.abs(Math.round(v)).toLocaleString('vi-VN')
 
 /** What the customer pays and when they use power: the advisor's answers first, then the finance sheet. */
@@ -40,6 +40,10 @@ export function customerFor(c:Customer,e:Economics):Customer{
   daytime_share_pct:c.daytime_share_pct??(e.load_profile?Math.round(daytimeShare(e.load_profile)*10)/10:null),
   capex_million_per_kwp:c.capex_million_per_kwp??(e.cost_mode==='per_kwp'?e.capex_million_per_kwp??null:null)}
 }
+
+/** Site work the drawing now takes for granted; kept with the project until the engineer ticks it off. */
+export const worksOf=(chosen:Finding[])=>chosen.filter(f=>f.idea.changes.some(c=>c.obstacle_id||c.kind==='load_shift'))
+ .map(({idea})=>idea.title+(idea.cost_high_vnd>0?`, ước tính ${span(idea.cost_low_vnd,idea.cost_high_vnd)}`:''))
 
 /** Draws the chosen ideas into the project. The layout is then computed again by the usual button path. */
 export function applyIdeas(config:Config,obstacles:Obstacle[],economics:Economics,customer:Customer,chosen:Finding[],panelPrice:number){

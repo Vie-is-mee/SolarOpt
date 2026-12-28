@@ -1,6 +1,7 @@
 """Counterfactuals on a copy of the measured project. No model or external data."""
 from __future__ import annotations
 
+from contextlib import nullcontext
 from functools import lru_cache
 from math import hypot, inf
 from time import monotonic
@@ -273,12 +274,34 @@ def _test(req, base, identifier, changes, low, high, deadline, memo):
         return Tested(idea_id=identifier, status="rejected", reason=f"Không tính được ý này. {exc}")
 
 
-def run_ideas(req: AdvisorRequest, ideas: list[Idea], *, time_budget_s=150) -> tuple[Outcome, list[Tested]]:
-    deadline = monotonic() + time_budget_s
-    base = best_outcome(req)
+def run_ideas(
+    req: AdvisorRequest,
+    ideas: list[Idea],
+    *,
+    time_budget_s: float = 150,
+    around=None,
+    on_progress=None,
+) -> tuple[Outcome, list[Tested]]:
+    wrap = around or nullcontext
+    remaining = float(time_budget_s)
+    # Count only active compute time inside around(), excluding any time spent waiting for a slot.
+    with wrap():
+        t0 = monotonic()
+        base = best_outcome(req)
+        remaining = max(0.0, remaining - (monotonic() - t0))
     memo = {}
-    return base, [_test(req, base, idea.id, idea.changes, idea.cost_low_vnd, idea.cost_high_vnd,
-                        deadline, memo) for idea in ideas]
+    total = len(ideas)
+    results: list[Tested] = []
+    for idx, idea in enumerate(ideas, 1):
+        with wrap():
+            t0 = monotonic()
+            deadline = t0 + remaining if remaining > 0 else -inf
+            res = _test(req, base, idea.id, idea.changes, idea.cost_low_vnd, idea.cost_high_vnd, deadline, memo)
+            remaining = max(0.0, remaining - (monotonic() - t0))
+        results.append(res)
+        if on_progress is not None:
+            on_progress(idx, total)
+    return base, results
 
 
 def combine(req: AdvisorRequest, ideas: list[Idea], base: Outcome) -> Tested | None:

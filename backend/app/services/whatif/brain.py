@@ -1,11 +1,12 @@
 """Two-call LLM 'brain' for the 'Nếu mà' feature: proposes problem edits and picks the winners from computed tables."""
 from __future__ import annotations
 
+from contextlib import nullcontext
 import json
 import math
 import re
 from time import perf_counter
-from typing import Any
+from typing import Any, Callable
 
 from pydantic import ValidationError
 
@@ -204,7 +205,7 @@ def brief(dossier: Dossier) -> str:
     roof = roof_polygon(cfg)
     planes = surfaces(cfg)
 
-    lines: list[str] = [f"=== HỒ SƠ KHẢO SÁT: {_clean_inline(cfg.project_name)} ==="]
+    lines: list[str] = ["=== HỒ SƠ KHẢO SÁT ==="]
 
     # 1. Roof & geometry
     lines.append("\n[MÁI NHÀ]")
@@ -228,7 +229,7 @@ def brief(dossier: Dossier) -> str:
     lines.append(
         f"- Kiểu lắp hiện tại: {cfg.mounting}"
         + (f" (giàn nghiêng {vn(cfg.rack_tilt_deg, 1)}°, hướng {_compass(cfg.rack_azimuth_deg)})" if cfg.mounting == "tilted_rack" else "")
-        + f"; vị trí vĩ độ {vn(cfg.latitude, 4)}°, bức xạ {vn(cfg.annual_irradiance_kwh_m2, 0)} kWh/m²/năm; "
+        + f"; vị trí vĩ độ {vn(cfg.latitude, 1)}°, bức xạ {vn(cfg.annual_irradiance_kwh_m2, 0)} kWh/m²/năm; "
         f"nguồn kích thước: {cfg.dimensions_source}."
     )
     lines.append("- Các mặt mái:")
@@ -674,6 +675,7 @@ def _pitch_numbers_valid(
         if ch.obstacle_id and ch.obstacle_id in obs_by_id:
             o = obs_by_id[ch.obstacle_id]
             floats_1x.extend([o.height_m, o.width_m, o.depth_m])
+            exact_ints.extend(num for _, num in _extract_numbers(o.label))
 
     # Also accept exact numbers literally shown in formatted display strings.
     exact_shown: list[float] = [
@@ -715,6 +717,7 @@ def _parse_picks_reply(
     base: Outcome,
     ideas: list[Idea],
     tested: list[Tested],
+    combo: dict[str, list[str]] | None = None,
 ) -> tuple[list[Pick], list[str]]:
     cleaned = _strip_fence(text or "")
     if not cleaned:
@@ -741,11 +744,17 @@ def _parse_picks_reply(
     picks: list[Pick] = []
     seen_ids: set[str] = set()
 
+    # Choosing the combined row means choosing every idea in it.
+    expanded: list[Any] = []
     for item in raw_picks:
+        members = (combo or {}).get(str(item.get("idea_id"))) if isinstance(item, dict) else None
+        expanded += [{"idea_id": m, "pitch": ""} for m in members] if members else [item]
+
+    for item in expanded:
         if not isinstance(item, dict):
             continue
         try:
-            pick = Pick.model_validate(item)
+            pick = Pick.model_validate({**item, "pitch": item.get("pitch") or "---"})
         except ValidationError:
             continue
         if pick.idea_id in seen_ids:
@@ -757,13 +766,16 @@ def _parse_picks_reply(
         if res.status != "ok" or res.net_high_vnd <= 0:
             continue
         pitch = pick.pitch.strip()
-        if len(pitch) < 3 or not _pitch_numbers_valid(pitch, dossier, base, idea, res):
+        if len(pitch.strip("- ")) < 3 or not _pitch_numbers_valid(pitch, dossier, base, idea, res):
             pitch = _fallback_pitch(idea, res)
         picks.append(Pick(idea_id=pick.idea_id, pitch=pitch[:600], refs=pick.refs[:12]))
         seen_ids.add(pick.idea_id)
         if len(picks) >= MAX_PICKS:
             break
 
+    if raw_picks and not picks:
+        # Never report "nothing to change" because the choice could not be read.
+        raise LLMError("Phản hồi lượt 2 không chọn ý nào có trong bảng.")
     return picks, _clean_questions(raw_questions)
 
 
@@ -777,6 +789,7 @@ def ask_picks(
     tested: list[Tested],
     *,
     combined: Tested | None = None,
+    members: list[str] | None = None,
 ) -> tuple[list[Pick], list[str]]:
     """Turn 2: send computed results and ask the model to pick 0-3 worthwhile, non-overlapping ideas."""
     messages = [
@@ -784,7 +797,8 @@ def ask_picks(
         {"role": "user", "content": _picks_table(dossier, base, ideas, tested, combined)},
     ]
     reply = client.chat(messages, json_mode=True)
-    return _parse_picks_reply(reply.get("content"), dossier, base, ideas, tested)
+    return _parse_picks_reply(reply.get("content"), dossier, base, ideas, tested,
+                              {combined.idea_id: members} if combined and members else None)
 
 
 # ---- Orchestrator -------------------------------------------------------------------------------
@@ -818,6 +832,9 @@ def what_if(
     client: ChatClient | None = None,
     *,
     time_budget_s: float = 150,
+    around: Callable[[], Any] | None = None,
+    on_progress: Callable[[int, int], Any] | None = None,
+    on_stage: Callable[[str], Any] | None = None,
 ) -> WhatIfReport:
     """Run the full 2-call 'Nếu mà' pipeline with rule-based fallbacks on missing client or errors."""
     started = perf_counter()
@@ -825,13 +842,26 @@ def what_if(
     from app.services.whatif.baselines import pick as baseline_pick, rules as baseline_rules
     from app.services.whatif.engine import combine, run_ideas
 
+    def _stage(name: str) -> None:
+        if on_stage is not None:
+            on_stage(name)
+
+    def _run(req, ideas):
+        kwargs: dict[str, Any] = {"time_budget_s": time_budget_s}
+        if around is not None:
+            kwargs["around"] = around
+        if on_progress is not None:
+            kwargs["on_progress"] = on_progress
+        return run_ideas(req, ideas, **kwargs)
+
     active_client = client if client is not None else (sol_client() if dossier.request.use_llm else None)
     calls = 0
     notice = ""
 
     if active_client is None:
+        _stage("computing")
         ideas = baseline_rules(dossier)
-        base, tested = run_ideas(dossier.request, ideas, time_budget_s=time_budget_s)
+        base, tested = _run(dossier.request, ideas)
         picks = baseline_pick(ideas, tested)
         notice = (
             "Chưa cấu hình mô hình AI cho tính năng 'Nếu mà'; kết quả được lập bằng bộ quy tắc của SolarOpt."
@@ -852,13 +882,15 @@ def what_if(
         )
 
     # Turn 1: propose ideas
+    _stage("thinking")
     q1: list[str] = []
     try:
         calls += 1
         ideas, q1 = ask_ideas(active_client, dossier)
     except LLMError as exc:
+        _stage("computing")
         ideas = baseline_rules(dossier)
-        base, tested = run_ideas(dossier.request, ideas, time_budget_s=time_budget_s)
+        base, tested = _run(dossier.request, ideas)
         picks = baseline_pick(ideas, tested)
         notice = (
             f"Lượt gọi AI đề xuất ý tưởng không thành công ({exc}); "
@@ -878,7 +910,8 @@ def what_if(
         )
 
     # Engine computes all numbers
-    base, tested = run_ideas(dossier.request, ideas, time_budget_s=time_budget_s)
+    _stage("computing")
+    base, tested = _run(dossier.request, ideas)
     if not ideas:
         return WhatIfReport(
             mode="llm",
@@ -894,13 +927,19 @@ def what_if(
         )
 
     top_ideas = _top_for_combine(ideas, tested)
-    combined = combine(dossier.request, top_ideas, base) if len(top_ideas) >= 2 else None
+    if len(top_ideas) >= 2:
+        with (around() if around is not None else nullcontext()):
+            combined = combine(dossier.request, top_ideas, base)
+    else:
+        combined = None
 
     # Turn 2: pick 0-3 ideas from computed results
+    _stage("choosing")
     q2: list[str] = []
     try:
         calls += 1
-        picks, q2 = ask_picks(active_client, dossier, base, ideas, tested, combined=combined)
+        picks, q2 = ask_picks(active_client, dossier, base, ideas, tested, combined=combined,
+                              members=[i.id for i in top_ideas])
     except LLMError as exc:
         picks = baseline_pick(ideas, tested)
         notice = (

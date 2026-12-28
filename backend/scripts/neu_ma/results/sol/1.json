@@ -4,8 +4,8 @@
   "picks": 2,
   "valid": 2,
   "invalid": 0,
-  "value_vnd": 173236693,
-  "best_possible_vnd": 173236693,
+  "value_vnd": 122601337,
+  "best_possible_vnd": 122601337,
   "share_of_best": 1.0
  },
  "calls": [
@@ -19,27 +19,30 @@
    "seconds": 28.3
   },
   {
-   "key": "fd04034de85144d4d3743290",
+   "key": "4a8ab3499269956e0c9862f0",
    "usage": {
-    "prompt_tokens": 2289,
-    "completion_tokens": 438,
-    "total_tokens": 2727
+    "prompt_tokens": 2290,
+    "completion_tokens": 1412,
+    "total_tokens": 3702,
+    "completion_tokens_details": {
+     "reasoning_tokens": 1118
+    }
    },
-   "seconds": 17.5
+   "seconds": 37.8
   }
  ],
  "report": {
   "mode": "llm",
   "model": "gpt-6.2-sol",
   "base": {
-   "panel_count": 2,
-   "peak_power_kwp": 1.16,
-   "annual_energy_kwh": 1491.2,
-   "shading_loss_pct": 0.84,
-   "investment_vnd": 15659999.999999998,
-   "annual_saving_vnd": 6190746.623999998,
-   "payback_years": 2.5498277251232357,
-   "npv_vnd": 63061306.83659269
+   "panel_count": 4,
+   "peak_power_kwp": 2.32,
+   "annual_energy_kwh": 2755.3,
+   "shading_loss_pct": 8.39,
+   "investment_vnd": 31319999.999999996,
+   "annual_saving_vnd": 11438683.055999998,
+   "payback_years": 2.7602658715782935,
+   "npv_vnd": 113696662.91818094
   },
   "ideas": [
    {
@@ -115,12 +118,12 @@
      "payback_years": 3.038858392721059,
      "npv_vnd": 200267572.44576633
     },
-    "delta_panels": 6,
-    "delta_energy_kwh": 4249.6,
-    "delta_saving_vnd": 14628472.206832621,
-    "delta_npv_vnd": 137206265.60917366,
-    "net_low_vnd": 136606265.60917366,
-    "net_high_vnd": 136806265.60917366,
+    "delta_panels": 4,
+    "delta_energy_kwh": 2985.5,
+    "delta_saving_vnd": 9380535.774832621,
+    "delta_npv_vnd": 86570909.52758539,
+    "net_low_vnd": 85970909.52758539,
+    "net_high_vnd": 86170909.52758539,
     "moved_to": {}
    },
    {
@@ -128,25 +131,25 @@
     "status": "ok",
     "reason": "",
     "outcome": {
-     "panel_count": 5,
-     "peak_power_kwp": 2.9,
-     "annual_energy_kwh": 3689.9,
-     "shading_loss_pct": 1.85,
-     "investment_vnd": 39150000.0,
-     "annual_saving_vnd": 15226296.584926737,
-     "payback_years": 2.5917765806270436,
-     "npv_vnd": 154350831.2487612
+     "panel_count": 7,
+     "peak_power_kwp": 4.06,
+     "annual_energy_kwh": 5017.4,
+     "shading_loss_pct": 4.67,
+     "investment_vnd": 54809999.99999999,
+     "annual_saving_vnd": 19219592.277411275,
+     "payback_years": 2.8773288165709254,
+     "npv_vnd": 188450405.0735095
     },
     "delta_panels": 3,
-    "delta_energy_kwh": 2198.7,
-    "delta_saving_vnd": 9035549.96092674,
-    "delta_npv_vnd": 91289524.41216852,
-    "net_low_vnd": 89489524.41216852,
-    "net_high_vnd": 89889524.41216852,
+    "delta_energy_kwh": 2262.0999999999995,
+    "delta_saving_vnd": 7780909.221411277,
+    "delta_npv_vnd": 74753742.15532857,
+    "net_low_vnd": 72953742.15532857,
+    "net_high_vnd": 73353742.15532857,
     "moved_to": {
      "b": [
-      1.3,
-      9.999999994736442e-08
+      2.5999999,
+      11.599999900000002
      ]
     }
    },
@@ -164,49 +167,39 @@
      "payback_years": 2.498962123576245,
      "npv_vnd": 32362333.08133496
     },
-    "delta_panels": -1,
-    "delta_energy_kwh": -730.4000000000001,
-    "delta_saving_vnd": -3032270.2079999982,
-    "delta_npv_vnd": -30698973.75525773,
-    "net_low_vnd": -39698973.755257726,
-    "net_high_vnd": -34698973.755257726,
+    "delta_panels": -3,
+    "delta_energy_kwh": -1994.5000000000002,
+    "delta_saving_vnd": -8280206.639999999,
+    "delta_npv_vnd": -81334329.83684598,
+    "net_low_vnd": -90334329.83684598,
+    "net_high_vnd": -85334329.83684598,
     "moved_to": {}
    }
   ],
   "picks": [
    {
     "idea_id": "N1",
-    "pitch": "Nên tháo dàn nóng máy lạnh cũ không còn sử dụng để giải phóng diện tích mái, giúp lắp thêm +6 tấm và tăng sản lượng +4.250 kWh/năm. Lợi ích ròng NPV ước tính 136,6 triệu đ đến 136,8 triệu đ, với chi phí 400.000 đ–600.000 đ.",
-    "refs": [
-     "N1.delta_panels",
-     "N1.delta_energy_kwh",
-     "N1.net_low_vnd",
-     "N1.cost_low_vnd"
-    ]
+    "pitch": "Tháo dàn nóng máy lạnh cũ không còn sử dụng: lắp thêm 4 tấm, tăng khoảng 2.986 kWh/năm, tiết kiệm thêm 9,4 triệu đ/năm; chi phí ước tính 400.000 đ–600.000 đ, lãi ròng dự kiến 86 triệu đ đến 86,2 triệu đ.",
+    "refs": []
    },
    {
     "idea_id": "N2",
-    "pitch": "Nên di chuyển bồn nước inox sang vị trí phù hợp khác trên mái để lắp thêm +3 tấm, tăng sản lượng +2.199 kWh/năm. Lợi ích ròng NPV ước tính 89,5 triệu đ đến 89,9 triệu đ, với chi phí 1,4 triệu đ–1,8 triệu đ.",
-    "refs": [
-     "N2.delta_panels",
-     "N2.delta_energy_kwh",
-     "N2.net_low_vnd",
-     "N2.cost_low_vnd"
-    ]
+    "pitch": "Di chuyển bồn nước inox sang vị trí khác trên mái: lắp thêm 3 tấm, tăng khoảng 2.262 kWh/năm, tiết kiệm thêm 7,8 triệu đ/năm; chi phí ước tính 1,4 triệu đ–1,8 triệu đ, lãi ròng dự kiến 73 triệu đ đến 73,4 triệu đ.",
+    "refs": []
    }
   ],
   "questions": [
-   "Thợ điện lạnh có xác nhận chịu trách nhiệm thu hồi dàn nóng, xử lý đầu ống đồng, bịt kín và vá chống thấm không?",
-   "Vị trí mới của bồn nước có được kiểm tra tải trọng thực tế, độ ổn định chân đế và khả năng chịu lực không?",
-   "Chiều dài ống cấp nước, áp lực nước và phương án chống thấm sau khi di chuyển bồn đã được xác nhận chưa?",
-   "Chủ nhà xác nhận giữ nguyên khoảng hở an toàn quanh bồn và lối thoát mái chứ?",
-   "Có thể phối hợp tháo dàn nóng và di chuyển bồn nước để triển khai phương án kết hợp GOP không?",
+   "Thợ điện lạnh có xác nhận thu hồi dàn nóng, xử lý đầu ống đồng, bịt kín và vá chống thấm không?",
+   "Vị trí mới của bồn đã được kiểm tra khả năng chịu tải, chân đế, đường ống, áp lực nước và chống thấm chưa?",
+   "Bố trí kết hợp có giữ đủ khoảng hở quanh bồn, lối thoát mái và khoảng lùi mép mái không?",
    "Chiều rộng và chiều dài thực tế của phần mái có thể lắp pin là bao nhiêu? Field_notes lưu ý bề ngang lọt lòng nhỏ hơn 4,5 m và phần mái có đua ra.",
    "Thợ điện lạnh đã xác nhận lịch tháo dàn nóng cũ và xử lý chống thấm vị trí chân đế chưa?",
-   "Bản vẽ sàn chịu tải bốn phía của bồn nước có được kỹ sư kết cấu xác nhận hay chỉ là thông tin từ thợ nước?"
+   "Bản vẽ sàn chịu tải bốn phía của bồn nước có được kỹ sư kết cấu xác nhận hay chỉ là thông tin từ thợ nước?",
+   "Bồn nước có thể sử dụng ống mềm đủ dài để di chuyển mà không ảnh hưởng áp lực và lưu lượng cấp nước không?",
+   "Mái bê tông hiện trạng có hồ sơ kết cấu hoặc thông tin chiều dày sàn, thép chịu lực để đánh giá giàn nghiêng không?"
   ],
   "calls": 2,
   "notice": "",
-  "elapsed_ms": 73133.0
+  "elapsed_ms": 17640.0
  }
 }

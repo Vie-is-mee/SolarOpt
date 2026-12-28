@@ -4,8 +4,8 @@
   "picks": 2,
   "valid": 2,
   "invalid": 0,
-  "value_vnd": 33267146,
-  "best_possible_vnd": 33267146,
+  "value_vnd": 44377627,
+  "best_possible_vnd": 44377627,
   "share_of_best": 1.0
  },
  "calls": [
@@ -22,16 +22,16 @@
    "seconds": 96.4
   },
   {
-   "key": "6f3b756066078d840f50913b",
+   "key": "bfb3dffa6bec279df46124be",
    "usage": {
-    "prompt_tokens": 2394,
-    "completion_tokens": 703,
-    "total_tokens": 3097,
+    "prompt_tokens": 2398,
+    "completion_tokens": 637,
+    "total_tokens": 3035,
     "completion_tokens_details": {
-     "reasoning_tokens": 335
+     "reasoning_tokens": 245
     }
    },
-   "seconds": 25.5
+   "seconds": 21.2
   }
  ],
  "report": {
@@ -139,21 +139,21 @@
     "status": "ok",
     "reason": "",
     "outcome": {
-     "panel_count": 5,
-     "peak_power_kwp": 2.9,
-     "annual_energy_kwh": 3568.4,
-     "shading_loss_pct": 6.96,
-     "investment_vnd": 39150000.0,
-     "annual_saving_vnd": 11877676.134439366,
-     "payback_years": 3.3543531432912004,
-     "npv_vnd": 110217035.10609409
+     "panel_count": 6,
+     "peak_power_kwp": 3.48,
+     "annual_energy_kwh": 4338.4,
+     "shading_loss_pct": 6.36,
+     "investment_vnd": 46980000.0,
+     "annual_saving_vnd": 13260550.422014581,
+     "payback_years": 3.606993009134671,
+     "npv_vnd": 119177473.72818092
     },
-    "delta_panels": 1,
-    "delta_energy_kwh": 896.9000000000001,
-    "delta_saving_vnd": 2158056.822768571,
-    "delta_npv_vnd": 19177107.99009484,
-    "net_low_vnd": 17177107.99009484,
-    "net_high_vnd": 17977107.99009484,
+    "delta_panels": 2,
+    "delta_energy_kwh": 1666.8999999999996,
+    "delta_saving_vnd": 3540931.110343786,
+    "delta_npv_vnd": 28137546.612181664,
+    "net_low_vnd": 26137546.612181664,
+    "net_high_vnd": 26937546.612181664,
     "moved_to": {}
    },
    {
@@ -205,28 +205,28 @@
     "status": "ok",
     "reason": "",
     "outcome": {
-     "panel_count": 5,
-     "peak_power_kwp": 2.9,
-     "annual_energy_kwh": 3568.4,
-     "shading_loss_pct": 6.96,
-     "investment_vnd": 39150000.0,
-     "annual_saving_vnd": 11877676.134439366,
-     "payback_years": 3.3543531432912004,
-     "npv_vnd": 110217035.10609409
+     "panel_count": 6,
+     "peak_power_kwp": 3.48,
+     "annual_energy_kwh": 4338.4,
+     "shading_loss_pct": 6.36,
+     "investment_vnd": 46980000.0,
+     "annual_saving_vnd": 13260550.422014581,
+     "payback_years": 3.606993009134671,
+     "npv_vnd": 119177473.72818092
     },
-    "delta_panels": 1,
-    "delta_energy_kwh": 896.9000000000001,
-    "delta_saving_vnd": 2158056.822768571,
-    "delta_npv_vnd": 19177107.99009484,
-    "net_low_vnd": 17177107.99009484,
-    "net_high_vnd": 17977107.99009484,
+    "delta_panels": 2,
+    "delta_energy_kwh": 1666.8999999999996,
+    "delta_saving_vnd": 3540931.110343786,
+    "delta_npv_vnd": 28137546.612181664,
+    "net_low_vnd": 26137546.612181664,
+    "net_high_vnd": 26937546.612181664,
     "moved_to": {}
    }
   ],
   "picks": [
    {
     "idea_id": "N1",
-    "pitch": "Nhờ thợ lợp tháo bộ máy nước nóng đã hỏng và thay tôn để có chỗ lắp thêm pin, không cần nâng trần ngân sách. Mức tăng sản lượng dự kiến là +897 kWh/năm, với lợi ích ròng ước tính 17,2 triệu đ đến 18 triệu đ.",
+    "pitch": "Nên tháo bộ máy nước nóng mặt trời đã hỏng để có chỗ lắp 6 tấm (3,48 kWp), đưa sản lượng dự kiến lên 4.338 kWh/năm. Sau khi trừ chi phí tháo dỡ và thay tôn, lợi ích ròng ước tính là 26,1 triệu đ đến 26,9 triệu đ.",
     "refs": [
      "N1.delta_panels",
      "N1.delta_energy_kwh",
@@ -236,27 +236,27 @@
    },
    {
     "idea_id": "N2",
-    "pitch": "Hẹn giờ sấy ga vào buổi trưa thay vì buổi tối để dùng điện mặt trời ngay khi hệ thống đang phát. Cách này không làm tăng sản lượng nhưng dự kiến giúp tiết kiệm thêm +765.972 đ/năm mà không tốn chi phí triển khai.",
+    "pitch": "Hẹn giờ sấy ga vào buổi trưa thay vì buổi tối để dùng nhiều điện mặt trời hơn mà không cần mua thêm thiết bị. Việc này không làm tăng sản lượng điện, nhưng khi tính riêng, lợi ích ròng ước tính là 10,1 triệu đ.",
     "refs": [
+     "N2.delta_panels",
      "N2.delta_energy_kwh",
-     "N2.hien_thi.them_tiet_kiem",
      "N2.net_low_vnd",
      "N2.cost_low_vnd"
     ]
    }
   ],
   "questions": [
-   "Báo giá trọn gói của thợ lợp đã bao gồm tháo chân đỡ, thay tôn và xử lý chống dột tại các lỗ xuyên mái chưa?",
-   "Người phụ trách giặt sấy có thể duy trì lịch sấy buổi trưa bằng chế độ hẹn giờ không?",
-   "Có thể đo lượng điện tiêu thụ trong một lượt sấy điển hình để xác nhận mức tiết kiệm dự kiến không?",
+   "Chủ nhà có đồng ý tháo hẳn bộ máy nước nóng đã hỏng không?",
+   "Thợ lợp sẽ tháo chân đỡ, xử lý các lỗ xuyên mái và kiểm tra chống dột sau khi thay tôn như thế nào?",
+   "Người phụ trách giặt sấy có thể duy trì lịch sấy vào buổi trưa mà vẫn kịp chuẩn bị phòng không?",
+   "Có thể đo điện tiêu thụ của một lượt sấy điển hình để kiểm tra mức tiết kiệm dự kiến không?",
    "Chủ nhà xác nhận cho tháo bộ máy nước nóng và thay tấm tôn tại vị trí đó chứ?",
    "Kỹ sư đã kiểm tra kết cấu mái, điểm bắt giàn và khả năng chịu gió chưa, nhất là sau sự cố mái che xe bị gió bứt?",
    "Mức khoảng 2 kWh mỗi lượt sấy và khoảng 300 lượt mỗi năm có khớp hóa đơn hoặc sổ theo dõi không?",
-   "Khách có thể duy trì lịch sấy vào khoảng 9h–15h quanh năm không?",
-   "Khách có chấp nhận nâng trần ngân sách lên 150 triệu đồng sau khi nhận báo giá trọn gói không?"
+   "Khách có thể duy trì lịch sấy vào khoảng 9h–15h quanh năm không?"
   ],
   "calls": 2,
   "notice": "",
-  "elapsed_ms": 124070.0
+  "elapsed_ms": 24407.0
  }
 }

@@ -723,3 +723,42 @@ def test_api_key_never_leaks_in_errors_and_sol_client_env(monkeypatch):
     monkeypatch.setenv("WHATIF_MODEL", "gpt-6.2-sol")
     configured = sol.sol_client()
     assert configured is not None and configured.model == "gpt-6.2-sol" and configured.url == "https://sol.example/v1/chat/completions"
+
+
+def test_choosing_the_combined_row_picks_its_members_and_an_unreadable_choice_is_an_error():
+    dossier, base = make_dossier(), base_outcome()
+    ideas = [
+        Idea(id="N1", title="Dời bồn nước inox", evidence="Ống mềm.", changes=[Change(kind="move_obstacle", obstacle_id="tank1")]),
+        Idea(id="N2", title="Tỉa cây xoài", evidence="Cây nhà.", changes=[Change(kind="lower_obstacle", obstacle_id="tree1", new_height_m=5.0)]),
+    ]
+    tested = [ok_result("N1"), ok_result("N2")]
+
+    def choose(idea_id):
+        reply = {"picks": [{"idea_id": idea_id, "pitch": "Nên làm cả hai."}], "questions": []}
+        client = FakeClient([{"content": json.dumps(reply, ensure_ascii=False)}])
+        return brain.ask_picks(client, dossier, base, ideas, tested, combined=ok_result("GOP"), members=["N1", "N2"])[0]
+
+    picks = choose("GOP")
+    assert [p.idea_id for p in picks] == ["N1", "N2"]
+    assert "Tỉa cây xoài" in picks[1].pitch
+    with pytest.raises(LLMError):
+        choose("N9")
+
+
+def test_a_dropped_connection_is_tried_once_more_and_a_timeout_is_not(monkeypatch):
+    calls = []
+
+    def refuse(error):
+        def post(*args, **kwargs):
+            calls.append(1)
+            raise error
+        return post
+
+    monkeypatch.setattr(sol, "reserve_daily_call", lambda limit=None: 1)
+    client = sol.SolClient("https://example.test/v1", "k", "m")
+    for error, expected in ((sol.requests.exceptions.SSLError(), 2), (sol.requests.exceptions.ReadTimeout(), 1)):
+        calls.clear()
+        monkeypatch.setattr(sol.requests, "post", refuse(error))
+        with pytest.raises(LLMError):
+            client.chat([{"role": "user", "content": "x"}])
+        assert len(calls) == expected

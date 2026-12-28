@@ -4,8 +4,8 @@
   "picks": 1,
   "valid": 1,
   "invalid": 0,
-  "value_vnd": 209366143,
-  "best_possible_vnd": 209366143,
+  "value_vnd": 224248483,
+  "best_possible_vnd": 224248483,
   "share_of_best": 1.0
  },
  "calls": [
@@ -22,16 +22,16 @@
    "seconds": 338.5
   },
   {
-   "key": "9bcb45f6dfed9afc20ab83bf",
+   "key": "000f32d118c72d326aa22bbb",
    "usage": {
-    "prompt_tokens": 4609,
-    "completion_tokens": 505,
-    "total_tokens": 5114,
+    "prompt_tokens": 4617,
+    "completion_tokens": 482,
+    "total_tokens": 5099,
     "completion_tokens_details": {
-     "reasoning_tokens": 195
+     "reasoning_tokens": 151
     }
    },
-   "seconds": 13.1
+   "seconds": 20.7
   }
  ],
  "report": {
@@ -266,21 +266,21 @@
     "status": "ok",
     "reason": "",
     "outcome": {
-     "panel_count": 13,
-     "peak_power_kwp": 7.54,
-     "annual_energy_kwh": 9721.1,
-     "shading_loss_pct": 6.97,
-     "investment_vnd": 75400000.0,
-     "annual_saving_vnd": 22062771.119325787,
-     "payback_years": 6.084795045781842,
-     "npv_vnd": 198816065.29626295
+     "panel_count": 14,
+     "peak_power_kwp": 8.12,
+     "annual_energy_kwh": 10480.2,
+     "shading_loss_pct": 6.87,
+     "investment_vnd": 81199999.99999999,
+     "annual_saving_vnd": 23727960.545826185,
+     "payback_years": 6.084632560160042,
+     "npv_vnd": 213688559.523753
     },
-    "delta_panels": 12,
-    "delta_energy_kwh": 8974.1,
-    "delta_saving_vnd": 20253610.053029675,
-    "delta_npv_vnd": 182046068.77043262,
-    "net_low_vnd": 177046068.77043262,
-    "net_high_vnd": 180046068.77043262,
+    "delta_panels": 13,
+    "delta_energy_kwh": 9733.2,
+    "delta_saving_vnd": 21918799.479530074,
+    "delta_npv_vnd": 196918562.99792266,
+    "net_low_vnd": 191918562.99792266,
+    "net_high_vnd": 194918562.99792266,
     "moved_to": {}
    },
    {
@@ -288,21 +288,21 @@
     "status": "ok",
     "reason": "",
     "outcome": {
-     "panel_count": 2,
-     "peak_power_kwp": 1.16,
-     "annual_energy_kwh": 1550.8,
-     "shading_loss_pct": 3.53,
-     "investment_vnd": 11600000.0,
-     "annual_saving_vnd": 3755886.186896939,
-     "payback_years": 5.716984153313085,
-     "npv_vnd": 35353045.327668644
+     "panel_count": 3,
+     "peak_power_kwp": 1.74,
+     "annual_energy_kwh": 2376.7,
+     "shading_loss_pct": 1.43,
+     "investment_vnd": 17400000.0,
+     "annual_saving_vnd": 5731791.069582304,
+     "payback_years": 5.6083354718587675,
+     "npv_vnd": 54320674.49338282
     },
-    "delta_panels": 1,
-    "delta_energy_kwh": 803.8,
-    "delta_saving_vnd": 1946725.1206008256,
-    "delta_npv_vnd": 18583048.801838316,
-    "net_low_vnd": 10583048.801838316,
-    "net_high_vnd": 15583048.801838316,
+    "delta_panels": 2,
+    "delta_energy_kwh": 1629.6999999999998,
+    "delta_saving_vnd": 3922630.003286191,
+    "delta_npv_vnd": 37550677.96755249,
+    "net_low_vnd": 29550677.96755249,
+    "net_high_vnd": 34550677.96755249,
     "moved_to": {}
    },
    {
@@ -310,21 +310,21 @@
     "status": "ok",
     "reason": "",
     "outcome": {
-     "panel_count": 15,
-     "peak_power_kwp": 8.7,
-     "annual_energy_kwh": 11328.6,
-     "shading_loss_pct": 6.04,
-     "investment_vnd": 87000000.0,
-     "annual_saving_vnd": 25588532.770268377,
-     "payback_years": 6.038124624033559,
-     "npv_vnd": 231136139.43253943
+     "panel_count": 16,
+     "peak_power_kwp": 9.28,
+     "annual_energy_kwh": 12088.4,
+     "shading_loss_pct": 6.0,
+     "investment_vnd": 92800000.0,
+     "annual_saving_vnd": 27254469.216211032,
+     "payback_years": 6.040648979073037,
+     "npv_vnd": 246018479.14842278
     },
-    "delta_panels": 14,
-    "delta_energy_kwh": 10581.6,
-    "delta_saving_vnd": 23779371.703972265,
-    "delta_npv_vnd": 214366142.9067091,
-    "net_low_vnd": 202366142.9067091,
-    "net_high_vnd": 209366142.9067091,
+    "delta_panels": 15,
+    "delta_energy_kwh": 11341.4,
+    "delta_saving_vnd": 25445308.14991492,
+    "delta_npv_vnd": 229248482.62259245,
+    "net_low_vnd": 217248482.62259245,
+    "net_high_vnd": 224248482.62259245,
     "moved_to": {}
    },
    {
@@ -463,7 +463,7 @@
   "picks": [
    {
     "idea_id": "N3",
-    "pitch": "Nếu tum cũ không còn là lối thoát bắt buộc và nóc kho phụ đủ điều kiện lắp đặt, nên tháo tum và tận dụng nóc kho để đặt pin. Đây là phương án cho sản lượng dự kiến cao nhất, đạt 11.329 kWh/năm, với lợi ích ròng quy về hiện tại từ 202,4 triệu đ đến 209,4 triệu đ.",
+    "pitch": "Nếu bộ phận PCCC xác nhận tum cũ không còn cần cho lối thoát hiểm và nóc kho phụ đủ điều kiện lắp đặt, nên tháo tum và lắp thêm pin trên nóc kho trong cùng đợt thi công. Phương án này cho sản lượng cao nhất trong các phương án đã tính, dự kiến đạt 12.088 kWh/năm, với lợi ích ròng quy về hiện tại là 217,2 triệu đ đến 224,2 triệu đ.",
     "refs": [
      "N3.hien_thi.san_luong_moi",
      "N3.hien_thi.loi_rong_npv",
@@ -473,17 +473,17 @@
    }
   ],
   "questions": [
-   "Người phụ trách PCCC đã xác nhận đúng cụm tum cần tháo, lối thoát đã nghiệm thu vẫn thông suốt và hồ sơ PCCC đã được cập nhật chưa?",
-   "Kỹ sư và đội lắp đặt đã kiểm tra khoảng lùi, lối bảo trì, lan can, điểm neo chịu gió và chống thấm trên nóc kho, đồng thời xác nhận không lấn hành lang PCCC chưa?",
-   "Giám đốc đã duyệt báo giá và lịch thi công chung cho việc tháo tum, chống thấm và lắp pin chưa?",
+   "Bộ phận PCCC đã xác nhận đúng cụm tum cần tháo, lối thoát đã nghiệm thu được giữ nguyên và hồ sơ được cập nhật trước khi tháo chưa?",
+   "Nóc kho phụ có đủ khoảng lùi, lan can và lối bảo trì mà không lấn hành lang PCCC không?",
+   "Ai sẽ nghiệm thu chống thấm sau khi tháo tum và sau khi lắp ray trên nóc kho?",
+   "Giám đốc đã chốt ngân sách và lịch phối hợp giữa đội phá dỡ, đội chống thấm và đội lắp điện chưa?",
    "Id s có đúng là cụm mái che tum cũ đã bịt sàn, và hồ sơ PCCC đã chuyển lối thoát sang thang ngoài đầu hồi chưa?",
    "Kỹ sư kết cấu đã xác nhận tải gió, điểm neo, chống thấm và khoảng lùi cho pin trên nóc k chưa?",
    "Nắp kho k có yêu cầu lan can hoặc vùng bảo trì nào ngoài dự toán 3 triệu đồng không?",
-   "Ô sáng g cần giữ nguyên toàn bộ mặt kính và lối bảo trì hay chỉ không được che?",
-   "Có phụ tải phụ trợ thực tế nào có thể hẹn giờ 9h–15h mà không ảnh hưởng chất lượng in và xe lấy hàng không?"
+   "Ô sáng g cần giữ nguyên toàn bộ mặt kính và lối bảo trì hay chỉ không được che?"
   ],
   "calls": 2,
   "notice": "",
-  "elapsed_ms": 359248.0
+  "elapsed_ms": 35414.0
  }
 }

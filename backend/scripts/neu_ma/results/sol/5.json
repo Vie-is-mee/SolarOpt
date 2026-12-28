@@ -22,16 +22,16 @@
    "seconds": 121.8
   },
   {
-   "key": "34e5a3f028bc294de34c2f04",
+   "key": "175d7b3cd8f390d718a8f2d7",
    "usage": {
-    "prompt_tokens": 3943,
-    "completion_tokens": 486,
-    "total_tokens": 4429,
+    "prompt_tokens": 3951,
+    "completion_tokens": 704,
+    "total_tokens": 4655,
     "completion_tokens_details": {
-     "reasoning_tokens": 183
+     "reasoning_tokens": 434
     }
    },
-   "seconds": 13.8
+   "seconds": 23.4
   }
  ],
  "report": {
@@ -247,21 +247,21 @@
     "status": "ok",
     "reason": "",
     "outcome": {
-     "panel_count": 8,
-     "peak_power_kwp": 4.64,
-     "annual_energy_kwh": 5484.9,
-     "shading_loss_pct": 8.76,
-     "investment_vnd": 62639999.99999999,
-     "annual_saving_vnd": 21185163.667328835,
-     "payback_years": 2.982093802866607,
-     "npv_vnd": 205090613.7704512
+     "panel_count": 10,
+     "peak_power_kwp": 5.8,
+     "annual_energy_kwh": 6815.6,
+     "shading_loss_pct": 9.3,
+     "investment_vnd": 69600000.0,
+     "annual_saving_vnd": 23917444.65752025,
+     "payback_years": 2.946503544340393,
+     "npv_vnd": 231270398.45313334
     },
-    "delta_panels": 2,
-    "delta_energy_kwh": 1015.5999999999995,
-    "delta_saving_vnd": 2959928.908089984,
-    "delta_npv_vnd": 20480114.80351615,
-    "net_low_vnd": 20480114.80351615,
-    "net_high_vnd": 20480114.80351615,
+    "delta_panels": 4,
+    "delta_energy_kwh": 2346.3,
+    "delta_saving_vnd": 5692209.898281399,
+    "delta_npv_vnd": 46659899.486198306,
+    "net_low_vnd": 46659899.486198306,
+    "net_high_vnd": 46659899.486198306,
     "moved_to": {}
    },
    {
@@ -367,21 +367,21 @@
     "status": "ok",
     "reason": "",
     "outcome": {
-     "panel_count": 8,
-     "peak_power_kwp": 4.64,
-     "annual_energy_kwh": 5484.9,
-     "shading_loss_pct": 8.76,
-     "investment_vnd": 62639999.99999999,
-     "annual_saving_vnd": 21185163.667328835,
-     "payback_years": 2.982093802866607,
-     "npv_vnd": 205090613.7704512
+     "panel_count": 10,
+     "peak_power_kwp": 5.8,
+     "annual_energy_kwh": 6815.6,
+     "shading_loss_pct": 9.3,
+     "investment_vnd": 69600000.0,
+     "annual_saving_vnd": 23917444.65752025,
+     "payback_years": 2.946503544340393,
+     "npv_vnd": 231270398.45313334
     },
-    "delta_panels": 2,
-    "delta_energy_kwh": 1015.5999999999995,
-    "delta_saving_vnd": 2959928.908089984,
-    "delta_npv_vnd": 20480114.80351615,
-    "net_low_vnd": 20480114.80351615,
-    "net_high_vnd": 20480114.80351615,
+    "delta_panels": 4,
+    "delta_energy_kwh": 2346.3,
+    "delta_saving_vnd": 5692209.898281399,
+    "delta_npv_vnd": 46659899.486198306,
+    "net_low_vnd": 46659899.486198306,
+    "net_high_vnd": 46659899.486198306,
     "moved_to": {}
    },
    {
@@ -442,19 +442,20 @@
   "picks": [
    {
     "idea_id": "N5",
-    "pitch": "Nên dời giàn phơi và lắp pin trên ray thấp để đạt sản lượng dự kiến 8.923 kWh/năm, cao nhất trong các phương án đã tính. Vốn đầu tư dự kiến là 83,5 triệu đ, không cần nâng trần ngân sách, và lợi ích ròng quy về hiện tại ước tính từ 75,8 triệu đ đến 76 triệu đ so với phương án gốc.",
+    "pitch": "Dời giàn phơi và lắp pin trên ray thấp để bố trí được 12 tấm (6,96 kWp), với sản lượng dự kiến 8.923 kWh/năm. Lợi ích ròng quy về hiện tại ước tính từ 75,8 triệu đ đến 76 triệu đ, không cần nâng trần ngân sách.",
     "refs": [
-     "N5.hien_thi.san_luong_moi",
-     "N5.hien_thi.von_moi",
+     "N5.delta_panels",
+     "N5.delta_energy_kwh",
      "N5.net_low_vnd",
-     "N5.net_high_vnd"
+     "N5.cost_low_vnd"
     ]
    }
   ],
   "questions": [
-   "Chủ nhà và chị quản lý có thống nhất được chỗ mới cho giàn phơi mà không vướng lối đi hoặc lối bảo trì pin không?",
-   "Đơn vị lắp đặt và kỹ sư kết cấu đã xác nhận ray thấp đúng cấu hình đã tính, neo chịu gió an toàn và không ảnh hưởng đến thoát nước hay chống thấm chưa?",
-   "Báo giá trọn gói đã gồm phần neo ray, xử lý chống thấm và thay khóa bánh giàn phơi nếu cần chưa?",
+   "Chủ nhà và chị quản lý có thể chốt chỗ đặt giàn phơi mới mà không chắn lối đi hoặc lối bảo trì pin không?",
+   "Kỹ sư kết cấu có xác nhận phương án neo ray thấp chịu được gió tại công trình không?",
+   "Đơn vị lắp đặt sẽ xử lý chống thấm thế nào và bảo đảm ray thấp không cản thoát nước ra sao?",
+   "Chủ nhà có đồng ý triển khai sau khi nhận báo giá trọn gói cho phương án ray thấp không?",
    "Chủ nhà có thể nâng trần ngân sách lên 150 triệu đồng hay muốn thử mức khác?",
    "Số điện của bơm tưới có đúng khoảng 30 kWh mỗi tháng, và có thể chuyển toàn bộ sang 9h–15h không?",
    "Phương án ray thấp đã được kiểm tra neo chịu gió, thoát nước và tương thích với lớp chống thấm chưa?",
@@ -462,6 +463,6 @@
   ],
   "calls": 2,
   "notice": "",
-  "elapsed_ms": 143334.0
+  "elapsed_ms": 40529.0
  }
 }

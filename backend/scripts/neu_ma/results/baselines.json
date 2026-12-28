@@ -4,15 +4,15 @@
     "baseline": "ablation",
     "picked_ids": [
       "N1",
-      "N2",
-      "N0"
+      "N0",
+      "N2"
     ],
     "picks": 3,
     "valid": 1,
     "invalid": 2,
-    "value_vnd": 136806266,
-    "best_possible_vnd": 173236693,
-    "share_of_best": 0.7897072107292761
+    "value_vnd": 86170910,
+    "best_possible_vnd": 122601337,
+    "share_of_best": 0.7028545667410658
   },
   {
     "case": "Nhà phố · Gò Vấp",
@@ -24,8 +24,8 @@
     "picks": 2,
     "valid": 2,
     "invalid": 0,
-    "value_vnd": 173236693,
-    "best_possible_vnd": 173236693,
+    "value_vnd": 122601337,
+    "best_possible_vnd": 122601337,
     "share_of_best": 1.0
   },
   {
@@ -68,9 +68,9 @@
     "picks": 3,
     "valid": 1,
     "invalid": 2,
-    "value_vnd": 17977108,
-    "best_possible_vnd": 33267146,
-    "share_of_best": 0.5403862367491108
+    "value_vnd": 26937547,
+    "best_possible_vnd": 44377627,
+    "share_of_best": 0.6070073695380045
   },
   {
     "case": "Nhà vườn · Đà Lạt",
@@ -82,9 +82,9 @@
     "picks": 2,
     "valid": 2,
     "invalid": 0,
-    "value_vnd": 31992976,
-    "best_possible_vnd": 33267146,
-    "share_of_best": 0.9616988530624261
+    "value_vnd": 42924287,
+    "best_possible_vnd": 44377627,
+    "share_of_best": 0.9672506141281672
   },
   {
     "case": "Xưởng in · Biên Hòa",
@@ -97,9 +97,9 @@
     "picks": 3,
     "valid": 1,
     "invalid": 2,
-    "value_vnd": 180046069,
-    "best_possible_vnd": 209366143,
-    "share_of_best": 0.8599579008849528
+    "value_vnd": 194918563,
+    "best_possible_vnd": 224248483,
+    "share_of_best": 0.8692079461066781
   },
   {
     "case": "Xưởng in · Biên Hòa",
@@ -110,9 +110,9 @@
     "picks": 1,
     "valid": 1,
     "invalid": 0,
-    "value_vnd": 15583049,
-    "best_possible_vnd": 209366143,
-    "share_of_best": 0.07442965030301926
+    "value_vnd": 34550678,
+    "best_possible_vnd": 224248483,
+    "share_of_best": 0.15407318508237522
   },
   {
     "case": "Nhà trọ · Đà Nẵng",
@@ -134,8 +134,8 @@
     "baseline": "rules",
     "picked_ids": [
       "N3",
-      "N4",
-      "N2"
+      "N2",
+      "N4"
     ],
     "picks": 3,
     "valid": 2,

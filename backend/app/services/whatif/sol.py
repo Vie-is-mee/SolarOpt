@@ -6,6 +6,7 @@ import json
 import logging
 import os
 import re
+import sqlite3
 from typing import Any
 from urllib.parse import quote
 
@@ -88,6 +89,23 @@ def daily_call_limit() -> int:
         return max(0, int(raw))
     except ValueError:
         return DEFAULT_DAILY_CALLS
+
+
+def used_calls_today(now: datetime | None = None) -> int:
+    """Read-only count of what-if AI calls already used for the current quota day."""
+    day = quota_day(now)
+    try:
+        with connect() as conn:
+            row = conn.execute("SELECT calls FROM whatif_daily_calls WHERE day = ?", (day,)).fetchone()
+            return int(row[0]) if row else 0
+    except sqlite3.OperationalError:
+        return 0
+
+
+def remaining_runs_today(limit: int | None = None, now: datetime | None = None) -> int:
+    """Read-only count of full 2-call AI runs left today; never mutates the table."""
+    cap = daily_call_limit() if limit is None else max(0, int(limit))
+    return max(0, cap - used_calls_today(now)) // 2
 
 
 def reserve_daily_call(limit: int | None = None, now: datetime | None = None) -> int:
@@ -194,6 +212,7 @@ class SolClient:
         tools: list[dict] | None,
         json_mode: bool,
         include_usage: bool,
+        retry: bool = True,
     ) -> dict:
         reserve_daily_call(limit=self.daily_calls)
         body: dict[str, Any] = {
@@ -227,6 +246,9 @@ class SolClient:
                 stream=True,
             )
         except requests.RequestException as exc:
+            # Dropped before any answer: worth one more try. A timeout is not, it may still be working.
+            if retry and isinstance(exc, requests.ConnectionError) and not isinstance(exc, requests.Timeout):
+                return self._send(messages, tools=tools, json_mode=json_mode, include_usage=include_usage, retry=False)
             detail = _scrub_key(exc.__class__.__name__, self.key)
             raise LLMError(f"không kết nối được tới máy chủ AI ({detail})") from None
 
