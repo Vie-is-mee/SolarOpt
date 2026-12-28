@@ -1,8 +1,8 @@
-"""Compare independent, non-overlapping grids in drawing coordinates.
+"""Compare independent grids, then try fitting blocks on fragmented faces.
 
 Every panel keeps its physical width/height; rotation is in the roof plane.
 Ranking is exact for each grid's additive score and equal per-panel cost.
-Grids are alternatives, never combined into overlapping candidate sets.
+The returned candidates always form one compatible layout.
 """
 import hashlib
 import json
@@ -16,6 +16,7 @@ from shapely.affinity import rotate
 from app.schemas import CandidatePanel
 from app.services.geometry import panel_shape, panel_shapes, overlap_ratio, overlap_ratios, _parts, TOP_PREFIX, installable_regions, contour_angle, footprint_dims, row_spacing, own_grid
 from app.services.energy import EnergyContext
+from app.services.row_layout import clusters
 from app.services.design_policy import capacity, select_for_target, robust_contexts, robust_position, robust_positions
 
 
@@ -123,7 +124,7 @@ def score(req, candidate):
     return value + (int(round(req.minimal_repair_weight*100)) if candidate.preserved else 0)
 
 
-def search_layouts(req, ctx, shade_contexts, *, budget_seconds=25., diagnostics=None):
+def search_layouts(req, ctx, shade_contexts, *, budget_seconds=25., diagnostics=None, zoned=True):
     started=perf_counter()
     # Limit candidate search, not safety checks. Never rank an unfinished grid.
     class SearchBudgetReached(Exception):pass
@@ -231,7 +232,7 @@ def search_layouts(req, ctx, shade_contexts, *, budget_seconds=25., diagnostics=
                     objective_score=value/100,selected=False))
                 # Between near-equal grids the evenly spaced one wins.
                 if req.objective!='min_cost':
-                    if len(selected)==len(candidates):rank=(value-LOOSE*sum(score(req,p) for p in _loose(selected)),)
+                    if len(selected)==len(candidates):rank=(value-LOOSE*sum(score(req,p) for p in _grid_loose(selected)),)
                     if (fx,fy) in centred:rank=(rank[0]*1.002,)
                 # Rows askew to the roof edge look wrong and are harder to fix: only for a real gain.
                 if angle not in square_on and req.objective!='min_cost':rank=(rank[0]*ASKEW,)
@@ -249,19 +250,39 @@ def search_layouts(req, ctx, shade_contexts, *, budget_seconds=25., diagnostics=
     # Own-grid faces are disjoint from each other and from the main-grid faces, so their best grids
     # can be added without overlap; grouped seams keep half a gap on each side.
     extra=[]
+    grid_counts = [len(trials) if surfaces else 0]
     for t,(surface,region) in enumerate(tops):
-        if not region.is_empty and perf_counter()-started<budget_seconds+5:
-            extra+=_best_top_grid(req,ctx,energy_context,surface,region,f't{t}',robust,centres[surface.id])
-    if diagnostics is not None:
-        diagnostics.update(positions=visited, elapsed_ms=round((perf_counter()-started)*1000), obstacle_top_candidates=len(extra))
+        if not region.is_empty and perf_counter()-started<budget_seconds:
+            extra+=_best_top_grid(req,ctx,energy_context,surface,region,f't{t}',robust,centres[surface.id],
+                                  deadline=started+budget_seconds, grid_counts=grid_counts)
+    baseline = best + extra
     trials[best_index]['selected']=True
-    return best+extra,trials
+    result = baseline
+    if zoned and cfg.mounting == 'flush' and (req.obstacles or cfg.roof_openings):
+        from app.services.zoned_layout import improve_layout
+        proposal = improve_layout(req, ctx, energy_context, regions, robust, centres,
+                                  baseline, trials[best_index], started + budget_seconds)
+        if proposal:
+            result, trial = proposal
+            trials[best_index]['selected'] = False
+            trials.append(trial)
+    if diagnostics is not None:
+        diagnostics.update(positions=visited, elapsed_ms=round((perf_counter()-started)*1000),
+                           obstacle_top_candidates=len(extra), grid_count=grid_counts[0])
+        if perf_counter()-started >= budget_seconds:
+            diagnostics['limited'] = True
+    return result,trials
 
 
 def _loose(panels):
-    """Panels of one grid with no neighbour on any side."""
-    at={tuple(map(int,p.id.split('r',1)[1].split('c'))):p for p in panels}
-    return [p for (r,c),p in at.items() if not any(q in at for q in ((r-1,c),(r+1,c),(r,c-1),(r,c+1)))]
+    """A row/column may occur on several faces and in several independent blocks."""
+    return [block[0] for block in clusters(panels) if len(block) == 1]
+
+
+def _grid_loose(panels):
+    """Preserve the original ranking of a single roof-wide lattice, including across face seams."""
+    at = {tuple(map(int, p.id.split('r', 1)[1].split('c'))): p for p in panels}
+    return [p for (r,c), p in at.items() if not any(q in at for q in ((r-1,c),(r+1,c),(r,c-1),(r,c+1)))]
 
 
 def _evaluate_grid(spec,ctx,surfaces,energy_context,angle,co,si,startx,starty,sx,sy,limitx,limity):
@@ -330,7 +351,7 @@ def _placement(centre,x,y):
     return round(max(0.0,1-math.hypot(x-centre[0],y-centre[1])/centre[2]),4)
 
 
-def _best_top_grid(req,ctx,energy_context,surface,region,tag,robust,centre=None):
+def _best_top_grid(req,ctx,energy_context,surface,region,tag,robust,centre=None,*,deadline=math.inf,grid_counts=None):
     """Small exhaustive grid on one face (obstacle top or sloped face): edge or contour aligned,
     portrait/landscape, edge or centred offsets. Sloped faces use the plan footprint of the panel."""
     cfg,spec=req.config,req.panel
@@ -343,6 +364,9 @@ def _best_top_grid(req,ctx,energy_context,surface,region,tag,robust,centre=None)
                  key=lambda e:math.hypot(e[1][0]-e[0][0],e[1][1]-e[0][1]))
         lead=round(math.degrees(math.atan2(edge[1][1]-edge[0][1],edge[1][0]-edge[0][0]))%180,3)
         angles={0.0,90.0,lead,round((lead+90)%180,3)}
+    if cfg.layout_angle_deg is not None and not surface.mount:
+        locked = cfg.layout_angle_deg % 180
+        angles = {locked} if footprint_dims(spec.width_m,spec.height_m,locked,surface,cfg) else set()
     best,best_value=[],0
     for angle in sorted(angles):
         radians=math.radians(angle);co,si=math.cos(radians),math.sin(radians)
@@ -358,8 +382,12 @@ def _best_top_grid(req,ctx,energy_context,surface,region,tag,robust,centre=None)
         spare_x,spare_y=maxx-minx-((nx-1)*sx+pw),maxy-miny-((ny-1)*sy+ph)
         for ox in {0.0,spare_x/2}:
             for oy in {0.0,spare_y/2}:
+                if perf_counter() >= deadline:
+                    return best
                 candidates=[]
                 for row in range(ny):
+                    if perf_counter() >= deadline:
+                        return best
                     for col in range(nx):
                         x,y=minx+ox+col*sx,miny+oy+row*sy
                         cx,cy=x+pw/2,y+ph/2
@@ -374,6 +402,8 @@ def _best_top_grid(req,ctx,energy_context,surface,region,tag,robust,centre=None)
                             candidate.preserved=any(same_position(candidate,p) for p in req.previous_panels)
                             candidate.placement=_placement(centre,px+pw/2,py+ph/2)
                             candidates.append(candidate)
+                if grid_counts is not None:
+                    grid_counts[0] += 1
                 total=sum(max(0,score(req,c)) for c in candidates)
                 if total>best_value:best,best_value=candidates,total
     return best

@@ -286,6 +286,9 @@ class LayoutTrial(BaseModel):
     annual_energy_kwh: float
     objective_score: float
     selected: bool = False
+    cluster_count: int | None = None
+    single_panel_count: int | None = None
+    baseline_panel_count: int | None = None
 
 
 class RobustnessCheck(BaseModel):

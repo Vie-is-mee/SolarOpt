@@ -55,7 +55,7 @@ def describe_goal(req, result):
         result.warnings.append(f'Dự phòng: {stress.passed}/{stress.total} tình huống đạt không cảnh báo; {stress.warned} có cảnh báo, {stress.failed} không đạt. Có xét mái -2%, tấm +1%, lùi mép +15 cm và ngân sách -15%; chưa bảo đảm mọi sai số ngoài các tình huống đã thử.')
     return result
 
-def generate_design(req: DesignRequest) -> DesignResult:
+def generate_design(req: DesignRequest, *, zoned=True) -> DesignResult:
     cfg, spec = req.config, req.panel
     if (cfg.roof_width_m/(spec.width_m+cfg.panel_gap_m))*(cfg.roof_height_m/(spec.height_m+cfg.panel_gap_m)) > 10000:
         raise ValueError(f"Mái {cfg.roof_width_m:g} × {cfg.roof_height_m:g} m cần hơn 10.000 vị trí thử cho tấm pin, quá lớn cho một lần tính. Chia mái thành từng khu (mỗi khu khoảng 100 × 100 m trở xuống) và tính riêng từng khu.")
@@ -64,7 +64,8 @@ def generate_design(req: DesignRequest) -> DesignResult:
     ctx = build_context(cfg, req.obstacles, None)
     shade_contexts = None   # hourly shadow raster with the bypass-diode substring model (energy.ShadeSeries)
     search_info={}
-    candidates, layout_trials = search_layouts(req, ctx, shade_contexts, diagnostics=search_info)
+    candidates, layout_trials = search_layouts(req, ctx, shade_contexts, diagnostics=search_info, zoned=zoned)
+    packed = next((t for t in layout_trials if t.get('cluster_count')), None)
     search_warnings=(["Đã đạt giới hạn thời gian tìm kiếm; chỉ so sánh các lưới đã tính hoàn tất. Có thể chọn góc xếp thủ công để tập trung tìm kiếm."] if search_info.get('limited') else [])
 
     if not candidates:
@@ -84,7 +85,10 @@ def generate_design(req: DesignRequest) -> DesignResult:
     # Equal unit prices: when the target can be met, the highest-energy prefix is already the optimum. CP-SAT only
     # confirms it, and on a large roof the huge objective costs it 3 s and about 100 MB to give up and reach the same list.
     direct, reached = select_for_target(req, candidates) if req.objective == 'min_cost' and len(candidates) > EXACT_TARGET_ABOVE else (None, False)
-    if reached:
+    if packed:
+        # This set has already been capped, scored and verified as a whole.
+        selected, status_name = candidates, "FEASIBLE"
+    elif reached:
         selected, status_name = direct, "OPTIMAL"
     elif cp_model is not None:
         model = cp_model.CpModel()
@@ -110,7 +114,7 @@ def generate_design(req: DesignRequest) -> DesignResult:
         status = solver.Solve(model)
         status_name = solver.StatusName(status)
         selected = [c for var, c in zip(xs, candidates) if solver.Value(var) == 1] if status in (cp_model.OPTIMAL, cp_model.FEASIBLE) else []
-    if not reached and (cp_model is None or status not in (cp_model.OPTIMAL, cp_model.FEASIBLE)):
+    if not packed and not reached and (cp_model is None or status not in (cp_model.OPTIMAL, cp_model.FEASIBLE)):
         max_count = min(len(candidates),capacity(req))
         selected = sorted((c for c in candidates if score(req,c)>0), key=lambda c:score(req,c), reverse=True)[:max_count]
         if req.objective=='min_cost':selected,_=select_for_target(req,candidates)
@@ -127,7 +131,14 @@ def generate_design(req: DesignRequest) -> DesignResult:
     metrics = summarize(cfg, spec, selected, roof_area, preserved, len(req.previous_panels))
     metrics.usable_area_m2, metrics.area_upper_bound_panels = area_upper_bound(cfg, spec, ctx)
     warnings: list[str] = search_warnings + ["Chi phí chỉ gồm tấm pin, chưa gồm inverter, khung, dây và thi công.", model_note(cfg)]
-    warnings.append(f"Đã so sánh {len(layout_trials)} lưới xoay/dịch; chọn theo mục tiêu trong các lưới đã thử, chưa phải tối ưu mọi cách xếp.")
+    grid_count = search_info.get('grid_count', len(layout_trials))
+    if packed:
+        delta = len(selected) - packed['baseline_panel_count']
+        change = f"thêm {delta} tấm" if delta > 0 else f"bớt {-delta} tấm" if delta else "giữ nguyên số tấm"
+        warnings.append(f"Đã so sánh {grid_count} lưới xoay/dịch và thử ghép cụm. "
+                        f"Chọn {packed['cluster_count']} cụm, {change} so với phương án một lưới.")
+    else:
+        warnings.append(f"Đã so sánh {grid_count} lưới xoay/dịch; chọn theo mục tiêu trong các lưới đã thử, chưa phải tối ưu mọi cách xếp.")
     if len(selected) == 0:
         warnings.append("Solver không chọn được panel trong ngân sách/ràng buộc hiện tại.")
     on_tops = sum(1 for p in selected if (p.face_id or "").startswith("top-"))
