@@ -596,11 +596,6 @@ export default function App({start,account,project,onSave,onExit}:AppProps={}){
   flyTo(centreOf(frame),frame);return next}
  const findingSteps=useRef<{past:Finding[][];future:Finding[][]}>({past:[],future:[]}),[editFinding,setEditFinding]=useState<string|null>(null)
  const [weakSides,setWeakSides]=useState<[LngLat,LngLat][]>([])
- /** Marks the weak sides, and says so when the whole outline may not be this roof. */
- function judgeOutline(m:{ring:LngLat[];edges?:number[];sure?:boolean}){
-  setWeakSides(unsureSides(m.ring,m.edges))
-  if(m.sure===false)setNotice('Viền này chưa chắc đúng mái: ảnh tối, cây che hoặc nhà dính nhau. Kéo các góc để chỉnh, hoặc kéo khung sát quanh mái để dò lại.')
- }
  const lastOutline=useRef<{at?:LngLat;ring?:LngLat[];plus:LngLat[];minus:LngLat[];roof:Config}|null>(null)
  useEffect(()=>{const prev=lastOutline.current?.roof
   if(prev&&(prev.roof_polygon!==config.roof_polygon||!sameFrame(prev,config)))lastOutline.current=null
@@ -609,7 +604,9 @@ export default function App({start,account,project,onSave,onExit}:AppProps={}){
   await action('Dò mái tại điểm bấm',async()=>{
    const match=mapConfig.outliner&&await outlineAt(activeLayer,p)
    if(match){
-    const next=await applyRing(match.ring,edgeSource);judgeOutline(match)
+    const next=await applyRing(match.ring,edgeSource),weak=unsureSides(match.ring,match.edges);setWeakSides(weak)
+    // Only here: a box is rarely wrong, and while refining the user already knows.
+    if(next&&match.sure===false)setNotice(weak.length?'Viền chưa chắc đúng, xem lại các cạnh đỏ.':'Viền chưa chắc đúng, xem lại trước khi dùng.')
     if(next)lastOutline.current={at:p,plus:[],minus:[],roof:next}
     return
    }
@@ -647,7 +644,7 @@ export default function App({start,account,project,onSave,onExit}:AppProps={}){
     const d=toEN(p,frameToLngLat(config,old));return Math.hypot(d.x,d.y)<.01})){
     setNotice('Chưa thấy mép mái đáng tin cậy. Đã giữ nguyên biên cũ.');return
    }
-   await replaceBoundary(match.ring,match.source==='sam'?edgeSource:'Giữ hình gợi ý theo bản đồ');judgeOutline(match)
+   await replaceBoundary(match.ring,match.source==='sam'?edgeSource:'Giữ hình gợi ý theo bản đồ');setWeakSides(unsureSides(match.ring,match.edges))
   })
  }
  /** Square corners in one click, on the drawn roof or on the outline under review. */
@@ -675,7 +672,7 @@ export default function App({start,account,project,onSave,onExit}:AppProps={}){
   await action('Chỉnh đường biên mái',async()=>{
    const ring=prev?.ring??outerRoof(config).map(q=>frameToLngLat(config,q)),match=!mapConfig.outliner?null:prev?.at?await outlineAt(activeLayer,prev.at,plus,minus):await snapRing(activeLayer,ring,plus,minus)
    if(!match||match.source!=='sam'){setNotice('Ảnh không đủ rõ để dò phần này. Kéo các góc viền để chỉnh tay.');return}
-   const roof=await replaceBoundary(match.ring,edgeSource);judgeOutline(match)
+   const roof=await replaceBoundary(match.ring,edgeSource);setWeakSides(unsureSides(match.ring,match.edges))
    lastOutline.current={at:prev?.at,ring,plus,minus,roof}
   })
  }
@@ -714,7 +711,7 @@ export default function App({start,account,project,onSave,onExit}:AppProps={}){
   if(Math.max(W,H)>MAX_ROOF_SIDE_M)throw new Error(`Khung rộng ${number(Math.max(W,H))} m. Mái tối đa ${MAX_ROOF_SIDE_M} m mỗi cạnh: phóng to rồi kéo khung sát căn nhà.`)
   const pad=1.4,toLL=(x:number,y:number):LngLat=>{const m=metresPerDegree(centre[1]);return [centre[0]+x/m.lon,centre[1]+y/m.lat]}
   const matched=mapConfig.outliner&&await outlineBox(activeLayer,box).catch(()=>null)
-  if(matched){await applyRing(matched.ring,edgeSource);judgeOutline(matched);return}
+  if(matched){await applyRing(matched.ring,edgeSource);setWeakSides(unsureSides(matched.ring,matched.edges));return}
   let ring:LngLat[]|null=null,source=''
   if(mapConfig.reader)try{const side=Math.min(220,Math.max(96,Math.ceil(Math.max(W,H)+30))),f=squareFrame(centre,side),ground=await captureGround(activeLayer,centre,side,side,0,Math.round(side/.15)),r:Reading=await mapApi.read({image_data_url:ground.dataUrl,width_m:side,at:lngLatToPct(f,side,centre)})
    const found=r.outline?.map(p=>pctToLngLat(f,side,p)),en=found?.map(p=>toEN(centre,p))
@@ -787,7 +784,7 @@ export default function App({start,account,project,onSave,onExit}:AppProps={}){
       catch(e){const st=(e as Error&{status?:number})?.status;if(st!==404&&st!==503)log('Chưa đọc được vật nhỏ trên mái',e instanceof Error?e.message:'','warn')}
      }
      const list=findingsFrom(r,things,{centre,side_m:side},ring,wanted,{thingsFrame,buildings:known})
-     showFindings(list);setNotice(list.length?`Nhận diện được ${list.length} mục. Chọn mục muốn đưa vào bản vẽ ở cột bên phải.${matched&&matched.sure===false?' Viền mái chưa chắc đúng, xem lại trước khi nhận.':''}`:'Không thấy mục nào trong vùng. Thử khoanh nhỏ lại quanh đúng mái.')
+     showFindings(list);setNotice(list.length?`Nhận diện được ${list.length} mục. Chọn mục muốn đưa vào bản vẽ ở cột bên phải.${!currentRoof&&matched&&matched.sure===false?' Viền mái chưa chắc đúng.':''}`:'Không thấy mục nào trong vùng. Thử khoanh nhỏ lại quanh đúng mái.')
      log('Nhận diện theo vùng',`${list.length} mục chờ duyệt; bản vẽ chưa thay đổi.`,'ok');return
     }
     // Fallback without server satellite reader: trace roof + trees + OSM footprints as reviewable Findings.
@@ -819,7 +816,7 @@ export default function App({start,account,project,onSave,onExit}:AppProps={}){
       if(!ringContains(ring,c)||(chosenRoof&&ringContains(chosenRoof,c))||(hasRoof&&ringContains(b.ring,centreOf(config))))continue
       hi++;list.push({id:`house-${b.id}`,kind:'house',label:(b.name||`Nhà bên ${hi}`).slice(0,60),ring:b.ring,height_m:b.height_m??6.6,height_from:b.height_m!=null?'map':'guess',score:.65,picked:true})}
     }
-    showFindings(list);setNotice(list.length?`Nhận diện được ${list.length} mục. Chọn mục muốn đưa vào bản vẽ ở cột bên phải.${matched&&matched.sure===false?' Viền mái chưa chắc đúng, xem lại trước khi nhận.':''}`:'Không thấy mục nào trong vùng. Thử khoanh nhỏ lại quanh đúng mái.')
+    showFindings(list);setNotice(list.length?`Nhận diện được ${list.length} mục. Chọn mục muốn đưa vào bản vẽ ở cột bên phải.${!currentRoof&&matched&&matched.sure===false?' Viền mái chưa chắc đúng.':''}`:'Không thấy mục nào trong vùng. Thử khoanh nhỏ lại quanh đúng mái.')
    })
   }finally{setScanRegion(null)}
  }
