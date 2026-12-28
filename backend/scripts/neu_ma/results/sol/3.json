@@ -1,0 +1,262 @@
+{
+ "case": "Nhà vườn · Đà Lạt",
+ "score": {
+  "picks": 2,
+  "valid": 2,
+  "invalid": 0,
+  "value_vnd": 33267146,
+  "best_possible_vnd": 33267146,
+  "share_of_best": 1.0
+ },
+ "calls": [
+  {
+   "key": "964ab76e08d87cdd715caeb2",
+   "usage": {
+    "prompt_tokens": 3091,
+    "completion_tokens": 4622,
+    "total_tokens": 7713,
+    "completion_tokens_details": {
+     "reasoning_tokens": 3624
+    }
+   },
+   "seconds": 96.4
+  },
+  {
+   "key": "6f3b756066078d840f50913b",
+   "usage": {
+    "prompt_tokens": 2394,
+    "completion_tokens": 703,
+    "total_tokens": 3097,
+    "completion_tokens_details": {
+     "reasoning_tokens": 335
+    }
+   },
+   "seconds": 25.5
+  }
+ ],
+ "report": {
+  "mode": "llm",
+  "model": "gpt-6.2-sol",
+  "base": {
+   "panel_count": 4,
+   "peak_power_kwp": 2.32,
+   "annual_energy_kwh": 2671.5,
+   "shading_loss_pct": 11.77,
+   "investment_vnd": 31319999.999999996,
+   "annual_saving_vnd": 9719619.311670795,
+   "payback_years": 3.2682844896892274,
+   "npv_vnd": 91039927.11599925
+  },
+  "ideas": [
+   {
+    "id": "N1",
+    "title": "Tháo bộ máy nước nóng mặt trời đã hỏng",
+    "changes": [
+     {
+      "kind": "remove_obstacle",
+      "obstacle_id": "n",
+      "new_height_m": null,
+      "mounting": null,
+      "budget_vnd": null,
+      "shift_kwh_year": null
+     }
+    ],
+    "evidence": "Ghi chép cho biết bình thủng từ Tết, hai đầu cấp nước đã hàn kín và nhà đã mua bơm nhiệt. Thợ lợp nhận tháo trọn bộ, thay tấm tôn có lỗ với giá 1,2 triệu đồng; chủ nhà đã có tôn cùng màu.",
+    "who": "Chủ nhà và thợ lợp mái",
+    "cost_low_vnd": 1200000.0,
+    "cost_high_vnd": 2000000.0,
+    "doubt": "Kiểm tra cách tháo chân đỡ, xử lý các lỗ xuyên mái và bảo đảm chống dột sau khi thay tôn."
+   },
+   {
+    "id": "N2",
+    "title": "Chuyển các lượt sấy ga từ tối sang khung giờ ban ngày",
+    "changes": [
+     {
+      "kind": "load_shift",
+      "obstacle_id": null,
+      "new_height_m": null,
+      "mounting": null,
+      "budget_vnd": null,
+      "shift_kwh_year": 600.0
+     }
+    ],
+    "evidence": "Sổ ghi khoảng 2 kWh mỗi lượt sấy, khoảng 300 lượt mỗi năm; khách trả phòng buổi sáng nên chủ nhà nói có thể chạy lúc ăn trưa. Máy có hẹn giờ.",
+    "who": "Chủ nhà hoặc người phụ trách giặt sấy",
+    "cost_low_vnd": 0.0,
+    "cost_high_vnd": 0.0,
+    "doubt": "Xác nhận mức điện mỗi lượt và lịch vận hành thực tế; kiểm tra máy có thể chạy ổn định vào giờ ăn trưa."
+   },
+   {
+    "id": "N3",
+    "title": "Nâng trần ngân sách để ưu tiên phương án công suất cao",
+    "changes": [
+     {
+      "kind": "budget",
+      "obstacle_id": null,
+      "new_height_m": null,
+      "mounting": null,
+      "budget_vnd": 150000000.0,
+      "shift_kwh_year": null
+     }
+    ],
+    "evidence": "Khách ưu tiên sản lượng cao nhất nhưng ngân sách hiện tại là 100 triệu đồng. Hồ sơ nêu mức đầu tư tham chiếu khoảng 12 triệu đồng/kWp và trần diện tích mái khoảng 12,18 kWp.",
+    "who": "Chủ nhà và đơn vị thiết kế, báo giá",
+    "cost_low_vnd": 0.0,
+    "cost_high_vnd": 0.0,
+    "doubt": "Xác nhận khách có chấp nhận trần 150 triệu đồng; cần báo giá thực tế, gồm thiết bị điện, inverter và thi công mái."
+   },
+   {
+    "id": "N4",
+    "title": "Kết hợp tháo máy nước nóng hỏng và nâng trần ngân sách",
+    "changes": [
+     {
+      "kind": "remove_obstacle",
+      "obstacle_id": "n",
+      "new_height_m": null,
+      "mounting": null,
+      "budget_vnd": null,
+      "shift_kwh_year": null
+     },
+     {
+      "kind": "budget",
+      "obstacle_id": null,
+      "new_height_m": null,
+      "mounting": null,
+      "budget_vnd": 150000000.0,
+      "shift_kwh_year": null
+     }
+    ],
+    "evidence": "Bộ máy nước nóng đã hỏng, đường cấp nước được hàn kín và thợ lợp có thể tháo, thay tôn với giá 1,2 triệu đồng. Đồng thời, ngân sách 100 triệu đồng có thể giới hạn phương án dù khách ưu tiên sản lượng cao nhất.",
+    "who": "Chủ nhà, thợ lợp mái và đơn vị thiết kế",
+    "cost_low_vnd": 1200000.0,
+    "cost_high_vnd": 2000000.0,
+    "doubt": "Kiểm tra xử lý chống dột sau tháo dỡ và xác nhận trần ngân sách mới có bao gồm đầy đủ thiết bị, điện và thi công."
+   }
+  ],
+  "tested": [
+   {
+    "idea_id": "N1",
+    "status": "ok",
+    "reason": "",
+    "outcome": {
+     "panel_count": 5,
+     "peak_power_kwp": 2.9,
+     "annual_energy_kwh": 3568.4,
+     "shading_loss_pct": 6.96,
+     "investment_vnd": 39150000.0,
+     "annual_saving_vnd": 11877676.134439366,
+     "payback_years": 3.3543531432912004,
+     "npv_vnd": 110217035.10609409
+    },
+    "delta_panels": 1,
+    "delta_energy_kwh": 896.9000000000001,
+    "delta_saving_vnd": 2158056.822768571,
+    "delta_npv_vnd": 19177107.99009484,
+    "net_low_vnd": 17177107.99009484,
+    "net_high_vnd": 17977107.99009484,
+    "moved_to": {}
+   },
+   {
+    "idea_id": "N2",
+    "status": "ok",
+    "reason": "",
+    "outcome": {
+     "panel_count": 4,
+     "peak_power_kwp": 2.32,
+     "annual_energy_kwh": 2671.5,
+     "shading_loss_pct": 11.77,
+     "investment_vnd": 31319999.999999996,
+     "annual_saving_vnd": 10485591.057716226,
+     "payback_years": 3.0298368257031396,
+     "npv_vnd": 101135201.0925085
+    },
+    "delta_panels": 0,
+    "delta_energy_kwh": 0.0,
+    "delta_saving_vnd": 765971.7460454311,
+    "delta_npv_vnd": 10095273.976509243,
+    "net_low_vnd": 10095273.976509243,
+    "net_high_vnd": 10095273.976509243,
+    "moved_to": {}
+   },
+   {
+    "idea_id": "N3",
+    "status": "no_gain",
+    "reason": "",
+    "outcome": {
+     "panel_count": 4,
+     "peak_power_kwp": 2.32,
+     "annual_energy_kwh": 2671.5,
+     "shading_loss_pct": 11.77,
+     "investment_vnd": 31319999.999999996,
+     "annual_saving_vnd": 9719619.311670795,
+     "payback_years": 3.2682844896892274,
+     "npv_vnd": 91039927.11599925
+    },
+    "delta_panels": 0,
+    "delta_energy_kwh": 0.0,
+    "delta_saving_vnd": 0.0,
+    "delta_npv_vnd": 0.0,
+    "net_low_vnd": 0.0,
+    "net_high_vnd": 0.0,
+    "moved_to": {}
+   },
+   {
+    "idea_id": "N4",
+    "status": "ok",
+    "reason": "",
+    "outcome": {
+     "panel_count": 5,
+     "peak_power_kwp": 2.9,
+     "annual_energy_kwh": 3568.4,
+     "shading_loss_pct": 6.96,
+     "investment_vnd": 39150000.0,
+     "annual_saving_vnd": 11877676.134439366,
+     "payback_years": 3.3543531432912004,
+     "npv_vnd": 110217035.10609409
+    },
+    "delta_panels": 1,
+    "delta_energy_kwh": 896.9000000000001,
+    "delta_saving_vnd": 2158056.822768571,
+    "delta_npv_vnd": 19177107.99009484,
+    "net_low_vnd": 17177107.99009484,
+    "net_high_vnd": 17977107.99009484,
+    "moved_to": {}
+   }
+  ],
+  "picks": [
+   {
+    "idea_id": "N1",
+    "pitch": "Nhờ thợ lợp tháo bộ máy nước nóng đã hỏng và thay tôn để có chỗ lắp thêm pin, không cần nâng trần ngân sách. Mức tăng sản lượng dự kiến là +897 kWh/năm, với lợi ích ròng ước tính 17,2 triệu đ đến 18 triệu đ.",
+    "refs": [
+     "N1.delta_panels",
+     "N1.delta_energy_kwh",
+     "N1.net_low_vnd",
+     "N1.cost_low_vnd"
+    ]
+   },
+   {
+    "idea_id": "N2",
+    "pitch": "Hẹn giờ sấy ga vào buổi trưa thay vì buổi tối để dùng điện mặt trời ngay khi hệ thống đang phát. Cách này không làm tăng sản lượng nhưng dự kiến giúp tiết kiệm thêm +765.972 đ/năm mà không tốn chi phí triển khai.",
+    "refs": [
+     "N2.delta_energy_kwh",
+     "N2.hien_thi.them_tiet_kiem",
+     "N2.net_low_vnd",
+     "N2.cost_low_vnd"
+    ]
+   }
+  ],
+  "questions": [
+   "Báo giá trọn gói của thợ lợp đã bao gồm tháo chân đỡ, thay tôn và xử lý chống dột tại các lỗ xuyên mái chưa?",
+   "Người phụ trách giặt sấy có thể duy trì lịch sấy buổi trưa bằng chế độ hẹn giờ không?",
+   "Có thể đo lượng điện tiêu thụ trong một lượt sấy điển hình để xác nhận mức tiết kiệm dự kiến không?",
+   "Chủ nhà xác nhận cho tháo bộ máy nước nóng và thay tấm tôn tại vị trí đó chứ?",
+   "Kỹ sư đã kiểm tra kết cấu mái, điểm bắt giàn và khả năng chịu gió chưa, nhất là sau sự cố mái che xe bị gió bứt?",
+   "Mức khoảng 2 kWh mỗi lượt sấy và khoảng 300 lượt mỗi năm có khớp hóa đơn hoặc sổ theo dõi không?",
+   "Khách có thể duy trì lịch sấy vào khoảng 9h–15h quanh năm không?",
+   "Khách có chấp nhận nâng trần ngân sách lên 150 triệu đồng sau khi nhận báo giá trọn gói không?"
+  ],
+  "calls": 2,
+  "notice": "",
+  "elapsed_ms": 124070.0
+ }
+}

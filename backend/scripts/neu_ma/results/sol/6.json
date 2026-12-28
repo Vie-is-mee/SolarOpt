@@ -1,0 +1,150 @@
+{
+ "case": "Nhà cấp bốn · Huế",
+ "score": {
+  "picks": 0,
+  "valid": 0,
+  "invalid": 0,
+  "value_vnd": 0,
+  "best_possible_vnd": 264601,
+  "share_of_best": 0.0
+ },
+ "calls": [
+  {
+   "key": "ec71b47de1cb937e543a9fe4",
+   "usage": {
+    "prompt_tokens": 3034,
+    "completion_tokens": 515,
+    "total_tokens": 3549,
+    "prompt_tokens_details": {
+     "cached_tokens": 1682
+    }
+   },
+   "seconds": 14.7
+  },
+  {
+   "key": "cf5d3cb637bdaa87fdc69b8f",
+   "usage": {
+    "prompt_tokens": 1754,
+    "completion_tokens": 945,
+    "total_tokens": 2699,
+    "completion_tokens_details": {
+     "reasoning_tokens": 881
+    }
+   },
+   "seconds": 29.2
+  }
+ ],
+ "report": {
+  "mode": "llm",
+  "model": "gpt-6.2-sol",
+  "base": {
+   "panel_count": 5,
+   "peak_power_kwp": 2.9,
+   "annual_energy_kwh": 3357.0,
+   "shading_loss_pct": 2.64,
+   "investment_vnd": 39150000.0,
+   "annual_saving_vnd": 10350270.52002677,
+   "payback_years": 3.815840024791587,
+   "npv_vnd": 90167573.6595138
+  },
+  "ideas": [
+   {
+    "id": "N1",
+    "title": "Tháo ăng-ten cũ không còn sử dụng",
+    "changes": [
+     {
+      "kind": "remove_obstacle",
+      "obstacle_id": "d",
+      "new_height_m": null,
+      "mounting": null,
+      "budget_vnd": null,
+      "shift_kwh_year": null
+     }
+    ],
+    "evidence": "Ghi chép xác nhận dây ăng-ten cũ đã đứt, không còn nhu cầu sử dụng và thợ truyền hình nhận thu hồi khi sang lắp mạng, không tính công.",
+    "who": "Chủ nhà và thợ truyền hình",
+    "cost_low_vnd": 0.0,
+    "cost_high_vnd": 300000.0,
+    "doubt": "Xác nhận ăng-ten không còn phục vụ thiết bị nào khác và xử lý kín các vị trí bắt chân cột để tránh thấm dột."
+   },
+   {
+    "id": "N2",
+    "title": "Chuyển công việc đánh trứng sang giờ có nắng",
+    "changes": [
+     {
+      "kind": "load_shift",
+      "obstacle_id": null,
+      "new_height_m": null,
+      "mounting": null,
+      "budget_vnd": null,
+      "shift_kwh_year": 6.0
+     }
+    ],
+    "evidence": "Dì xác nhận máy đánh trứng chỉ dùng khoảng hai lần mỗi tháng, mỗi lần nửa giờ và có thể chuyển sang làm buổi trưa.",
+    "who": "Chủ nhà",
+    "cost_low_vnd": 0.0,
+    "cost_high_vnd": 0.0,
+    "doubt": "Xác nhận công suất máy đánh trứng và thói quen sử dụng thực tế; lượng điện chuyển đổi chỉ là ước tính sơ bộ."
+   }
+  ],
+  "tested": [
+   {
+    "idea_id": "N1",
+    "status": "ok",
+    "reason": "",
+    "outcome": {
+     "panel_count": 5,
+     "peak_power_kwp": 2.9,
+     "annual_energy_kwh": 3365.9,
+     "shading_loss_pct": 2.38,
+     "investment_vnd": 39150000.0,
+     "annual_saving_vnd": 10364859.079032393,
+     "payback_years": 3.81054378879644,
+     "npv_vnd": 90359846.41741195
+    },
+    "delta_panels": 0,
+    "delta_energy_kwh": 8.900000000000091,
+    "delta_saving_vnd": 14588.559005623683,
+    "delta_npv_vnd": 192272.75789815187,
+    "net_low_vnd": -107727.24210184813,
+    "net_high_vnd": 192272.75789815187,
+    "moved_to": {}
+   },
+   {
+    "idea_id": "N2",
+    "status": "ok",
+    "reason": "",
+    "outcome": {
+     "panel_count": 5,
+     "peak_power_kwp": 2.9,
+     "annual_energy_kwh": 3357.0,
+     "shading_loss_pct": 2.64,
+     "investment_vnd": 39150000.0,
+     "annual_saving_vnd": 10352875.768712513,
+     "payback_years": 3.815007390051196,
+     "npv_vnd": 90203477.47818273
+    },
+    "delta_panels": 0,
+    "delta_energy_kwh": 0.0,
+    "delta_saving_vnd": 2605.2486857436597,
+    "delta_npv_vnd": 35903.81866893172,
+    "net_low_vnd": 35903.81866893172,
+    "net_high_vnd": 35903.81866893172,
+    "moved_to": {}
+   }
+  ],
+  "picks": [],
+  "questions": [
+   "Hiện trạng đã hợp lý; mức tăng sản lượng từ tháo ăng-ten quá nhỏ so với rủi ro chi phí phát sinh, nên hiện chưa cần sửa đổi gì.",
+   "Ăng-ten cũ đã được thợ truyền hình thu hồi chưa và có thiết bị nào còn phụ thuộc vào nó không?",
+   "Chân cột ăng-ten có cần xử lý chống thấm sau khi tháo không?",
+   "Công suất ghi trên nhãn máy đánh trứng là bao nhiêu watt?",
+   "Máy đánh trứng có thực sự được sử dụng đều hai lần mỗi tháng và có thể duy trì lịch sử dụng buổi trưa không?",
+   "Khách hàng có xác nhận giữ nguyên ngân sách 40 triệu đồng, không tăng thêm vốn không?",
+   "Hồ sơ kết cấu mái có xác nhận khả năng chịu tải bổ sung của hệ pin và giàn đỡ hiện tại không?"
+  ],
+  "calls": 2,
+  "notice": "",
+  "elapsed_ms": 44945.0
+ }
+}

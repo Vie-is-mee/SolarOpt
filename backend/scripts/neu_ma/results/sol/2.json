@@ -1,0 +1,213 @@
+{
+ "case": "Sân chữ L · Cần Thơ",
+ "score": {
+  "picks": 2,
+  "valid": 2,
+  "invalid": 0,
+  "value_vnd": 21406276,
+  "best_possible_vnd": 21406276,
+  "share_of_best": 1.0
+ },
+ "calls": [
+  {
+   "key": "1ca568d10f7b922110272e42",
+   "usage": {
+    "prompt_tokens": 3096,
+    "completion_tokens": 3181,
+    "total_tokens": 6277,
+    "completion_tokens_details": {
+     "reasoning_tokens": 2472
+    }
+   },
+   "seconds": 66.9
+  },
+  {
+   "key": "a427840bd16d2bf37565afde",
+   "usage": {
+    "prompt_tokens": 2161,
+    "completion_tokens": 410,
+    "total_tokens": 2571,
+    "prompt_tokens_details": {
+     "cached_tokens": 530
+    }
+   },
+   "seconds": 14.6
+  }
+ ],
+ "report": {
+  "mode": "llm",
+  "model": "gpt-6.2-sol",
+  "base": {
+   "panel_count": 4,
+   "peak_power_kwp": 2.32,
+   "annual_energy_kwh": 2882.6,
+   "shading_loss_pct": 4.16,
+   "investment_vnd": 31319999.999999996,
+   "annual_saving_vnd": 11539318.877305765,
+   "payback_years": 2.7503899838937533,
+   "npv_vnd": 115023012.34709644
+  },
+  "ideas": [
+   {
+    "id": "N1",
+    "title": "Hạ cây xoài theo mức đã thống nhất",
+    "changes": [
+     {
+      "kind": "lower_obstacle",
+      "obstacle_id": "x",
+      "new_height_m": 8.0,
+      "mounting": null,
+      "budget_vnd": null,
+      "shift_kwh_year": null
+     }
+    ],
+    "evidence": "Ghi chép cho biết cây xoài nằm phía nhà, đội vườn đã thống nhất cắt đúng chạc cao 8 m tính từ đất và báo giá 900.000 đồng gồm chở nhánh.",
+    "who": "Chủ nhà và đội vườn",
+    "cost_low_vnd": 900000.0,
+    "cost_high_vnd": 900000.0,
+    "doubt": "Kiểm tra độ vươn của tán sau khi cắt và xác nhận việc tỉa đúng mức đã thống nhất, không cắt thấp hơn."
+   },
+   {
+    "id": "N2",
+    "title": "So sánh giàn nghiêng trên mái bằng",
+    "changes": [
+     {
+      "kind": "mounting",
+      "obstacle_id": null,
+      "new_height_m": null,
+      "mounting": "tilted_rack",
+      "budget_vnd": null,
+      "shift_kwh_year": null
+     }
+    ],
+    "evidence": "Hồ sơ ghi mái dốc 0° và kiểu lắp hiện tại flush; khách ưu tiên sản lượng cao nhất, nên có cơ sở để so sánh phương án tilted_rack, giữ nguyên các khoảng an toàn.",
+    "who": "Đơn vị thiết kế, kỹ sư kết cấu mái và chủ nhà",
+    "cost_low_vnd": 2000000.0,
+    "cost_high_vnd": 5000000.0,
+    "doubt": "Cần kiểm tra khả năng chịu tải, lực gió, phương án neo và chống thấm trước khi chốt kiểu giàn."
+   },
+   {
+    "id": "N3",
+    "title": "Nâng trần vốn tối đa lên 44 triệu đồng",
+    "changes": [
+     {
+      "kind": "budget",
+      "obstacle_id": null,
+      "new_height_m": null,
+      "mounting": null,
+      "budget_vnd": 44000000.0,
+      "shift_kwh_year": null
+     }
+    ],
+    "evidence": "Khách có 32 triệu đồng tiền mặt; ghi chép cho biết có thể lấy thêm tối đa 12 triệu đồng từ tiền hụi nếu làm trong đợt này.",
+    "who": "Chủ nhà và người xác nhận khoản tiền hụi",
+    "cost_low_vnd": 0.0,
+    "cost_high_vnd": 0.0,
+    "doubt": "Xác nhận khoản bổ sung có thể giải ngân trong đợt này và 44 triệu đồng là trần vốn được duyệt."
+   }
+  ],
+  "tested": [
+   {
+    "idea_id": "N1",
+    "status": "ok",
+    "reason": "",
+    "outcome": {
+     "panel_count": 4,
+     "peak_power_kwp": 2.32,
+     "annual_energy_kwh": 2917.8,
+     "shading_loss_pct": 2.99,
+     "investment_vnd": 31319999.999999996,
+     "annual_saving_vnd": 11671482.85734767,
+     "payback_years": 2.7199207077225473,
+     "npv_vnd": 116764893.29144889
+    },
+    "delta_panels": 0,
+    "delta_energy_kwh": 35.20000000000027,
+    "delta_saving_vnd": 132163.98004190437,
+    "delta_npv_vnd": 1741880.944352448,
+    "net_low_vnd": 841880.944352448,
+    "net_high_vnd": 841880.944352448,
+    "moved_to": {}
+   },
+   {
+    "idea_id": "N2",
+    "status": "ok",
+    "reason": "",
+    "outcome": {
+     "panel_count": 4,
+     "peak_power_kwp": 2.32,
+     "annual_energy_kwh": 2923.1,
+     "shading_loss_pct": 3.72,
+     "investment_vnd": 31319999.999999996,
+     "annual_saving_vnd": 11675235.89783269,
+     "payback_years": 2.719192908292749,
+     "npv_vnd": 116814357.22029066
+    },
+    "delta_panels": 0,
+    "delta_energy_kwh": 40.5,
+    "delta_saving_vnd": 135917.0205269251,
+    "delta_npv_vnd": 1791344.8731942177,
+    "net_low_vnd": -3208655.1268057823,
+    "net_high_vnd": -208655.12680578232,
+    "moved_to": {}
+   },
+   {
+    "idea_id": "N3",
+    "status": "ok",
+    "reason": "",
+    "outcome": {
+     "panel_count": 5,
+     "peak_power_kwp": 2.9,
+     "annual_energy_kwh": 3538.8,
+     "shading_loss_pct": 5.87,
+     "investment_vnd": 39150000.0,
+     "annual_saving_vnd": 13793219.66992216,
+     "payback_years": 2.8849993369466187,
+     "npv_vnd": 135463314.62549955
+    },
+    "delta_panels": 1,
+    "delta_energy_kwh": 656.2000000000003,
+    "delta_saving_vnd": 2253900.7926163953,
+    "delta_npv_vnd": 20440302.278403103,
+    "net_low_vnd": 20440302.278403103,
+    "net_high_vnd": 20440302.278403103,
+    "moved_to": {}
+   }
+  ],
+  "picks": [
+   {
+    "idea_id": "N3",
+    "pitch": "Nên nâng trần vốn để lắp thêm 1 tấm, đưa hệ thống lên 5 tấm (2,9 kWp), giúp tăng sản lượng +656 kWh/năm và lợi nhuận ròng NPV đạt 20,4 triệu đ. Trước khi triển khai, cần xác nhận khoản tiền hụi có thể giải ngân và mức vốn mới được chủ nhà duyệt.",
+    "refs": [
+     "N3.delta_panels",
+     "N3.delta_energy_kwh",
+     "N3.net_low_vnd",
+     "N3.cost_low_vnd"
+    ]
+   },
+   {
+    "idea_id": "N1",
+    "pitch": "Nên hạ cây xoài theo đúng mức đã thống nhất để giảm bóng che, giúp tăng sản lượng +35 kWh/năm và lợi nhuận ròng NPV đạt 841.881 đ. Đội vườn cần kiểm tra độ vươn của tán sau khi cắt và không cắt thấp hơn mức đã thống nhất.",
+    "refs": [
+     "N1.delta_panels",
+     "N1.delta_energy_kwh",
+     "N1.net_low_vnd",
+     "N1.cost_low_vnd"
+    ]
+   }
+  ],
+  "questions": [
+   "Chủ nhà xác nhận có thể bổ sung tối đa 12 triệu đồng từ tiền hụi trong đợt này không?",
+   "Chủ nhà có duyệt nâng vốn đầu tư lên 44 triệu đồng không?",
+   "Đội vườn xác nhận thực hiện đúng mức cắt chạc cao 8 m và giữ nguyên mức này không?",
+   "Trước khi lắp thêm tấm, đơn vị thiết kế đã xác nhận đủ diện tích mái, khoảng cách an toàn và khả năng đáp ứng yêu cầu kỹ thuật chưa?",
+   "Sau khi hạ xoài đúng 8 m, tán còn vươn về phía mái đến mức nào?",
+   "Kết cấu mái có đủ khả năng chịu tải và lực gió của giàn tilted_rack không, và neo giàn có bảo đảm chống thấm không?",
+   "Khoản hụi tối đa 12 triệu đồng có thể giải ngân trong đợt này không?",
+   "Ngoài bơm ao chạy đêm theo lịch cấp nước và máy may chạy ban ngày, còn phụ tải buổi tối nào có thể chuyển sang khung 9h–15h không?"
+  ],
+  "calls": 2,
+  "notice": "",
+  "elapsed_ms": 89929.0
+ }
+}

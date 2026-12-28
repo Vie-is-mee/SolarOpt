@@ -1,0 +1,467 @@
+{
+ "case": "Nhà trọ · Đà Nẵng",
+ "score": {
+  "picks": 1,
+  "valid": 1,
+  "invalid": 0,
+  "value_vnd": 75829078,
+  "best_possible_vnd": 80540321,
+  "share_of_best": 0.9415045418855444
+ },
+ "calls": [
+  {
+   "key": "747b2446b39e2310dee26902",
+   "usage": {
+    "prompt_tokens": 3096,
+    "completion_tokens": 6412,
+    "total_tokens": 9508,
+    "completion_tokens_details": {
+     "reasoning_tokens": 4641
+    }
+   },
+   "seconds": 121.8
+  },
+  {
+   "key": "34e5a3f028bc294de34c2f04",
+   "usage": {
+    "prompt_tokens": 3943,
+    "completion_tokens": 486,
+    "total_tokens": 4429,
+    "completion_tokens_details": {
+     "reasoning_tokens": 183
+    }
+   },
+   "seconds": 13.8
+  }
+ ],
+ "report": {
+  "mode": "llm",
+  "model": "gpt-6.2-sol",
+  "base": {
+   "panel_count": 6,
+   "peak_power_kwp": 3.48,
+   "annual_energy_kwh": 4469.3,
+   "shading_loss_pct": 4.07,
+   "investment_vnd": 46980000.0,
+   "annual_saving_vnd": 18225234.75923885,
+   "payback_years": 2.598357050496251,
+   "npv_vnd": 184610498.96693504
+  },
+  "ideas": [
+   {
+    "id": "N1",
+    "title": "Đổi sang giàn thấp song song mặt mái",
+    "changes": [
+     {
+      "kind": "mounting",
+      "obstacle_id": null,
+      "new_height_m": null,
+      "mounting": "flush",
+      "budget_vnd": null,
+      "shift_kwh_year": null
+     }
+    ],
+    "evidence": "Bản duyệt bổ sung của bên xây có phương án ray thấp song song sàn; ghi chép nói giá ngang với giàn nghiêng 15°. Chủ nhà cũng thích phương án thấp vì gió bão.",
+    "who": "Chủ nhà, bên xây dựng và đơn vị lắp đặt; kỹ sư kết cấu xác nhận liên kết.",
+    "cost_low_vnd": 0.0,
+    "cost_high_vnd": 0.0,
+    "doubt": "Xác nhận cấu hình ray thấp đúng lựa chọn flush trong máy tính, neo chịu gió phù hợp và không cản thoát nước hoặc ảnh hưởng chống thấm."
+   },
+   {
+    "id": "N2",
+    "title": "Dời giàn phơi có bánh xe khỏi vùng cần bố trí pin",
+    "changes": [
+     {
+      "kind": "move_obstacle",
+      "obstacle_id": "g",
+      "new_height_m": null,
+      "mounting": null,
+      "budget_vnd": null,
+      "shift_kwh_year": null
+     }
+    ],
+    "evidence": "Giàn phơi có bốn bánh cao su kèm chốt; chị quản lý nói có thể đẩy tới góc nào cũng được. Ghi chép nêu thay hai khóa bánh hết 200.000 đồng.",
+    "who": "Chị quản lý nhà trọ; thợ thay khóa bánh nếu cần.",
+    "cost_low_vnd": 0.0,
+    "cost_high_vnd": 200000.0,
+    "doubt": "Xác nhận vị trí đặt giàn sau khi dời không cản lối đi, khoảng hở an toàn hoặc thao tác bảo trì."
+   },
+   {
+    "id": "N3",
+    "title": "Chuyển lịch chạy bơm tưới sân sang ban ngày",
+    "changes": [
+     {
+      "kind": "load_shift",
+      "obstacle_id": null,
+      "new_height_m": null,
+      "mounting": null,
+      "budget_vnd": null,
+      "shift_kwh_year": 360.0
+     }
+    ],
+    "evidence": "Sổ điện ghi bơm tưới sân dưới dùng khoảng ba chục số mỗi tháng; bác bảo vệ đồng ý bật vào giữa trưa và không phát sinh công.",
+    "who": "Bác bảo vệ hoặc người phụ trách vận hành nhà trọ.",
+    "cost_low_vnd": 0.0,
+    "cost_high_vnd": 0.0,
+    "doubt": "Xác nhận mức dùng khoảng 30 kWh mỗi tháng và phần tải bơm thực tế có thể chuyển sang khung 9h–15h."
+   },
+   {
+    "id": "N4",
+    "title": "Thử nâng trần ngân sách lên 150 triệu đồng",
+    "changes": [
+     {
+      "kind": "budget",
+      "obstacle_id": null,
+      "new_height_m": null,
+      "mounting": null,
+      "budget_vnd": 150000000.0,
+      "shift_kwh_year": null
+     }
+    ],
+    "evidence": "Ngân sách hiện ghi 125 triệu đồng; hồ sơ nêu suất đầu tư tham chiếu khoảng 12 triệu đồng/kWp và nhu cầu ưu tiên sản lượng cao nhất.",
+    "who": "Chủ nhà quyết định mức vốn; đơn vị cung cấp cập nhật phương án và báo giá.",
+    "cost_low_vnd": 0.0,
+    "cost_high_vnd": 0.0,
+    "doubt": "Chỉ dùng mức trần này nếu chủ nhà xác nhận có thể tăng ngân sách; cần đối chiếu báo giá trọn gói thực tế."
+   },
+   {
+    "id": "N5",
+    "title": "Dời giàn phơi và dùng giàn pin thấp",
+    "changes": [
+     {
+      "kind": "move_obstacle",
+      "obstacle_id": "g",
+      "new_height_m": null,
+      "mounting": null,
+      "budget_vnd": null,
+      "shift_kwh_year": null
+     },
+     {
+      "kind": "mounting",
+      "obstacle_id": null,
+      "new_height_m": null,
+      "mounting": "flush",
+      "budget_vnd": null,
+      "shift_kwh_year": null
+     }
+    ],
+    "evidence": "Giàn phơi có bánh xe và quản lý xác nhận có thể đẩy đi; bên xây đã duyệt phương án ray thấp song song sàn với giá ngang giàn nghiêng.",
+    "who": "Chị quản lý, chủ nhà, bên xây dựng và đơn vị lắp đặt.",
+    "cost_low_vnd": 0.0,
+    "cost_high_vnd": 200000.0,
+    "doubt": "Kiểm tra chỗ đặt giàn phơi sau khi dời và phương án neo ray thấp, thoát nước, chống thấm tại công trình."
+   },
+   {
+    "id": "N6",
+    "title": "Dùng giàn thấp và nâng trần vốn để tối ưu phương án",
+    "changes": [
+     {
+      "kind": "mounting",
+      "obstacle_id": null,
+      "new_height_m": null,
+      "mounting": "flush",
+      "budget_vnd": null,
+      "shift_kwh_year": null
+     },
+     {
+      "kind": "budget",
+      "obstacle_id": null,
+      "new_height_m": null,
+      "mounting": null,
+      "budget_vnd": 150000000.0,
+      "shift_kwh_year": null
+     }
+    ],
+    "evidence": "Có phương án ray thấp song song sàn đã được bên xây duyệt và có giá ngang phương án hiện tại; ngân sách hiện tại là 125 triệu đồng, trong khi khách ưu tiên sản lượng tối đa.",
+    "who": "Chủ nhà, bên xây dựng và đơn vị lắp đặt.",
+    "cost_low_vnd": 0.0,
+    "cost_high_vnd": 0.0,
+    "doubt": "Xác nhận chủ nhà chấp thuận mức trần vốn mới và cấu hình ray thấp đáp ứng yêu cầu neo giữ, thoát nước, chống thấm."
+   },
+   {
+    "id": "N7",
+    "title": "Dời giàn phơi và nâng trần vốn",
+    "changes": [
+     {
+      "kind": "move_obstacle",
+      "obstacle_id": "g",
+      "new_height_m": null,
+      "mounting": null,
+      "budget_vnd": null,
+      "shift_kwh_year": null
+     },
+     {
+      "kind": "budget",
+      "obstacle_id": null,
+      "new_height_m": null,
+      "mounting": null,
+      "budget_vnd": 150000000.0,
+      "shift_kwh_year": null
+     }
+    ],
+    "evidence": "Quản lý xác nhận giàn phơi có bánh xe và có thể đẩy đi; ngân sách hồ sơ hiện là 125 triệu đồng, còn khách ưu tiên sản lượng cao nhất.",
+    "who": "Chị quản lý và chủ nhà; đơn vị lắp đặt cập nhật phương án.",
+    "cost_low_vnd": 0.0,
+    "cost_high_vnd": 200000.0,
+    "doubt": "Xác nhận mức vốn mới khả thi và vị trí để giàn phơi sau khi dời không cản lối đi hoặc bảo trì."
+   },
+   {
+    "id": "N8",
+    "title": "Dời giàn phơi, dùng giàn thấp và nâng trần vốn",
+    "changes": [
+     {
+      "kind": "move_obstacle",
+      "obstacle_id": "g",
+      "new_height_m": null,
+      "mounting": null,
+      "budget_vnd": null,
+      "shift_kwh_year": null
+     },
+     {
+      "kind": "mounting",
+      "obstacle_id": null,
+      "new_height_m": null,
+      "mounting": "flush",
+      "budget_vnd": null,
+      "shift_kwh_year": null
+     },
+     {
+      "kind": "budget",
+      "obstacle_id": null,
+      "new_height_m": null,
+      "mounting": null,
+      "budget_vnd": 150000000.0,
+      "shift_kwh_year": null
+     }
+    ],
+    "evidence": "Giàn phơi có bánh xe và quản lý nói có thể đẩy đi; phương án ray thấp song song sàn đã được bên xây duyệt, giá ngang phương án nghiêng; trần vốn hiện ghi 125 triệu đồng.",
+    "who": "Chủ nhà, chị quản lý, bên xây dựng và đơn vị lắp đặt.",
+    "cost_low_vnd": 0.0,
+    "cost_high_vnd": 200000.0,
+    "doubt": "Xác nhận mức vốn mới, chỗ để giàn phơi và cấu hình ray thấp; kiểm tra neo giữ, thoát nước, chống thấm và khả năng bảo trì."
+   }
+  ],
+  "tested": [
+   {
+    "idea_id": "N1",
+    "status": "ok",
+    "reason": "",
+    "outcome": {
+     "panel_count": 8,
+     "peak_power_kwp": 4.64,
+     "annual_energy_kwh": 5484.9,
+     "shading_loss_pct": 8.76,
+     "investment_vnd": 62639999.99999999,
+     "annual_saving_vnd": 21185163.667328835,
+     "payback_years": 2.982093802866607,
+     "npv_vnd": 205090613.7704512
+    },
+    "delta_panels": 2,
+    "delta_energy_kwh": 1015.5999999999995,
+    "delta_saving_vnd": 2959928.908089984,
+    "delta_npv_vnd": 20480114.80351615,
+    "net_low_vnd": 20480114.80351615,
+    "net_high_vnd": 20480114.80351615,
+    "moved_to": {}
+   },
+   {
+    "idea_id": "N2",
+    "status": "ok",
+    "reason": "",
+    "outcome": {
+     "panel_count": 10,
+     "peak_power_kwp": 5.8,
+     "annual_energy_kwh": 7414.1,
+     "shading_loss_pct": 4.51,
+     "investment_vnd": 69600000.0,
+     "annual_saving_vnd": 24928735.927604184,
+     "payback_years": 2.825975178974211,
+     "npv_vnd": 244598908.92921534
+    },
+    "delta_panels": 4,
+    "delta_energy_kwh": 2944.8,
+    "delta_saving_vnd": 6703501.168365333,
+    "delta_npv_vnd": 59988409.9622803,
+    "net_low_vnd": 59788409.9622803,
+    "net_high_vnd": 59988409.9622803,
+    "moved_to": {
+     "g": [
+      5.999999900000001,
+      4.1000000000000005
+     ]
+    }
+   },
+   {
+    "idea_id": "N3",
+    "status": "ok",
+    "reason": "",
+    "outcome": {
+     "panel_count": 6,
+     "peak_power_kwp": 3.48,
+     "annual_energy_kwh": 4469.3,
+     "shading_loss_pct": 4.07,
+     "investment_vnd": 46980000.0,
+     "annual_saving_vnd": 18237846.00739062,
+     "payback_years": 2.5965915946044693,
+     "npv_vnd": 184776711.3708979
+    },
+    "delta_panels": 0,
+    "delta_energy_kwh": 0.0,
+    "delta_saving_vnd": 12611.248151767999,
+    "delta_npv_vnd": 166212.40396285057,
+    "net_low_vnd": 166212.40396285057,
+    "net_high_vnd": 166212.40396285057,
+    "moved_to": {}
+   },
+   {
+    "idea_id": "N4",
+    "status": "no_gain",
+    "reason": "",
+    "outcome": {
+     "panel_count": 6,
+     "peak_power_kwp": 3.48,
+     "annual_energy_kwh": 4469.3,
+     "shading_loss_pct": 4.07,
+     "investment_vnd": 46980000.0,
+     "annual_saving_vnd": 18225234.75923885,
+     "payback_years": 2.598357050496251,
+     "npv_vnd": 184610498.96693504
+    },
+    "delta_panels": 0,
+    "delta_energy_kwh": 0.0,
+    "delta_saving_vnd": 0.0,
+    "delta_npv_vnd": 0.0,
+    "net_low_vnd": 0.0,
+    "net_high_vnd": 0.0,
+    "moved_to": {}
+   },
+   {
+    "idea_id": "N5",
+    "status": "ok",
+    "reason": "",
+    "outcome": {
+     "panel_count": 12,
+     "peak_power_kwp": 6.96,
+     "annual_energy_kwh": 8923.3,
+     "shading_loss_pct": 1.04,
+     "investment_vnd": 83520000.0,
+     "annual_saving_vnd": 27419256.742412396,
+     "payback_years": 3.0843609479148584,
+     "npv_vnd": 260639576.57423934
+    },
+    "delta_panels": 6,
+    "delta_energy_kwh": 4453.999999999999,
+    "delta_saving_vnd": 9194021.983173545,
+    "delta_npv_vnd": 76029077.6073043,
+    "net_low_vnd": 75829077.6073043,
+    "net_high_vnd": 76029077.6073043,
+    "moved_to": {
+     "g": [
+      3.000000000000001,
+      8.199999900000002
+     ]
+    }
+   },
+   {
+    "idea_id": "N6",
+    "status": "ok",
+    "reason": "",
+    "outcome": {
+     "panel_count": 8,
+     "peak_power_kwp": 4.64,
+     "annual_energy_kwh": 5484.9,
+     "shading_loss_pct": 8.76,
+     "investment_vnd": 62639999.99999999,
+     "annual_saving_vnd": 21185163.667328835,
+     "payback_years": 2.982093802866607,
+     "npv_vnd": 205090613.7704512
+    },
+    "delta_panels": 2,
+    "delta_energy_kwh": 1015.5999999999995,
+    "delta_saving_vnd": 2959928.908089984,
+    "delta_npv_vnd": 20480114.80351615,
+    "net_low_vnd": 20480114.80351615,
+    "net_high_vnd": 20480114.80351615,
+    "moved_to": {}
+   },
+   {
+    "idea_id": "N7",
+    "status": "ok",
+    "reason": "",
+    "outcome": {
+     "panel_count": 10,
+     "peak_power_kwp": 5.8,
+     "annual_energy_kwh": 7414.1,
+     "shading_loss_pct": 4.51,
+     "investment_vnd": 69600000.0,
+     "annual_saving_vnd": 24928735.927604184,
+     "payback_years": 2.825975178974211,
+     "npv_vnd": 244598908.92921534
+    },
+    "delta_panels": 4,
+    "delta_energy_kwh": 2944.8,
+    "delta_saving_vnd": 6703501.168365333,
+    "delta_npv_vnd": 59988409.9622803,
+    "net_low_vnd": 59788409.9622803,
+    "net_high_vnd": 59988409.9622803,
+    "moved_to": {
+     "g": [
+      5.999999900000001,
+      4.1000000000000005
+     ]
+    }
+   },
+   {
+    "idea_id": "N8",
+    "status": "ok",
+    "reason": "",
+    "outcome": {
+     "panel_count": 12,
+     "peak_power_kwp": 6.96,
+     "annual_energy_kwh": 8923.3,
+     "shading_loss_pct": 1.04,
+     "investment_vnd": 83520000.0,
+     "annual_saving_vnd": 27419256.742412396,
+     "payback_years": 3.0843609479148584,
+     "npv_vnd": 260639576.57423934
+    },
+    "delta_panels": 6,
+    "delta_energy_kwh": 4453.999999999999,
+    "delta_saving_vnd": 9194021.983173545,
+    "delta_npv_vnd": 76029077.6073043,
+    "net_low_vnd": 75829077.6073043,
+    "net_high_vnd": 76029077.6073043,
+    "moved_to": {
+     "g": [
+      3.000000000000001,
+      8.199999900000002
+     ]
+    }
+   }
+  ],
+  "picks": [
+   {
+    "idea_id": "N5",
+    "pitch": "Nên dời giàn phơi và lắp pin trên ray thấp để đạt sản lượng dự kiến 8.923 kWh/năm, cao nhất trong các phương án đã tính. Vốn đầu tư dự kiến là 83,5 triệu đ, không cần nâng trần ngân sách, và lợi ích ròng quy về hiện tại ước tính từ 75,8 triệu đ đến 76 triệu đ so với phương án gốc.",
+    "refs": [
+     "N5.hien_thi.san_luong_moi",
+     "N5.hien_thi.von_moi",
+     "N5.net_low_vnd",
+     "N5.net_high_vnd"
+    ]
+   }
+  ],
+  "questions": [
+   "Chủ nhà và chị quản lý có thống nhất được chỗ mới cho giàn phơi mà không vướng lối đi hoặc lối bảo trì pin không?",
+   "Đơn vị lắp đặt và kỹ sư kết cấu đã xác nhận ray thấp đúng cấu hình đã tính, neo chịu gió an toàn và không ảnh hưởng đến thoát nước hay chống thấm chưa?",
+   "Báo giá trọn gói đã gồm phần neo ray, xử lý chống thấm và thay khóa bánh giàn phơi nếu cần chưa?",
+   "Chủ nhà có thể nâng trần ngân sách lên 150 triệu đồng hay muốn thử mức khác?",
+   "Số điện của bơm tưới có đúng khoảng 30 kWh mỗi tháng, và có thể chuyển toàn bộ sang 9h–15h không?",
+   "Phương án ray thấp đã được kiểm tra neo chịu gió, thoát nước và tương thích với lớp chống thấm chưa?",
+   "Sau khi dời giàn phơi, quản lý có thể xác nhận vị trí sử dụng không cản lối đi và công tác bảo trì không?"
+  ],
+  "calls": 2,
+  "notice": "",
+  "elapsed_ms": 143334.0
+ }
+}
