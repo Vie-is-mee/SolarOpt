@@ -11,6 +11,9 @@ export type MapLayer={id:'satellite'|'street'|'custom';label:string;tiles:string
 export type MapConfig={layers:MapLayer[];keyed:boolean;geocoder:string;reader?:boolean;outliner?:boolean}
 type Picture={image_data_url:string;width_m:number}
 export type OutlineBody=Picture&{at?:Point;box?:[Point,Point];hint?:Point[];plus?:Point[];minus?:Point[]}
+export type OutlinePrompt={points:[number,number][];labels:number[]}
+export type OutlinePlan={image_px:number;crop:[number,number,number]|null;prompts:OutlinePrompt[]}
+export type OutlineAnswer={scores:number[];masks:string}
 export type OutlineResult={notes:string[]}&({ring:null}|{ring:Point[];source:'sam'|'map';score:number;edges?:number[];area_m2:number})
 export type Place={label:string;detail:string;latitude:number;longitude:number;exact:boolean}
 export type Building={id:string;ring:LngLat[];height_m:number|null;height_basis:'height'|'levels'|null;name:string;area_m2:number;distance_m:number;contains:boolean;/** Moved onto the roof edge seen in the picture; raw footprints are metres off. */fit?:true}
@@ -29,6 +32,8 @@ async function get<T>(path:string,init?:RequestInit):Promise<T>{
 export const FALLBACK_MAP:MapConfig={keyed:false,geocoder:'photon',layers:[{id:'satellite',label:'Ảnh vệ tinh Esri',tiles:'https://services.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}?blankTile=false',maxzoom:19,attribution:'Esri, Maxar, Earthstar Geographics',dated:true}]}
 export const mapApi={
  outline:(body:OutlineBody)=>get<OutlineResult>('outline',{method:'POST',body:JSON.stringify(body),signal:AbortSignal.timeout(90_000)}),
+ outlinePlan:(body:OutlineBody)=>get<OutlinePlan>('outline/plan',{method:'POST',body:JSON.stringify(body)}),
+ outlineFinish:(body:OutlineBody&{answers:OutlineAnswer[]})=>get<OutlineResult>('outline/finish',{method:'POST',body:JSON.stringify(body),signal:AbortSignal.timeout(90_000)}),
  outlines:(body:Picture&{houses:{id:string;ring:Point[]}[]})=>get<(OutlineResult&{id:string})[]>('outlines',{method:'POST',body:JSON.stringify(body),signal:AbortSignal.timeout(90_000)}),
  config:()=>get<MapConfig>('config'),
  search:(q:string,near:{latitude:number;longitude:number}|null,signal?:AbortSignal)=>get<{results:Place[]}>(`search?q=${encodeURIComponent(q)}${near?`&lat=${near.latitude}&lon=${near.longitude}`:''}`,{signal}).then(r=>r.results),

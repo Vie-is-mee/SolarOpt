@@ -1,6 +1,7 @@
 import type {Config,Obstacle} from '../studioTypes'
 import {carryConfig,carryObstacles,frameFromRing,fromEN,ringAreaEN,toEN,type LngLat} from './geo'
 import {captureGround,mapApi,OFFLINE,type MapLayer,type Building,type OutlineBody} from './mapImagery'
+import {outlineAnywhere} from './localOutline'
 import {housesInPicture,lngLatToPct,pctToLngLat,squareFrame} from './readPlace'
 
 export const edgeSource='Khớp theo mép mái trên ảnh vệ tinh'
@@ -31,7 +32,7 @@ async function request(layer:MapLayer,points:LngLat[],kind:'at'|'box'|'hint',plu
   if(kind==='hint')body.hint=points.map(pct)
   if(kind==='box'){const ps=points.map(pct),xs=ps.map(p=>p.x),ys=ps.map(p=>p.y)
    body.box=[{x:Math.min(...xs),y:Math.min(...ys)},{x:Math.max(...xs),y:Math.max(...ys)}]}
-  const r=await mapApi.outline(body)
+  const r=await outlineAnywhere(body)
   return r.ring&&r.ring.length>=3?{...r,ring:r.ring.map(ll)}:null
  }catch(e){if((e as Error)?.message===OFFLINE)throw e;return null}
 }

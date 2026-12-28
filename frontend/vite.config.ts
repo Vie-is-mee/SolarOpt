@@ -5,6 +5,7 @@ import tailwindcss from '@tailwindcss/vite'
 
 export default defineConfig({
   plugins: [react(), tailwindcss()],
+  worker: {format: 'es'},
   // Two pages: the landing at / and the studio at /studio/. Each loads only its own styles and code.
   build: {rollupOptions: {input: {home: fileURLToPath(new URL('index.html', import.meta.url)), studio: fileURLToPath(new URL('studio/index.html', import.meta.url))}}},
   // On Vercel the API is reached through the same-origin /api rewrite in vercel.json: a cross-site API host would
