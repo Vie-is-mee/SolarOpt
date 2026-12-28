@@ -19,9 +19,10 @@ from app.services.advisor.llm import LLMError
 logger = logging.getLogger(__name__)
 
 DEFAULT_DAILY_CALLS = 15
-DEFAULT_READ_TIMEOUT_S = 150.0
+DEFAULT_READ_TIMEOUT_S = 240.0
 # The read timeout restarts with every byte, so a gateway sending keep-alives could hold the single worker forever.
-DEFAULT_TOTAL_TIMEOUT_S = 240.0
+# Measured 339s with good output on a complex house; 240s cut it off, so allow 420s.
+DEFAULT_TOTAL_TIMEOUT_S = 420.0
 DEFAULT_REASONING_EFFORT = "high"
 USER_AGENT = (
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
