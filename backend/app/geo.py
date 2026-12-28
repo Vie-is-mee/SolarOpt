@@ -8,6 +8,7 @@ from __future__ import annotations
 import math
 import os
 import re
+from contextlib import contextmanager
 from functools import lru_cache
 from threading import BoundedSemaphore
 
@@ -16,6 +17,8 @@ from fastapi import APIRouter, HTTPException, Query
 from pydantic import Field, model_validator
 from starlette.concurrency import run_in_threadpool
 
+from app.compute import background_slot
+from app.memory import release_memory
 from app.schemas import NormalizedPoint, StrictModel
 from app.services import roof_sense, roof_outline
 from app.services.roof_extract import decode_image
@@ -312,10 +315,25 @@ class OutlinesRequest(OutlineImage):
     houses: list[roof_sense.HouseOutline] = Field(min_length=1, max_length=24)
 
 
+@contextmanager
+def _map_compute(*, release_outline: bool = False):
+    """Run map inference inside the shared compute slot, drop outline decoder, then trim memory."""
+    try:
+        with background_slot():
+            try:
+                yield
+            finally:
+                if release_outline:
+                    roof_outline.release()
+    finally:
+        release_memory()
+
+
 def _outlines(req):
     if not roof_outline.available():
         raise HTTPException(503, "Máy chủ chưa có mô hình khớp mép mái.")
-    with roof_outline.inference_lock:
+    # Always acquire background_slot before inference_lock to keep a single lock order.
+    with _map_compute(release_outline=True), roof_outline.inference_lock:
         try:
             image = decode_image(req.image_data_url, max_pixels=4096**2)
         except ValueError as exc:
@@ -346,12 +364,17 @@ def outline_places(req: OutlinesRequest):
     return _outlines(req)
 
 
+def _read_place(req: ReadRequest) -> dict:
+    with _map_compute():
+        return roof_sense.read_picture(decode_image(req.image_data_url), req)
+
+
 @router.post("/read")
 async def read_place(req: ReadRequest):
     """Roof planes, rooftop objects, trees and neighbours in one straight-down picture (our own network, no outside service)."""
     if not roof_sense.available():
         raise HTTPException(503, "Máy chủ chưa có mô hình đọc mái.")
-    return await run_in_threadpool(lambda: roof_sense.read_picture(decode_image(req.image_data_url), req))
+    return await run_in_threadpool(_read_place, req)
 
 
 class ObjectsRequest(StrictModel):
@@ -363,11 +386,12 @@ class ObjectsRequest(StrictModel):
 
 
 def rooftop_objects(req: ObjectsRequest) -> dict:
-    image = decode_image(req.image_data_url)
-    # The network hints at objects when it is installed; contrast and shadow find them without it.
-    maps = roof_sense.read_maps(image, req.width_m) if roof_sense.available() else None
-    return find_objects(image, req.width_m, [p.model_dump() for p in req.roof], req.latitude, req.longitude,
-                        None if maps is None else maps[..., 2])
+    with _map_compute():
+        image = decode_image(req.image_data_url)
+        # The network hints at objects when it is installed; contrast and shadow find them without it.
+        maps = roof_sense.read_maps(image, req.width_m) if roof_sense.available() else None
+        return find_objects(image, req.width_m, [p.model_dump() for p in req.roof], req.latitude, req.longitude,
+                            None if maps is None else maps[..., 2])
 
 
 @router.post("/objects")

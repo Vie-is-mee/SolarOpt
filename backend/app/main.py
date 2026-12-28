@@ -75,7 +75,7 @@ async def private_responses(request, call_next):
 
 # Interactive calculations (the shadow scene is requested several times a second while the hour slider
 # plays) wait their turn instead of running side by side in the thread pool: each one allocates a lot.
-light_paths = {"/api/map/trees", "/api/map/read", "/api/map/outline", "/api/map/outlines", "/api/solar/map", "/api/solar/scene", "/api/design/electrical", "/api/site/review", "/api/design/verify", "/api/design/evaluate",
+light_paths = {"/api/map/trees", "/api/map/read", "/api/map/outline", "/api/map/outlines", "/api/map/objects", "/api/solar/map", "/api/solar/scene", "/api/design/electrical", "/api/site/review", "/api/design/verify", "/api/design/evaluate",
                "/api/solar/weather", "/api/site/strength", "/api/roof/template", "/api/projects/validate"}
 light_slots = asyncio.Semaphore(max(1, int(os.getenv("SOLAROPT_MAX_LIGHT", "2"))))
 _served = 0

@@ -9,6 +9,7 @@ import ctypes
 import ctypes.util
 import gc
 
+M_MMAP_THRESHOLD = -3
 M_ARENA_MAX = -8
 _libc = None
 
@@ -27,7 +28,12 @@ def _glibc():
 
 def limit_arenas(count: int = 2) -> bool:
     lib = _glibc()
-    return bool(lib and lib.mallopt(M_ARENA_MAX, count))
+    if not lib:
+        return False
+    # Fix mmap threshold at 256 KB so glibc stops raising it and returns large blocks immediately.
+    arenas = bool(lib.mallopt(M_ARENA_MAX, count))
+    mmap = bool(lib.mallopt(M_MMAP_THRESHOLD, 256 * 1024))
+    return arenas and mmap
 
 
 def release_memory() -> None:

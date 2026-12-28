@@ -32,14 +32,12 @@ def fake(monkeypatch):
 
     class Session:
         def run(self, _, feed):
-            if "input_image" in feed:
-                calls.append(1)
-                return [0]
             return None, np.array([[.98, .86]]), np.array([[tank, roof]])
 
     ro._cache.clear()
     ro._decoder.cache_clear()
     monkeypatch.setattr(ro, "_session", lambda part: Session())
+    monkeypatch.setattr(ro, "_encode", lambda rgb: calls.append(1) or 0)
     monkeypatch.setattr(ro, "available", lambda: True)
     monkeypatch.setattr(ro, "roof_maps", lambda *args: None)
     yield image, roof, calls

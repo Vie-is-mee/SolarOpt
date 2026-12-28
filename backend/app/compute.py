@@ -4,12 +4,13 @@ from __future__ import annotations
 import asyncio
 from contextlib import contextmanager
 import os
-from threading import BoundedSemaphore
+from threading import BoundedSemaphore, Lock
 from time import monotonic, sleep
 
 compute_slots = BoundedSemaphore(max(1, int(os.getenv("SOLAROPT_MAX_COMPUTE", "1"))))
 COMPUTE_WAIT_S = max(0.0, float(os.getenv("SOLAROPT_COMPUTE_WAIT_S", "25")))
-_background = 0  # background steps holding a slot; one worker thread writes it
+_background = 0  # background/map tasks holding a slot; multiple worker threads update it under _background_lock
+_background_lock = Lock()
 _waiting = 0  # engineers waiting for one to finish; only the event loop writes it
 
 
@@ -34,14 +35,16 @@ async def take_slot() -> bool:
 
 @contextmanager
 def background_slot():
-    """For one background step. Lets waiting engineers go first, since they poll and would lose every race."""
+    """For one background or map-inference step. Lets waiting engineers go first, since they poll and would lose every race."""
     global _background
     while _waiting:
         sleep(0.02)
     compute_slots.acquire()
-    _background += 1
+    with _background_lock:
+        _background += 1
     try:
         yield
     finally:
-        _background -= 1
+        with _background_lock:
+            _background -= 1
         compute_slots.release()

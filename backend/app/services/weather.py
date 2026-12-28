@@ -28,7 +28,8 @@ class ServiceDown(Exception):
     pass
 
 
-@lru_cache(maxsize=32)
+# Raw TMY JSON is >5 MB per site; keep at most two locations cached.
+@lru_cache(maxsize=2)
 def _download(lat: float, lon: float):
     r = requests.get(PVGIS_TMY, params={"lat": lat, "lon": lon, "outputformat": "json"}, timeout=40)
     r.raise_for_status()
