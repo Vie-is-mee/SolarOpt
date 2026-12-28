@@ -113,3 +113,120 @@ def test_a_queued_light_request_still_reaches_its_endpoint_with_its_body(authent
     # The compute gate must not read the request itself: a body consumed there leaves the endpoint waiting for ever.
     body=authenticated_client.post('/api/solar/scene',json={'config':{'roof_width_m':12,'roof_height_m':9},'obstacles':[],'date':'2026-06-21','hour_local':9},headers={'X-SolarOpt-Request':'1'})
     assert body.status_code==200 and body.json()['sun']['altitude_deg']>0
+
+
+def test_split_encoder_strips_match_full_image():
+    from app.services import roof_outline
+    if not roof_outline.available():
+        pytest.skip("roofcut models not installed")
+    import cv2
+    rng = np.random.default_rng(7)
+    # Upscale a small random grid so the image has real shapes rather than uncorrelated pixel noise.
+    small = rng.integers(0, 256, (64, 64, 3), dtype=np.uint8)
+    rgb = cv2.resize(small, (1024, 1024), interpolation=cv2.INTER_CUBIC).astype(np.float32)
+    striped = roof_outline._encode(rgb, strip=256)
+    full = roof_outline._encode(rgb, strip=1024)
+    assert striped.shape == (1, 256, 64, 64) and full.shape == (1, 256, 64, 64)
+    assert float(np.max(np.abs(striped - full))) < 1e-5
+
+
+def test_inference_caches_are_cleared_after_use(monkeypatch):
+    from app.services import roof_outline, roof_sense
+
+    class FakeNet:
+        def setInput(self, blob):
+            self.shape = blob.shape
+
+        def forward(self):
+            return np.zeros((1, 8, self.shape[2], self.shape[3]), dtype=np.float32)
+
+    real_cv2 = roof_sense.cv2
+
+    class FakeCv2:
+        dnn = type("FakeDnn", (), {"readNetFromONNX": staticmethod(lambda _path: FakeNet())})
+
+        def __getattr__(self, name):
+            return getattr(real_cv2, name)
+
+    roof_sense._net.cache_clear()
+    monkeypatch.setattr(roof_sense, "cv2", FakeCv2())
+    out = roof_sense.read_maps(np.zeros((320, 320, 3), dtype=np.uint8), 96.0)
+    assert out.shape == (320, 320, 8)
+    assert roof_sense._net.cache_info().currsize == 0
+
+    roof_outline._decoder.cache_clear()
+    monkeypatch.setattr(roof_outline, "_session", lambda part: f"fake-{part}")
+    assert roof_outline._decoder() == "fake-decoder"
+    assert roof_outline._decoder.cache_info().currsize == 1
+    roof_outline.release()
+    assert roof_outline._decoder.cache_info().currsize == 0
+
+
+def test_weather_download_cache_is_bounded():
+    from app.services import weather
+    assert weather._download.cache_info().maxsize <= 2
+
+
+def test_map_objects_is_in_light_paths():
+    from app.main import light_paths
+    assert "/api/map/objects" in light_paths
+
+
+@pytest.mark.parametrize("kind", ["outline", "read", "objects"])
+def test_geo_compute_waits_while_compute_slot_is_held(kind, monkeypatch):
+    import threading
+    from app import compute, geo
+    from app.schemas import NormalizedPoint
+    from app.services import roof_outline, roof_sense
+
+    sem = threading.BoundedSemaphore(1)
+    monkeypatch.setattr(compute, "compute_slots", sem)
+    monkeypatch.setattr(compute, "_background", 0)
+    monkeypatch.setattr(compute, "_waiting", 0)
+
+    started, done = threading.Event(), threading.Event()
+    errors = []
+
+    monkeypatch.setattr(geo, "decode_image", lambda *a, **kw: np.zeros((64, 64, 3), dtype=np.uint8))
+    monkeypatch.setattr(geo, "release_memory", lambda: None)
+
+    if kind == "outline":
+        monkeypatch.setattr(roof_outline, "available", lambda: True)
+        monkeypatch.setattr(roof_outline, "roof_maps", lambda img, w: None)
+        monkeypatch.setattr(roof_outline, "outline", lambda *a, **kw: (started.set(), None)[1])
+        req = geo.OutlineRequest(image_data_url="data:image/png;base64,AA==", width_m=50.0, at=NormalizedPoint(x=50.0, y=50.0))
+        target = lambda: geo._outlines(req)
+    elif kind == "read":
+        monkeypatch.setattr(roof_sense, "read_picture", lambda img, r: (started.set(), {})[1])
+        req = geo.ReadRequest(image_data_url="data:image/png;base64,AA==", width_m=50.0)
+        target = lambda: geo._read_place(req)
+    else:
+        monkeypatch.setattr(roof_sense, "available", lambda: False)
+        monkeypatch.setattr(geo, "find_objects", lambda *a, **kw: (started.set(), {"objects": []})[1])
+        ring = [NormalizedPoint(x=10.0, y=10.0), NormalizedPoint(x=90.0, y=10.0), NormalizedPoint(x=90.0, y=90.0)]
+        req = geo.ObjectsRequest(image_data_url="data:image/png;base64,AA==", width_m=50.0, roof=ring)
+        target = lambda: geo.rooftop_objects(req)
+
+    def run():
+        try:
+            target()
+        except BaseException as exc:
+            errors.append(exc)
+        finally:
+            done.set()
+
+    sem.acquire()
+    held = True
+    try:
+        worker = threading.Thread(target=run, daemon=True)
+        worker.start()
+        assert not started.wait(0.08), f"{kind} ran while compute slot was held"
+        assert not done.is_set() and not errors
+        sem.release()
+        held = False
+        assert done.wait(2.0), f"{kind} did not finish after slot was released"
+        worker.join(timeout=1.0)
+    finally:
+        if held:
+            sem.release()
+    assert not errors and started.is_set()

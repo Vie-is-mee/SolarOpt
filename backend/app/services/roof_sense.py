@@ -11,7 +11,7 @@ import math
 import os
 from functools import lru_cache
 from pathlib import Path
-from threading import Lock
+from threading import RLock
 
 import cv2
 import numpy as np
@@ -26,7 +26,7 @@ from app.services.roof_planes import DIRECTIONS, seat_planes, split_planes
 MODEL = Path(os.getenv("ROOFSENSE_MODEL", Path(__file__).resolve().parents[2] / "models" / "roofsense.onnx"))
 MPP, SIDE = .3, 320            # what the network was trained on: 0.3 m per pixel, 96 m across
 MAX_SHIFT_M = 9.
-_lock = Lock()
+_lock = RLock()
 
 
 class HouseOutline(StrictModel):
@@ -75,10 +75,15 @@ def read_maps(image_bgr, width_m):
     ramp = np.minimum(np.arange(1, SIDE + 1), np.arange(SIDE, 0, -1)).clip(max=48) / 48
     weight = np.outer(ramp, ramp)[..., None].astype(np.float32)
     total, seen = np.zeros((n, n, 8), np.float32), np.zeros((n, n, 1), np.float32)
-    for y in starts:
-        for x in starts:
-            total[y:y + SIDE, x:x + SIDE] += _views(rgb[y:y + SIDE, x:x + SIDE]) * weight
-            seen[y:y + SIDE, x:x + SIDE] += weight
+    # Hold the lock across one read_maps call so concurrent callers cannot evict _net mid-run.
+    with _lock:
+        try:
+            for y in starts:
+                for x in starts:
+                    total[y:y + SIDE, x:x + SIDE] += _views(rgb[y:y + SIDE, x:x + SIDE]) * weight
+                    seen[y:y + SIDE, x:x + SIDE] += weight
+        finally:
+            _net.cache_clear()
     m = total / seen
     for k in (0, 1, 2, 3, 7):
         m[..., k] = 1 / (1 + np.exp(-np.clip(m[..., k], -30, 30)))

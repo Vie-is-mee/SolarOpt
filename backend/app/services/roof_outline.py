@@ -29,8 +29,12 @@ def roof_maps(image, width):
     return _last_maps[key]
 
 
+_MEAN = np.array([123.675, 116.28, 103.53], dtype=np.float32)
+_STD = np.array([58.395, 57.12, 57.375], dtype=np.float32)
+
+
 def available():
-    if not all((MODELS / f"roofcut_{part}.onnx").is_file() for part in ("encoder", "decoder")):
+    if not all((MODELS / f"roofcut_{part}.onnx").is_file() for part in ("front", "middle", "back", "decoder")):
         return False
     try:
         import onnxruntime
@@ -45,12 +49,51 @@ def _session(part):
     opts.enable_cpu_mem_arena = opts.enable_mem_pattern = False
     opts.intra_op_num_threads = 2
     opts.inter_op_num_threads = 1
+    if part == "back":
+        # Disable ORT graph fusion on back to keep peak memory ~124 MB instead of 220 MB.
+        opts.graph_optimization_level = ort.GraphOptimizationLevel.ORT_DISABLE_ALL
     return ort.InferenceSession(str(MODELS / f"roofcut_{part}.onnx"), opts, providers=["CPUExecutionProvider"])
 
 
 @lru_cache(maxsize=1)
 def _decoder():
     return _session("decoder")
+
+
+def release():
+    """Drop the cached decoder session once a request finishes."""
+    with inference_lock:
+        _decoder.cache_clear()
+
+
+def _encode(rgb, strip=256):
+    """Run the 3-stage MobileSAM encoder, releasing each stage before loading the next."""
+    halo = 32
+    feat = np.empty((1, 128, 128, 128), dtype=np.float32)
+    sess = _session("front")
+    name = sess.get_inputs()[0].name
+    for y in range(0, 1024, strip):
+        y_end = min(y + strip, 1024)
+        y0, y1 = max(0, y - halo), min(1024, y_end + halo)
+        # Normalize per strip to avoid allocating a full 1024x1024 float32 copy.
+        patch = np.array(rgb[y0:y1], dtype=np.float32, copy=True)
+        patch -= _MEAN
+        patch /= _STD
+        patch = np.ascontiguousarray(patch.transpose(2, 0, 1)[None])
+        out = sess.run(None, {name: patch})[0]
+        top = (y - y0) // 8
+        feat[:, :, y // 8:y_end // 8, :] = out[:, :, top:top + (y_end - y) // 8, :]
+        del patch, out
+    del sess
+
+    sess = _session("middle")
+    mid = sess.run(None, {sess.get_inputs()[0].name: feat})[0]
+    del feat, sess
+
+    sess = _session("back")
+    out = sess.run(None, {sess.get_inputs()[0].name: mid})[0]
+    del mid, sess
+    return out
 
 
 def _embed(image, crop):
@@ -61,7 +104,7 @@ def _embed(image, crop):
         if len(_cache) >= 3:
             _cache.popitem(last=False)
         rgb = cv2.cvtColor(tile, cv2.COLOR_BGR2RGB).astype(np.float32)
-        _cache[key] = _session("encoder").run(None, {"input_image": rgb})[0]
+        _cache[key] = _encode(rgb)
     _cache.move_to_end(key)
     return tile, _cache[key]
 
