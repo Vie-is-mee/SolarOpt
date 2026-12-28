@@ -96,10 +96,15 @@ def _encode(rgb, strip=256):
     return out
 
 
-def _embed(image, crop):
-    key = (blake2b(memoryview(np.ascontiguousarray(image)), digest_size=16).digest(), image.shape, crop)
+def _tile(image, crop):
     x, y, w = crop
-    tile = cv2.resize(image[y:y+w, x:x+w], (1024, 1024), interpolation=cv2.INTER_CUBIC)
+    return cv2.resize(image[y:y+w, x:x+w], (1024, 1024), interpolation=cv2.INTER_CUBIC)
+
+
+def _embed(image, crop, tile=None):
+    key = (blake2b(memoryview(np.ascontiguousarray(image)), digest_size=16).digest(), image.shape, crop)
+    if tile is None:
+        tile = _tile(image, crop)
     if key not in _cache:
         if len(_cache) >= 3:
             _cache.popitem(last=False)
@@ -110,7 +115,7 @@ def _embed(image, crop):
 
 
 def _ask(z, points, labels):
-    if 2 not in labels:
+    if 2 not in labels and -1 not in labels:
         points, labels = [*points, (0, 0)], [*labels, -1]
     _, scores, low = _decoder().run(None, {
         "image_embeddings": z, "point_coords": np.float32([points]), "point_labels": np.float32([labels]),
@@ -478,12 +483,59 @@ def _hint(points, maps):
     return p
 
 
+def _resolve_hint(hint, maps):
+    if hint is None:
+        return None, True
+    ref = _hint(hint, maps) if len(hint) >= 3 else None
+    return ref, ref is not None
+
+
 def outline(image_bgr, width_m, *, at=None, box=None, hint=None, plus=(), minus=(), maps=None):
     with inference_lock:
-        ref = _hint(hint, maps) if hint is not None and len(hint) >= 3 else None
-        if hint is not None and ref is None:
+        ref, ok = _resolve_hint(hint, maps)
+        if not ok:
             return None
         return _outline(image_bgr, width_m, at, box, ref, plus, minus, maps)
+
+
+def plan(image, width_m, *, at=None, box=None, hint=None, plus=(), minus=(), maps=None):
+    """Build crop and SAM queries for browser inference without touching any model."""
+    n = int(len(image))
+    ref, ok = _resolve_hint(hint, maps)
+    if not ok:
+        return {"image_px": n, "crop": None, "prompts": []}
+    spec = _prepare(image, width_m, at, box, ref, plus, minus)
+    if spec is None:
+        return {"image_px": n, "crop": None, "prompts": []}
+    return {
+        "image_px": n,
+        "crop": [int(v) for v in spec["crop"]],
+        "prompts": [
+            {"points": [[float(x), float(y)] for x, y in pts], "labels": [int(v) for v in labels]}
+            for pts, labels in spec["queries"]
+        ],
+    }
+
+
+def finish(image, width_m, answers, *, at=None, box=None, hint=None, plus=(), minus=(), maps=None):
+    """Select the best browser-decoded mask and straighten it into a roof ring."""
+    ref, ok = _resolve_hint(hint, maps)
+    if not ok:
+        if answers:
+            raise ValueError("Số câu trả lời không khớp số câu hỏi.")
+        return None
+    spec = _prepare(image, width_m, at, box, ref, plus, minus)
+    if spec is None:
+        return None
+    if len(answers) != len(spec["queries"]):
+        raise ValueError(f"Cần {len(spec['queries'])} câu trả lời, nhận được {len(answers)}.")
+
+    def ask(i):
+        scores, masks = answers[i]
+        logits = np.asarray(masks, dtype=np.float32) / np.float32(1000)
+        return zip(scores, logits)
+
+    return _solve(image, width_m, ref, spec, maps, ask)
 
 
 def outlines(image, width, houses, maps):
@@ -516,23 +568,17 @@ def _crop(n, width, at, bounds):
     return (*origin, w)
 
 
-def _outline(image, width, at, box, ref, plus, minus, maps):
+def _prepare(image, width, at, box, ref, plus, minus):
+    """Compute crop, scale, local points and padded SAM queries."""
     n = len(image)
     if image.shape[1] != n or width <= 0 or (at is None and box is None and ref is None):
         return None
     bounds = np.array(ref.bounds).reshape(2, 2) if ref else np.array([_xy(q) for q in box]) if box is not None else None
     crop = _crop(n, width, at, bounds)
     origin, w = np.array(crop[:2]), crop[2]
-    tile, z = _embed(image, crop)
     scale = 1024*n/(width*w)
     def local(q):
         return (np.array(_xy(q))*n/100-origin)*1024/w
-    roof = None
-    if maps is not None:
-        transform = np.column_stack((np.eye(2)*w/256, origin))*len(maps)/n
-        roof = cv2.warpAffine(maps[..., 0], transform, (256, 256), flags=cv2.INTER_LINEAR | cv2.WARP_INVERSE_MAP)
-    small = cv2.resize(tile, (256, 256), interpolation=cv2.INTER_AREA)
-    grad = cv2.morphologyEx(small, cv2.MORPH_GRADIENT, np.ones((3, 3), np.uint8)).mean(axis=2)
     pos = ([local(at)] if at is not None else []) + list(map(local, plus))
     neg = list(map(local, minus))
     target = Polygon([local(q) for q in ref.exterior.coords]) if ref else None
@@ -548,14 +594,38 @@ def _outline(image, width, at, box, ref, plus, minus, maps):
             prompts = [list(rect.mean(axis=0) + .84*(rect-rect.mean(axis=0)))]
     elif pos:
         prompts.append(list(np.clip(pos[0]+np.array([[-8,-8],[8,8]])*scale, 0, 1024)))
-    best = None
+    queries = []
     for corners in prompts:
+        points = pos + neg + corners
+        labels = [1]*len(pos) + [0]*len(neg) + ([2, 3] if corners else [])
+        if 2 not in labels:
+            points, labels = [*points, (0, 0)], [*labels, -1]
+        queries.append((points, labels))
+    return dict(crop=crop, scale=scale, pos=pos, neg=neg, target=target,
+                bounds=bounds, prompts=prompts, queries=queries)
+
+
+def _solve(image, width, ref, spec, maps, ask, tile=None):
+    """Score candidate masks from ask(i) and straighten the winner."""
+    n = len(image)
+    crop, scale = spec["crop"], spec["scale"]
+    pos, neg, target, bounds = spec["pos"], spec["neg"], spec["target"], spec["bounds"]
+    origin, w = np.array(crop[:2]), crop[2]
+    if tile is None:
+        tile = _tile(image, crop)
+    roof = None
+    if maps is not None:
+        transform = np.column_stack((np.eye(2)*w/256, origin))*len(maps)/n
+        roof = cv2.warpAffine(maps[..., 0], transform, (256, 256), flags=cv2.INTER_LINEAR | cv2.WARP_INVERSE_MAP)
+    small = cv2.resize(tile, (256, 256), interpolation=cv2.INTER_AREA)
+    grad = cv2.morphologyEx(small, cv2.MORPH_GRADIENT, np.ones((3, 3), np.uint8)).mean(axis=2)
+    best = None
+    for i, corners in enumerate(spec["prompts"]):
         # A large merged block warrants a second proposal at residential scale.
         auxiliary = bool(corners) and bounds is None
         if auxiliary and best and 35 <= best[3] <= 400:
             break
-        labels = [1]*len(pos) + [0]*len(neg) + ([2, 3] if corners else [])
-        for confidence, logits in _ask(z, pos+neg+corners, labels):
+        for confidence, logits in ask(i):
             candidate = _candidate(logits, confidence, grad, scale, roof, pos, neg, target)
             if candidate and (best is None or candidate[0] > best[0]):
                 best = candidate
@@ -565,6 +635,8 @@ def _outline(image, width, at, box, ref, plus, minus, maps):
     _, logits, confidence, _ = best
     mask = cv2.resize(logits, (1024, 1024), interpolation=cv2.INTER_CUBIC)
     contours = cv2.findContours(np.uint8(mask > 0), cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)[0]
+    if not contours:
+        return fallback
     contour = max(contours, key=cv2.contourArea)[:, 0] + .5
     p = straighten(contour, tile, scale)
     if p is None or any(not p.covers(Point(q)) for q in pos) or any(p.contains(Point(q)) for q in neg):
@@ -578,3 +650,19 @@ def _outline(image, width, at, box, ref, plus, minus, maps):
     if result:
         result["edges"] = _edge_scores(p, tile, contour, scale)
     return result or fallback
+
+
+def _outline(image, width, at, box, ref, plus, minus, maps):
+    spec = _prepare(image, width, at, box, ref, plus, minus)
+    if spec is None:
+        return None
+    tile = _tile(image, spec["crop"])
+    z = None
+
+    def ask(i):
+        nonlocal z
+        if z is None:
+            _, z = _embed(image, spec["crop"], tile)
+        return _ask(z, *spec["queries"][i])
+
+    return _solve(image, width, ref, spec, maps, ask, tile=tile)

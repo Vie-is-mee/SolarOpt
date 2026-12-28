@@ -5,6 +5,8 @@ Outside services receive only the search text or the coordinates being looked at
 """
 from __future__ import annotations
 
+import base64
+import binascii
 import math
 import os
 import re
@@ -12,6 +14,7 @@ from contextlib import contextmanager
 from functools import lru_cache
 from threading import BoundedSemaphore
 
+import numpy as np
 import requests
 from fastapi import APIRouter, HTTPException, Query
 from pydantic import Field, model_validator
@@ -311,6 +314,20 @@ class OutlineRequest(OutlineImage):
         return self
 
 
+# int16, little endian, 1000 steps per logit. int8 looked enough but moved the straightened outline.
+_MASK_BYTES = 2 * 4 * 256 * 256
+_MASK_B64_MAX = ((_MASK_BYTES + 2) // 3) * 4
+
+
+class OutlineAnswer(StrictModel):
+    scores: list[float] = Field(min_length=4, max_length=4)
+    masks: str = Field(min_length=1, max_length=_MASK_B64_MAX)
+
+
+class OutlineFinishRequest(OutlineRequest):
+    answers: list[OutlineAnswer] = Field(min_length=1, max_length=3)
+
+
 class OutlinesRequest(OutlineImage):
     houses: list[roof_sense.HouseOutline] = Field(min_length=1, max_length=24)
 
@@ -329,34 +346,82 @@ def _map_compute(*, release_outline: bool = False):
         release_memory()
 
 
+def _decode_outline_image(image_data_url: str):
+    try:
+        image = decode_image(image_data_url, max_pixels=4096**2)
+    except ValueError as exc:
+        raise HTTPException(422, "Ảnh không hợp lệ hoặc quá lớn.") from exc
+    if image.shape[0] != image.shape[1] or len(image) < 32:
+        raise HTTPException(422, "Ảnh vệ tinh cần có dạng vuông, từ 32 điểm ảnh mỗi cạnh.")
+    return image
+
+
+def _outline_response(result):
+    return {**result, "notes": []} if result else {
+        "ring": None, "notes": ["Chưa thấy rõ mép mái. Hãy kéo khung sát mái hơn hoặc vẽ tay."]}
+
+
+def _decode_answers(answers: list[OutlineAnswer]):
+    decoded = []
+    for item in answers:
+        try:
+            raw = base64.b64decode(item.masks, validate=True)
+        except (binascii.Error, ValueError) as exc:
+            raise HTTPException(422, "Dữ liệu mặt nạ base64 không hợp lệ.") from exc
+        if len(raw) != _MASK_BYTES:
+            raise HTTPException(422, f"Dữ liệu mặt nạ phải có đúng {_MASK_BYTES} byte.")
+        decoded.append((item.scores, np.frombuffer(raw, dtype="<i2").reshape(4, 256, 256)))
+    return decoded
+
+
 def _outlines(req):
     if not roof_outline.available():
         raise HTTPException(503, "Máy chủ chưa có mô hình khớp mép mái.")
     # Always acquire background_slot before inference_lock to keep a single lock order.
     with _map_compute(release_outline=True), roof_outline.inference_lock:
-        try:
-            image = decode_image(req.image_data_url, max_pixels=4096**2)
-        except ValueError as exc:
-            raise HTTPException(422, "Ảnh không hợp lệ hoặc quá lớn.") from exc
-        if image.shape[0] != image.shape[1] or len(image) < 32:
-            raise HTTPException(422, "Ảnh vệ tinh cần có dạng vuông, từ 32 điểm ảnh mỗi cạnh.")
+        image = _decode_outline_image(req.image_data_url)
         batch = isinstance(req, OutlinesRequest)
         maps = roof_outline.roof_maps(image, req.width_m)
-
-        def response(result):
-            return {**result, "notes": []} if result else {
-                "ring": None, "notes": ["Chưa thấy rõ mép mái. Hãy kéo khung sát mái hơn hoặc vẽ tay."]}
-
         if batch:
             results = roof_outline.outlines(image, req.width_m, req.houses, maps)
-            return [{"id": h.id, **response(r)} for h, r in zip(req.houses, results)]
-        return response(roof_outline.outline(image, req.width_m, maps=maps, at=req.at, box=req.box,
-                                             hint=req.hint, plus=req.plus, minus=req.minus))
+            return [{"id": h.id, **_outline_response(r)} for h, r in zip(req.houses, results)]
+        return _outline_response(roof_outline.outline(image, req.width_m, maps=maps, at=req.at, box=req.box,
+                                                      hint=req.hint, plus=req.plus, minus=req.minus))
 
 
 @router.post("/outline")
 def outline_place(req: OutlineRequest):
     return _outlines(req)
+
+
+@router.post("/outline/plan")
+def outline_plan(req: OutlineRequest):
+    """Build crop and prompts for browser-side MobileSAM; only hints need roof_maps."""
+    image = _decode_outline_image(req.image_data_url)
+    if req.hint is None:
+        return roof_outline.plan(image, req.width_m, at=req.at, box=req.box,
+                                 hint=None, plus=req.plus, minus=req.minus, maps=None)
+    # Always acquire background_slot before inference_lock to keep a single lock order.
+    with _map_compute(), roof_outline.inference_lock:
+        maps = roof_outline.roof_maps(image, req.width_m)
+        return roof_outline.plan(image, req.width_m, at=req.at, box=req.box,
+                                 hint=req.hint, plus=req.plus, minus=req.minus, maps=maps)
+
+
+@router.post("/outline/finish")
+def outline_finish(req: OutlineFinishRequest):
+    """Score browser-decoded masks and straighten the winning roof outline."""
+    answers = _decode_answers(req.answers)
+    image = _decode_outline_image(req.image_data_url)
+    # Always acquire background_slot before inference_lock to keep a single lock order.
+    with _map_compute(), roof_outline.inference_lock:
+        maps = roof_outline.roof_maps(image, req.width_m)
+        try:
+            result = roof_outline.finish(image, req.width_m, answers, at=req.at, box=req.box,
+                                         hint=req.hint, plus=req.plus, minus=req.minus, maps=maps)
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
+    return _outline_response(result)
 
 
 @router.post("/outlines")

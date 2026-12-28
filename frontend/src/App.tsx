@@ -1,4 +1,5 @@
 import {SunBar} from './editor/SunBar'
+import {OutlineProgress} from './editor/OutlineProgress'
 import {clearness,type SkyMode} from './editor/skyLight'
 import {SunFrame,previewClock,previewScene} from './editor/SunFrame'
 import {sunAt,quickShadows} from './editor/sunTimeline'
@@ -1074,7 +1075,7 @@ export default function App({start,account,project,onSave,onExit}:AppProps={}){
     {stale&&!busy&&<div><Icon name="history" size={16}/><span>Mặt bằng đã đổi, phương án đang hiện là bản cũ.</span>{!confirmed?<button className="act" onClick={confirmSite}>Xác nhận mặt bằng</button>:<button className="act" disabled={!health} onClick={()=>void repairDesign()}>Cập nhật, giữ tấm cũ</button>}</div>}
     {tool!=='select'&&!busy&&<div className="hint"><span>{tool.startsWith('place:')?`Bấm lên bản đồ để đặt ${PRESETS.find(p=>'place:'+p.kind===tool)?.label.replace('Nhà 1 tầng','nhà').toLowerCase()}. Kéo để chọn cỡ, Esc khi xong.`:TOOL_HINTS[tool]}</span><button className="act" onClick={()=>setToolState('select')}>Xong</button></div>}
     {notice&&<div role="status"><span>{notice}</span><button onClick={()=>setNotice('')} aria-label="Đóng"><Icon name="close" size={14}/></button></div>}
-    {busy&&<div role="status"><span className="spinner"/><span>{busy}…</span></div>}
+    {busy&&<div role="status"><span className="spinner"/><span>{busy}…<OutlineProgress/></span></div>}
    </div>
   </main>
   {importDialog}

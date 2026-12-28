@@ -15,7 +15,10 @@ from app.services import roof_outline as ro
 
 @pytest.fixture
 def client():
+    from fastapi.exceptions import RequestValidationError
+    from app.main import invalid_request
     app = FastAPI()
+    app.add_exception_handler(RequestValidationError, invalid_request)
     app.include_router(geo.router)
     return TestClient(app)
 
@@ -172,3 +175,133 @@ def test_edge_order_and_blur(fake):
     y = np.array([q["y"] for q in out["ring"]])
     mid = y+np.roll(y, -1)
     assert out["edges"][mid.argmin()] < out["edges"][mid.argmax()]
+
+
+def _quantize_mask(logits):
+    # Contract: scale by 1000, round, clamp to [-32767, 32767], and preserve sign near zero.
+    q = np.clip(np.rint(logits * 1000), -32767, 32767).astype("<i2")
+    q[(logits > 0) & (q == 0)] = 1
+    q[(logits < 0) & (q == 0)] = -1
+    return q
+
+
+def _pack_ask(pts, labels):
+    pairs = list(ro._ask(0, pts, labels))
+    pad = np.full((256, 256), -5, np.float32)
+    while len(pairs) < 4:
+        pairs.append((0.0, pad))
+    scores = [float(s) for s, _ in pairs[:4]]
+    masks = np.stack([_quantize_mask(m) for _, m in pairs[:4]])
+    return {"scores": scores, "masks": base64.b64encode(masks.tobytes()).decode()}
+
+
+def _ring_diff(a, b):
+    pa = np.array([[p["x"], p["y"]] for p in a])
+    pb = np.array([[p["x"], p["y"]] for p in b])
+    return min(np.linalg.norm(pa - np.roll(pb, k, axis=0), axis=1).max() for k in range(len(pb)))
+
+
+def test_plan_and_finish_match_outline(client, fake):
+    image, _, _ = fake
+    url = "data:image/png;base64," + base64.b64encode(cv2.imencode(".png", image)[1]).decode()
+    hint = [dict(x=x, y=y) for x, y in [(37, 40), (63, 40), (63, 60), (37, 60)]]
+    cases = [
+        {"at": dict(x=50, y=50)},
+        {"box": [dict(x=35, y=38), dict(x=65, y=62)]},
+        {"hint": hint},
+        {"at": dict(x=50, y=50), "plus": [dict(x=55, y=50)], "minus": [dict(x=10, y=10)]},
+    ]
+    for fields in cases:
+        body = dict(width_m=64, image_data_url=url, **fields)
+        ref = client.post("/api/map/outline", json=body)
+        assert ref.status_code == 200
+        planned = client.post("/api/map/outline/plan", json=body)
+        assert planned.status_code == 200
+        plan_data = planned.json()
+        assert plan_data["image_px"] == 640 and plan_data["crop"] is not None
+        assert len(plan_data["prompts"]) >= 1
+        answers = [_pack_ask(p["points"], p["labels"]) for p in plan_data["prompts"]]
+        finished = client.post("/api/map/outline/finish", json={**body, "answers": answers})
+        assert finished.status_code == 200
+        out, exp = finished.json(), ref.json()
+        assert out["source"] == exp["source"] == "sam"
+        assert len(out["ring"]) == len(exp["ring"])
+        assert _ring_diff(out["ring"], exp["ring"]) < 0.1
+
+
+def test_browser_path_never_calls_model(client, fake, monkeypatch):
+    image, roof, _ = fake
+    url = "data:image/png;base64," + base64.b64encode(cv2.imencode(".png", image)[1]).decode()
+    pad = np.full((256, 256), -5, np.float32)
+    masks = np.stack([_quantize_mask(m) for m in (pad, roof, pad, pad)])
+    answer = {"scores": [0.1, 0.9, 0.1, 0.1], "masks": base64.b64encode(masks.tobytes()).decode()}
+
+    def forbid(*args, **kwargs):
+        raise AssertionError("browser outline path must not call server SAM")
+
+    ro._decoder.cache_clear()
+    monkeypatch.setattr(ro, "_encode", forbid)
+    monkeypatch.setattr(ro, "_session", forbid)
+    monkeypatch.setattr(ro, "available", lambda: False)
+
+    map_calls, compute_calls = [], []
+    real_compute = geo._map_compute
+    monkeypatch.setattr(ro, "roof_maps", lambda *args: map_calls.append(1) or None)
+    monkeypatch.setattr(geo, "_map_compute", lambda *a, **kw: compute_calls.append(kw) or real_compute(*a, **kw))
+
+    at_body = dict(width_m=64, image_data_url=url, at=dict(x=50, y=50))
+    planned = client.post("/api/map/outline/plan", json=at_body)
+    assert planned.status_code == 200
+    assert map_calls == [] and compute_calls == []
+
+    prompts = planned.json()["prompts"]
+    finished = client.post("/api/map/outline/finish", json={**at_body, "answers": [answer] * len(prompts)})
+    assert finished.status_code == 200 and finished.json()["source"] == "sam"
+    assert len(map_calls) == 1 and len(compute_calls) == 1 and not compute_calls[0].get("release_outline")
+
+    hint = [dict(x=x, y=y) for x, y in [(37, 40), (63, 40), (63, 60), (37, 60)]]
+    hint_plan = client.post("/api/map/outline/plan", json=dict(width_m=64, image_data_url=url, hint=hint))
+    assert hint_plan.status_code == 200 and len(hint_plan.json()["prompts"]) == 3
+    assert len(map_calls) == 2 and len(compute_calls) == 2 and not compute_calls[1].get("release_outline")
+
+
+def test_finish_rejects_bad_answers(client, fake):
+    import json
+    image, _, _ = fake
+    url = "data:image/png;base64," + base64.b64encode(cv2.imencode(".png", image)[1]).decode()
+    good_b64 = base64.b64encode(np.full((4, 256, 256), -5000, "<i2").tobytes()).decode()
+    good = {"scores": [0.9, 0.8, 0.7, 0.6], "masks": good_b64}
+    box_body = dict(width_m=64, image_data_url=url, box=[dict(x=35, y=38), dict(x=65, y=62)])
+    at_body = dict(width_m=64, image_data_url=url, at=dict(x=50, y=50))
+
+    bad_payloads = [
+        # Wrong decoded mask size (too short, 1 byte over, exceeds base64 limit)
+        {**box_body, "answers": [{"scores": [0.9, 0.8, 0.7, 0.6], "masks": base64.b64encode(bytes(100)).decode()}]},
+        {**box_body, "answers": [{"scores": [0.9, 0.8, 0.7, 0.6], "masks": base64.b64encode(bytes(524289)).decode()}]},
+        {**box_body, "answers": [{"scores": [0.9, 0.8, 0.7, 0.6], "masks": base64.b64encode(bytes(600000)).decode()}]},
+        # Wrong answer count (empty, too many for box, too few for at, over max 3)
+        {**box_body, "answers": []},
+        {**box_body, "answers": [good, good]},
+        {**at_body, "answers": [good]},
+        {**box_body, "answers": [good] * 4},
+        # Wrong score count and corrupted base64
+        {**box_body, "answers": [{"scores": [0.9, 0.8, 0.7], "masks": good_b64}]},
+        {**box_body, "answers": [{"scores": [0.9, 0.8, 0.7, 0.6], "masks": "!!!not-base64!!!"}]},
+    ]
+    for payload in bad_payloads:
+        assert client.post("/api/map/outline/finish", json=payload).status_code == 422
+
+    # Non-finite scores sent as raw JSON (NaN and Infinity)
+    for bad_score in (float("nan"), float("inf")):
+        raw = json.dumps({**box_body, "answers": [{"scores": [bad_score, 0.8, 0.7, 0.6], "masks": good_b64}]}, allow_nan=True)
+        resp = client.post("/api/map/outline/finish", content=raw, headers={"content-type": "application/json"})
+        assert resp.status_code == 422
+
+
+def test_self_intersecting_hint_plan_returns_null_crop(client, fake):
+    image, _, _ = fake
+    url = "data:image/png;base64," + base64.b64encode(cv2.imencode(".png", image)[1]).decode()
+    bowtie = [dict(x=30, y=30), dict(x=60, y=60), dict(x=60, y=30), dict(x=30, y=60)]
+    resp = client.post("/api/map/outline/plan", json=dict(width_m=64, image_data_url=url, hint=bowtie))
+    assert resp.status_code == 200
+    assert resp.json() == {"image_px": 640, "crop": None, "prompts": []}
