@@ -14,6 +14,30 @@ MAX_LOSS = .01
 _CELL = re.compile(r'^(.*)r(\d+)c(\d+)$')
 
 
+def grid_cell(p):
+    match = _CELL.fullmatch(p.id)
+    if match:
+        return (p.face_id, match[1]), int(match[2]), int(match[3])
+    return None
+
+
+def clusters(panels):
+    """Four-connected components. Identical row numbers on different grids never share rails."""
+    at = {grid_cell(p): p for p in panels}
+    for key in list(at):
+        if key not in at:
+            continue
+        group, row, col = key
+        todo, block = [(row, col)], []
+        while todo:
+            r, c = todo.pop()
+            p = at.pop((group, r, c), None)
+            if p is not None:
+                block.append(p)
+                todo.extend(((r-1, c), (r+1, c), (r, c-1), (r, c+1)))
+        yield block
+
+
 def corners(mask):
     """Corners of the outline of a set of cells: 4 for a rectangle, 2 more for every step."""
     m = np.pad(mask.astype(np.int8), 1)
@@ -111,7 +135,11 @@ def arrange_rows(req, candidates, selected):
             filled[k] = take
         left -= take
     choices = []
-    for plan in (filled, dict(wanted)):
+    # A multi-grid packing has already paid for each separate set of rails.
+    # Keep each chosen grid's allocation when straightening its rows.
+    multiple = len({tag for tag, _ in groups if tag.startswith("g")}) > 1
+    plans = (dict(wanted),) if multiple else (filled, dict(wanted))
+    for plan in plans:
         panels, steps = [], 0
         for k, n in plan.items():
             block = list(groups[k].values()) if n == len(groups[k]) else _best_block(groups[k], n)

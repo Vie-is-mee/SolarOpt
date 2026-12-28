@@ -14,6 +14,7 @@ from pydantic import BaseModel, Field
 
 from app.schemas import CandidatePanel, DesignResult, PanelSpec, ProjectConfig, StrictModel
 from app.services.geometry import SLOPED_TILT
+from app.services.row_layout import grid_cell
 from app.services.site import SiteSurvey, edge_panel_ids, mounting_plan
 
 Phase = Literal["single", "three"]
@@ -210,6 +211,18 @@ def _serpentine(panels: list[CandidatePanel]) -> tuple[list[CandidatePanel], int
     """Row by row, alternating direction, so consecutive panels in a string are neighbours."""
     if not panels:
         return [], 0
+    cells = [grid_cell(p) for p in panels]
+    if all(cells) and len({key[0] for key in cells}) > 1:
+        # Each grid uses local panel axes. A new face, phase or missing
+        # column starts another pair of rails, even at the same drawing Y.
+        runs = []
+        previous = None
+        for (group, row, col), p in sorted(zip(cells, panels), key=lambda pair: pair[0]):
+            if previous != (group, row, col-1):
+                runs.append([])
+            runs[-1].append(p)
+            previous = (group, row, col)
+        return [p for i, run in enumerate(runs) for p in (run[::-1] if i % 2 else run)], len(runs)
     tol = min(p.height_m for p in panels) * 0.5
     rows: list[list[CandidatePanel]] = []
     for p in sorted(panels, key=lambda p: p.y + p.height_m / 2):
