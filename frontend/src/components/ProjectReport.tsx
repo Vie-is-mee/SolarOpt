@@ -17,7 +17,7 @@ import {datasheetOf,warrantedEnd,type SiteReview,type SiteSurvey} from '../siteS
 
 export type ReportProps={config:Config;panel:Panel;obstacles:Obstacle[];design:Design|null;options:Partial<Record<Objective,Design>>;objective:Objective;
  verification:Verification|null;stress:Stress|null;economics:Economics;datum:Datum;scene:Scene|null;approved:number|null;sample:boolean;stale:boolean;confirmed:boolean;
- irradianceSource:string;aiNote:string;calibration:CalibrationRecord|null;electrical?:Electrical|null;siteReview?:SiteReview|null;siteSurvey?:SiteSurvey|null;strength?:RoofStrength|null;measured?:RoofMeasurements;photo?:string|null}
+ irradianceSource:string;aiNote:string;calibration:CalibrationRecord|null;electrical?:Electrical|null;siteReview?:SiteReview|null;siteSurvey?:SiteSurvey|null;strength?:RoofStrength|null;measured?:RoofMeasurements;photo?:string|null;works?:string[]}
 
 const num=(n:number,d=0)=>n.toLocaleString('vi-VN',{minimumFractionDigits:d,maximumFractionDigits:d})
 const kwhText=(n:number)=>n>=10000?`${num(n/1000,1)} MWh`:`${num(n)} kWh`
@@ -146,6 +146,7 @@ export function ProjectReport(p:ReportProps){
     <figure className="rp-cover-map"><PanelMap config={config} obstacles={p.obstacles} design={design} labels={false} photo={p.photo}/>{p.photo?<figcaption>Bố trí trên ảnh vệ tinh. Viền vàng là mái đã khoanh.</figcaption>:<LossLegend/>}</figure>
    </>:null}
    <div className="rp-summary"><h3>Tóm tắt</h3><p>{summary}</p></div>
+   {!!p.works?.length&&<div className="rp-warnings"><h3>Phải làm trên mái trước khi lắp</h3><ul>{p.works.map(w=><li key={w}>{w}</li>)}</ul><p className="rp-note">Mọi số trong báo cáo chỉ đúng sau khi làm xong các việc này. Chi phí của chúng chưa gộp vào dự toán.</p></div>}
    <p className="rp-disclaimer">Bản sơ bộ phục vụ đánh giá phương án. Cần kỹ sư có chuyên môn kiểm tra kết cấu, đấu nối điện và phòng cháy trước khi thi công.</p>
   </section>
 

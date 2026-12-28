@@ -1,0 +1,175 @@
+[
+  {
+    "case": "Nhà phố · Gò Vấp",
+    "baseline": "ablation",
+    "picked_ids": [
+      "N1",
+      "N0",
+      "N2"
+    ],
+    "picks": 3,
+    "valid": 1,
+    "invalid": 2,
+    "value_vnd": 86170910,
+    "best_possible_vnd": 122601337,
+    "share_of_best": 0.7028545667410658
+  },
+  {
+    "case": "Nhà phố · Gò Vấp",
+    "baseline": "rules",
+    "picked_ids": [
+      "N3",
+      "N2"
+    ],
+    "picks": 2,
+    "valid": 2,
+    "invalid": 0,
+    "value_vnd": 122601337,
+    "best_possible_vnd": 122601337,
+    "share_of_best": 1.0
+  },
+  {
+    "case": "Sân chữ L · Cần Thơ",
+    "baseline": "ablation",
+    "picked_ids": [
+      "N1",
+      "N0"
+    ],
+    "picks": 2,
+    "valid": 0,
+    "invalid": 2,
+    "value_vnd": 0,
+    "best_possible_vnd": 21406276,
+    "share_of_best": 0.0
+  },
+  {
+    "case": "Sân chữ L · Cần Thơ",
+    "baseline": "rules",
+    "picked_ids": [
+      "N2",
+      "N1",
+      "N5"
+    ],
+    "picks": 3,
+    "valid": 1,
+    "invalid": 2,
+    "value_vnd": 20440302,
+    "best_possible_vnd": 21406276,
+    "share_of_best": 0.9548742605198833
+  },
+  {
+    "case": "Nhà vườn · Đà Lạt",
+    "baseline": "ablation",
+    "picked_ids": [
+      "N0",
+      "N1",
+      "N2"
+    ],
+    "picks": 3,
+    "valid": 1,
+    "invalid": 2,
+    "value_vnd": 26937547,
+    "best_possible_vnd": 44377627,
+    "share_of_best": 0.6070073695380045
+  },
+  {
+    "case": "Nhà vườn · Đà Lạt",
+    "baseline": "rules",
+    "picked_ids": [
+      "N2",
+      "N1"
+    ],
+    "picks": 2,
+    "valid": 2,
+    "invalid": 0,
+    "value_vnd": 42924287,
+    "best_possible_vnd": 44377627,
+    "share_of_best": 0.9672506141281672
+  },
+  {
+    "case": "Xưởng in · Biên Hòa",
+    "baseline": "ablation",
+    "picked_ids": [
+      "N0",
+      "N1",
+      "N4"
+    ],
+    "picks": 3,
+    "valid": 1,
+    "invalid": 2,
+    "value_vnd": 194918563,
+    "best_possible_vnd": 224248483,
+    "share_of_best": 0.8692079461066781
+  },
+  {
+    "case": "Xưởng in · Biên Hòa",
+    "baseline": "rules",
+    "picked_ids": [
+      "N2"
+    ],
+    "picks": 1,
+    "valid": 1,
+    "invalid": 0,
+    "value_vnd": 34550678,
+    "best_possible_vnd": 224248483,
+    "share_of_best": 0.15407318508237522
+  },
+  {
+    "case": "Nhà trọ · Đà Nẵng",
+    "baseline": "ablation",
+    "picked_ids": [
+      "N0",
+      "N3",
+      "N2"
+    ],
+    "picks": 3,
+    "valid": 0,
+    "invalid": 3,
+    "value_vnd": 0,
+    "best_possible_vnd": 80540321,
+    "share_of_best": 0.0
+  },
+  {
+    "case": "Nhà trọ · Đà Nẵng",
+    "baseline": "rules",
+    "picked_ids": [
+      "N3",
+      "N2",
+      "N4"
+    ],
+    "picks": 3,
+    "valid": 2,
+    "invalid": 1,
+    "value_vnd": 75829078,
+    "best_possible_vnd": 80540321,
+    "share_of_best": 0.9415045418855444
+  },
+  {
+    "case": "Nhà cấp bốn · Huế",
+    "baseline": "ablation",
+    "picked_ids": [
+      "N3",
+      "N0",
+      "N2"
+    ],
+    "picks": 3,
+    "valid": 1,
+    "invalid": 2,
+    "value_vnd": 192273,
+    "best_possible_vnd": 264601,
+    "share_of_best": 0.7266512572293813
+  },
+  {
+    "case": "Nhà cấp bốn · Huế",
+    "baseline": "rules",
+    "picked_ids": [
+      "N1"
+    ],
+    "picks": 1,
+    "valid": 0,
+    "invalid": 1,
+    "value_vnd": 0,
+    "best_possible_vnd": 264601,
+    "share_of_best": 0.0
+  }
+]

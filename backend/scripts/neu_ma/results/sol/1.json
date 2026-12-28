@@ -1,0 +1,205 @@
+{
+ "case": "Nhà phố · Gò Vấp",
+ "score": {
+  "picks": 2,
+  "valid": 2,
+  "invalid": 0,
+  "value_vnd": 122601337,
+  "best_possible_vnd": 122601337,
+  "share_of_best": 1.0
+ },
+ "calls": [
+  {
+   "key": "ccf59ad0a93897ed49fcfe4a",
+   "usage": {
+    "prompt_tokens": 3063,
+    "completion_tokens": 915,
+    "total_tokens": 3978
+   },
+   "seconds": 28.3
+  },
+  {
+   "key": "4a8ab3499269956e0c9862f0",
+   "usage": {
+    "prompt_tokens": 2290,
+    "completion_tokens": 1412,
+    "total_tokens": 3702,
+    "completion_tokens_details": {
+     "reasoning_tokens": 1118
+    }
+   },
+   "seconds": 37.8
+  }
+ ],
+ "report": {
+  "mode": "llm",
+  "model": "gpt-6.2-sol",
+  "base": {
+   "panel_count": 4,
+   "peak_power_kwp": 2.32,
+   "annual_energy_kwh": 2755.3,
+   "shading_loss_pct": 8.39,
+   "investment_vnd": 31319999.999999996,
+   "annual_saving_vnd": 11438683.055999998,
+   "payback_years": 2.7602658715782935,
+   "npv_vnd": 113696662.91818094
+  },
+  "ideas": [
+   {
+    "id": "N1",
+    "title": "Tháo dàn nóng máy lạnh cũ không còn sử dụng",
+    "changes": [
+     {
+      "kind": "remove_obstacle",
+      "obstacle_id": "d",
+      "new_height_m": null,
+      "mounting": null,
+      "budget_vnd": null,
+      "shift_kwh_year": null
+     }
+    ],
+    "evidence": "Field_notes xác nhận máy lạnh phòng trước đã thay máy khác treo ngoài ban công, dàn nóng trên sân không còn sử dụng, hai ống đồng đã bịt nút và thợ điện lạnh đồng ý lấy xác bù công.",
+    "who": "Chủ nhà và thợ điện lạnh.",
+    "cost_low_vnd": 400000.0,
+    "cost_high_vnd": 600000.0,
+    "doubt": "Xác nhận thợ điện lạnh chịu trách nhiệm thu hồi thiết bị, xử lý đầu ống đồng, bịt kín và vá chống thấm nền sau khi tháo."
+   },
+   {
+    "id": "N2",
+    "title": "Di chuyển bồn nước inox sang vị trí khác trên mái",
+    "changes": [
+     {
+      "kind": "move_obstacle",
+      "obstacle_id": "b",
+      "new_height_m": null,
+      "mounting": null,
+      "budget_vnd": null,
+      "shift_kwh_year": null
+     }
+    ],
+    "evidence": "Field_notes ghi rõ bồn inox kê trên hai thanh rời, bản vẽ cho thấy sàn có cùng tải ở cả bốn phía và thợ nước báo giá 1,6 triệu đồng bao gồm nối ống mềm. Chủ nhà đồng ý thi công vào thứ hai khi tiệm nghỉ.",
+    "who": "Chủ nhà và thợ nước.",
+    "cost_low_vnd": 1400000.0,
+    "cost_high_vnd": 1800000.0,
+    "doubt": "Kiểm tra khả năng chịu tải thực tế tại vị trí mới, độ ổn định chân đế, chiều dài ống cấp nước, áp lực nước và chống thấm sau di chuyển. Giữ nguyên khoảng hở an toàn quanh bồn."
+   },
+   {
+    "id": "N3",
+    "title": "Chuyển từ lắp flush sang giàn nghiêng trên mái bằng",
+    "changes": [
+     {
+      "kind": "mounting",
+      "obstacle_id": null,
+      "new_height_m": null,
+      "mounting": "tilted_rack",
+      "budget_vnd": null,
+      "shift_kwh_year": null
+     }
+    ],
+    "evidence": "Mái cơ sở có độ dốc 0°, hiện đang sử dụng phương án flush. Khách hàng ưu tiên sản lượng cao nhất và mái có diện tích khả dụng 30,1 m².",
+    "who": "Đơn vị thiết kế, thi công điện mặt trời và kỹ sư kết cấu.",
+    "cost_low_vnd": 4000000.0,
+    "cost_high_vnd": 9000000.0,
+    "doubt": "Kiểm tra tải trọng mái, khả năng chịu lực và chống nhổ do gió của giàn, phương án neo hoặc đối trọng, chống thấm và hiệu quả bố trí thực tế. Không thay đổi khoảng lùi mép mái, khoảng hở vật cản hoặc lối thoát mái."
+   }
+  ],
+  "tested": [
+   {
+    "idea_id": "N1",
+    "status": "ok",
+    "reason": "",
+    "outcome": {
+     "panel_count": 8,
+     "peak_power_kwp": 4.64,
+     "annual_energy_kwh": 5740.8,
+     "shading_loss_pct": 4.56,
+     "investment_vnd": 62639999.99999999,
+     "annual_saving_vnd": 20819218.83083262,
+     "payback_years": 3.038858392721059,
+     "npv_vnd": 200267572.44576633
+    },
+    "delta_panels": 4,
+    "delta_energy_kwh": 2985.5,
+    "delta_saving_vnd": 9380535.774832621,
+    "delta_npv_vnd": 86570909.52758539,
+    "net_low_vnd": 85970909.52758539,
+    "net_high_vnd": 86170909.52758539,
+    "moved_to": {}
+   },
+   {
+    "idea_id": "N2",
+    "status": "ok",
+    "reason": "",
+    "outcome": {
+     "panel_count": 7,
+     "peak_power_kwp": 4.06,
+     "annual_energy_kwh": 5017.4,
+     "shading_loss_pct": 4.67,
+     "investment_vnd": 54809999.99999999,
+     "annual_saving_vnd": 19219592.277411275,
+     "payback_years": 2.8773288165709254,
+     "npv_vnd": 188450405.0735095
+    },
+    "delta_panels": 3,
+    "delta_energy_kwh": 2262.0999999999995,
+    "delta_saving_vnd": 7780909.221411277,
+    "delta_npv_vnd": 74753742.15532857,
+    "net_low_vnd": 72953742.15532857,
+    "net_high_vnd": 73353742.15532857,
+    "moved_to": {
+     "b": [
+      2.5999999,
+      11.599999900000002
+     ]
+    }
+   },
+   {
+    "idea_id": "N3",
+    "status": "no_gain",
+    "reason": "",
+    "outcome": {
+     "panel_count": 1,
+     "peak_power_kwp": 0.58,
+     "annual_energy_kwh": 760.8,
+     "shading_loss_pct": 0.0,
+     "investment_vnd": 7829999.999999999,
+     "annual_saving_vnd": 3158476.4159999997,
+     "payback_years": 2.498962123576245,
+     "npv_vnd": 32362333.08133496
+    },
+    "delta_panels": -3,
+    "delta_energy_kwh": -1994.5000000000002,
+    "delta_saving_vnd": -8280206.639999999,
+    "delta_npv_vnd": -81334329.83684598,
+    "net_low_vnd": -90334329.83684598,
+    "net_high_vnd": -85334329.83684598,
+    "moved_to": {}
+   }
+  ],
+  "picks": [
+   {
+    "idea_id": "N1",
+    "pitch": "Tháo dàn nóng máy lạnh cũ không còn sử dụng: lắp thêm 4 tấm, tăng khoảng 2.986 kWh/năm, tiết kiệm thêm 9,4 triệu đ/năm; chi phí ước tính 400.000 đ–600.000 đ, lãi ròng dự kiến 86 triệu đ đến 86,2 triệu đ.",
+    "refs": []
+   },
+   {
+    "idea_id": "N2",
+    "pitch": "Di chuyển bồn nước inox sang vị trí khác trên mái: lắp thêm 3 tấm, tăng khoảng 2.262 kWh/năm, tiết kiệm thêm 7,8 triệu đ/năm; chi phí ước tính 1,4 triệu đ–1,8 triệu đ, lãi ròng dự kiến 73 triệu đ đến 73,4 triệu đ.",
+    "refs": []
+   }
+  ],
+  "questions": [
+   "Thợ điện lạnh có xác nhận thu hồi dàn nóng, xử lý đầu ống đồng, bịt kín và vá chống thấm không?",
+   "Vị trí mới của bồn đã được kiểm tra khả năng chịu tải, chân đế, đường ống, áp lực nước và chống thấm chưa?",
+   "Bố trí kết hợp có giữ đủ khoảng hở quanh bồn, lối thoát mái và khoảng lùi mép mái không?",
+   "Chiều rộng và chiều dài thực tế của phần mái có thể lắp pin là bao nhiêu? Field_notes lưu ý bề ngang lọt lòng nhỏ hơn 4,5 m và phần mái có đua ra.",
+   "Thợ điện lạnh đã xác nhận lịch tháo dàn nóng cũ và xử lý chống thấm vị trí chân đế chưa?",
+   "Bản vẽ sàn chịu tải bốn phía của bồn nước có được kỹ sư kết cấu xác nhận hay chỉ là thông tin từ thợ nước?",
+   "Bồn nước có thể sử dụng ống mềm đủ dài để di chuyển mà không ảnh hưởng áp lực và lưu lượng cấp nước không?",
+   "Mái bê tông hiện trạng có hồ sơ kết cấu hoặc thông tin chiều dày sàn, thép chịu lực để đánh giá giàn nghiêng không?"
+  ],
+  "calls": 2,
+  "notice": "",
+  "elapsed_ms": 17640.0
+ }
+}

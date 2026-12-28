@@ -1,0 +1,5 @@
+*
+!.gitignore
+!baselines.json
+!sol
+!sol/*.json

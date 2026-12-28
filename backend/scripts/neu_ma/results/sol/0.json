@@ -1,0 +1,445 @@
+{
+ "case": "Nháp · Bình Thạnh",
+ "score": {
+  "picks": 1,
+  "valid": 1,
+  "invalid": 0,
+  "value_vnd": 37851688,
+  "best_possible_vnd": 37851688,
+  "share_of_best": 1.0
+ },
+ "calls": [
+  {
+   "key": "62e1b1ac8f6e050f4b23d1e7",
+   "usage": {
+    "prompt_tokens": 2907,
+    "completion_tokens": 16443,
+    "total_tokens": 19350,
+    "completion_tokens_details": {
+     "reasoning_tokens": 14393
+    }
+   },
+   "seconds": 320.3
+  },
+  {
+   "key": "2c69a8a2007b07fc171a7348",
+   "usage": {
+    "prompt_tokens": 4255,
+    "completion_tokens": 280,
+    "total_tokens": 4535
+   },
+   "seconds": 15.7
+  }
+ ],
+ "report": {
+  "mode": "llm",
+  "model": "gpt-6.2-sol",
+  "base": {
+   "panel_count": 6,
+   "peak_power_kwp": 3.48,
+   "annual_energy_kwh": 4459.7,
+   "shading_loss_pct": 1.15,
+   "investment_vnd": 46980000.0,
+   "annual_saving_vnd": 12331959.253615463,
+   "payback_years": 3.881101518413221,
+   "npv_vnd": 106938925.36715572
+  },
+  "ideas": [
+   {
+    "id": "N1",
+    "title": "Tháo chảo thu c1 không còn sử dụng",
+    "changes": [
+     {
+      "kind": "remove_obstacle",
+      "obstacle_id": "c1",
+      "new_height_m": null,
+      "mounting": null,
+      "budget_vnd": null,
+      "shift_kwh_year": null
+     }
+    ],
+    "evidence": "Dây đồng trục đã cụt ở chân tường, đầu thu đã đem về quê; đồng nát đủ tiền công mang xuống và thợ trám lỗ báo 300.000 đ.",
+    "who": "Chủ nhà xác nhận; thợ cơ khí tháo chảo và thợ chống thấm trám kín chân cột.",
+    "cost_low_vnd": 300000.0,
+    "cost_high_vnd": 800000.0,
+    "doubt": "Cần xác nhận c1 không thuộc dịch vụ hoặc đơn vị khác; kiểm tra chân cột, vị trí bắt vít và chi tiết trám chống thấm trước khi tháo."
+   },
+   {
+    "id": "N2",
+    "title": "Đổi sang giàn nghiêng trên mái bằng",
+    "changes": [
+     {
+      "kind": "mounting",
+      "obstacle_id": null,
+      "new_height_m": null,
+      "mounting": "tilted_rack",
+      "budget_vnd": null,
+      "shift_kwh_year": null
+     }
+    ],
+    "evidence": "Mái đã đo 5,4 × 10 m, dốc 0° và kiểu hiện tại là flush; dữ liệu này đủ để thử biến thể tilted_rack trên chính mái bằng.",
+    "who": "Chủ nhà, đơn vị thiết kế và thợ lắp; cần người có chuyên môn kiểm tra kết cấu và cách neo giàn.",
+    "cost_low_vnd": 6000000.0,
+    "cost_high_vnd": 18000000.0,
+    "doubt": "Chưa có dữ liệu về nền mái, tải trọng, neo hoặc tải gió. Cần kiểm tra chống dột, thoát nước và giữ nguyên mọi khoảng lùi, khe hở an toàn."
+   },
+   {
+    "id": "N3",
+    "title": "Chuyển thận trọng khoảng 8 kWh mỗi tuần của giặt sấy sang trưa",
+    "changes": [
+     {
+      "kind": "load_shift",
+      "obstacle_id": null,
+      "new_height_m": null,
+      "mounting": null,
+      "budget_vnd": null,
+      "shift_kwh_year": 416.0
+     }
+    ],
+    "evidence": "Ổ đo tuần rồi ghi 12 số cho cả giặt và sấy; cô chấp nhận đổi khoảng 10 số mỗi tuần, nên mức 8 số mỗi tuần là giả định thận trọng. Máy có hẹn giờ.",
+    "who": "Chủ nhà tự cài hẹn giờ và đổi lịch giặt sấy.",
+    "cost_low_vnd": 0.0,
+    "cost_high_vnd": 300000.0,
+    "doubt": "Xác nhận 8 kWh mỗi tuần thực sự chuyển được vào 9h–15h, gồm những chu trình nào và người nhà vẫn lấy đồ ra phơi đúng giờ."
+   },
+   {
+    "id": "N4",
+    "title": "Tận dụng khoảng 10 kWh mỗi tuần của giặt sấy vào ban ngày",
+    "changes": [
+     {
+      "kind": "load_shift",
+      "obstacle_id": null,
+      "new_height_m": null,
+      "mounting": null,
+      "budget_vnd": null,
+      "shift_kwh_year": 520.0
+     }
+    ],
+    "evidence": "Mức 10 số mỗi tuần nằm trong giới hạn cô chấp nhận; máy có hẹn giờ và buổi trưa có người lấy đồ ra phơi, nên có cơ sở thử chuyển phần này sang ban ngày.",
+    "who": "Chủ nhà cài lịch máy và thống nhất giờ lấy đồ với người trong nhà.",
+    "cost_low_vnd": 0.0,
+    "cost_high_vnd": 300000.0,
+    "doubt": "Cần xác nhận mức 10 kWh mỗi tuần là ổn định quanh năm và không phát sinh nhu cầu chạy lại vào buổi tối."
+   },
+   {
+    "id": "N5",
+    "title": "Tháo c1 và đổi sang giàn nghiêng",
+    "changes": [
+     {
+      "kind": "remove_obstacle",
+      "obstacle_id": "c1",
+      "new_height_m": null,
+      "mounting": null,
+      "budget_vnd": null,
+      "shift_kwh_year": null
+     },
+     {
+      "kind": "mounting",
+      "obstacle_id": null,
+      "new_height_m": null,
+      "mounting": "tilted_rack",
+      "budget_vnd": null,
+      "shift_kwh_year": null
+     }
+    ],
+    "evidence": "Chảo c1 có dây đã cụt, đầu thu không còn sử dụng và chân cột có báo giá trám lỗ; mái đo được dốc 0° nên có thể thử kết hợp tháo c1 với tilted_rack.",
+    "who": "Chủ nhà, thợ cơ khí, thợ chống thấm và đơn vị lắp điện; chủ nhà duyệt tháo trước khi thi công.",
+    "cost_low_vnd": 6300000.0,
+    "cost_high_vnd": 18800000.0,
+    "doubt": "Xác nhận quyền tháo c1; kiểm tra chân cột, chống dột, tải trọng và lực gió của giàn, đồng thời không xâm phạm b1 và g1."
+   },
+   {
+    "id": "N6",
+    "title": "Tháo c1 và chuyển giặt sấy sang buổi trưa",
+    "changes": [
+     {
+      "kind": "remove_obstacle",
+      "obstacle_id": "c1",
+      "new_height_m": null,
+      "mounting": null,
+      "budget_vnd": null,
+      "shift_kwh_year": null
+     },
+     {
+      "kind": "load_shift",
+      "obstacle_id": null,
+      "new_height_m": null,
+      "mounting": null,
+      "budget_vnd": null,
+      "shift_kwh_year": 520.0
+     }
+    ],
+    "evidence": "C1 đã không còn đầu thu và dây đồng trục đã cụt; việc trám chân cột có báo giá. Ghi chép cũng xác nhận cô chấp nhận chuyển khoảng 10 số giặt sấy mỗi tuần.",
+    "who": "Chủ nhà xác nhận tháo c1 và đổi lịch; thợ cơ khí, thợ chống thấm thực hiện phần mái.",
+    "cost_low_vnd": 300000.0,
+    "cost_high_vnd": 1100000.0,
+    "doubt": "Kiểm tra quyền tháo và chống thấm tại chân c1; xác nhận mức 10 kWh mỗi tuần có thể chuyển ổn định sang 9h–15h."
+   },
+   {
+    "id": "N7",
+    "title": "Đổi giàn nghiêng kết hợp chuyển giặt sấy sang trưa",
+    "changes": [
+     {
+      "kind": "mounting",
+      "obstacle_id": null,
+      "new_height_m": null,
+      "mounting": "tilted_rack",
+      "budget_vnd": null,
+      "shift_kwh_year": null
+     },
+     {
+      "kind": "load_shift",
+      "obstacle_id": null,
+      "new_height_m": null,
+      "mounting": null,
+      "budget_vnd": null,
+      "shift_kwh_year": 520.0
+     }
+    ],
+    "evidence": "Mái phẳng 0° đang dùng flush, phù hợp để thử kiểu giàn khác; máy giặt sấy có hẹn giờ, ổ đo ghi 12 số mỗi tuần và cô chấp nhận đổi khoảng 10 số sang ban ngày.",
+    "who": "Chủ nhà, đơn vị thiết kế, thợ lắp giàn và người sử dụng máy giặt sấy.",
+    "cost_low_vnd": 6000000.0,
+    "cost_high_vnd": 18300000.0,
+    "doubt": "Cần kiểm tra tải trọng, neo hoặc ballast, gió, chống dột và thoát nước; đồng thời xác nhận lịch giặt sấy ban ngày thực hiện được."
+   },
+   {
+    "id": "N8",
+    "title": "Kết hợp tháo c1, giàn nghiêng và giặt sấy ban ngày",
+    "changes": [
+     {
+      "kind": "remove_obstacle",
+      "obstacle_id": "c1",
+      "new_height_m": null,
+      "mounting": null,
+      "budget_vnd": null,
+      "shift_kwh_year": null
+     },
+     {
+      "kind": "mounting",
+      "obstacle_id": null,
+      "new_height_m": null,
+      "mounting": "tilted_rack",
+      "budget_vnd": null,
+      "shift_kwh_year": null
+     },
+     {
+      "kind": "load_shift",
+      "obstacle_id": null,
+      "new_height_m": null,
+      "mounting": null,
+      "budget_vnd": null,
+      "shift_kwh_year": 520.0
+     }
+    ],
+    "evidence": "C1 có dấu hiệu không còn sử dụng và có phương án trám chân cột; mái đo được dốc 0°; máy giặt sấy có hẹn giờ và cô chấp nhận chuyển khoảng 10 số mỗi tuần.",
+    "who": "Chủ nhà, thợ cơ khí, thợ chống thấm, đơn vị thiết kế và thợ lắp; chủ nhà cần duyệt toàn bộ phương án.",
+    "cost_low_vnd": 6300000.0,
+    "cost_high_vnd": 18800000.0,
+    "doubt": "Tiền làm điện đã chốt 85 triệu; cần kiểm tra tổng cấu hình vẫn trong trần này, cùng tải trọng, neo, chống dột và gió. Không can thiệp b1 hoặc g1."
+   }
+  ],
+  "tested": [
+   {
+    "idea_id": "N1",
+    "status": "ok",
+    "reason": "",
+    "outcome": {
+     "panel_count": 9,
+     "peak_power_kwp": 5.22,
+     "annual_energy_kwh": 6766.5,
+     "shading_loss_pct": 0.01,
+     "investment_vnd": 62640000.0,
+     "annual_saving_vnd": 14880212.373661075,
+     "payback_years": 4.326372581753188,
+     "npv_vnd": 120557856.16897774
+    },
+    "delta_panels": 3,
+    "delta_energy_kwh": 2306.8,
+    "delta_saving_vnd": 2548253.1200456116,
+    "delta_npv_vnd": 13618930.801822022,
+    "net_low_vnd": 12818930.801822022,
+    "net_high_vnd": 13318930.801822022,
+    "moved_to": {}
+   },
+   {
+    "idea_id": "N2",
+    "status": "no_gain",
+    "reason": "",
+    "outcome": {
+     "panel_count": 4,
+     "peak_power_kwp": 2.32,
+     "annual_energy_kwh": 3042.7,
+     "shading_loss_pct": 0.0,
+     "investment_vnd": 31319999.999999996,
+     "annual_saving_vnd": 9977491.91694459,
+     "payback_years": 3.1984673170457953,
+     "npv_vnd": 94438609.3973177
+    },
+    "delta_panels": -2,
+    "delta_energy_kwh": -1417.0,
+    "delta_saving_vnd": -2354467.3366708737,
+    "delta_npv_vnd": -12500315.969838023,
+    "net_low_vnd": -30500315.969838023,
+    "net_high_vnd": -18500315.969838023,
+    "moved_to": {}
+   },
+   {
+    "idea_id": "N3",
+    "status": "ok",
+    "reason": "",
+    "outcome": {
+     "panel_count": 6,
+     "peak_power_kwp": 3.48,
+     "annual_energy_kwh": 4459.7,
+     "shading_loss_pct": 1.15,
+     "investment_vnd": 46980000.0,
+     "annual_saving_vnd": 13295866.645124856,
+     "payback_years": 3.594549691286876,
+     "npv_vnd": 119642930.77663532
+    },
+    "delta_panels": 0,
+    "delta_energy_kwh": 0.0,
+    "delta_saving_vnd": 963907.3915093932,
+    "delta_npv_vnd": 12704005.409479603,
+    "net_low_vnd": 12404005.409479603,
+    "net_high_vnd": 12704005.409479603,
+    "moved_to": {}
+   },
+   {
+    "idea_id": "N4",
+    "status": "ok",
+    "reason": "",
+    "outcome": {
+     "panel_count": 6,
+     "peak_power_kwp": 3.48,
+     "annual_energy_kwh": 4459.7,
+     "shading_loss_pct": 1.15,
+     "investment_vnd": 46980000.0,
+     "annual_saving_vnd": 13536843.493002204,
+     "payback_years": 3.52291173450529,
+     "npv_vnd": 122818932.12900522
+    },
+    "delta_panels": 0,
+    "delta_energy_kwh": 0.0,
+    "delta_saving_vnd": 1204884.239386741,
+    "delta_npv_vnd": 15880006.761849508,
+    "net_low_vnd": 15580006.761849508,
+    "net_high_vnd": 15880006.761849508,
+    "moved_to": {}
+   },
+   {
+    "idea_id": "N5",
+    "status": "ok",
+    "reason": "",
+    "outcome": {
+     "panel_count": 9,
+     "peak_power_kwp": 5.22,
+     "annual_energy_kwh": 6845.4,
+     "shading_loss_pct": 0.01,
+     "investment_vnd": 62640000.0,
+     "annual_saving_vnd": 14908288.119355232,
+     "payback_years": 4.318426738566744,
+     "npv_vnd": 120927885.93357497
+    },
+    "delta_panels": 3,
+    "delta_energy_kwh": 2385.7,
+    "delta_saving_vnd": 2576328.8657397684,
+    "delta_npv_vnd": 13988960.566419259,
+    "net_low_vnd": -4811039.433580741,
+    "net_high_vnd": 7688960.566419259,
+    "moved_to": {}
+   },
+   {
+    "idea_id": "N6",
+    "status": "ok",
+    "reason": "",
+    "outcome": {
+     "panel_count": 11,
+     "peak_power_kwp": 6.38,
+     "annual_energy_kwh": 8268.3,
+     "shading_loss_pct": 0.03,
+     "investment_vnd": 76560000.0,
+     "annual_saving_vnd": 18015611.41330334,
+     "payback_years": 4.348955967643164,
+     "npv_vnd": 145090613.78452957
+    },
+    "delta_panels": 5,
+    "delta_energy_kwh": 3808.5999999999995,
+    "delta_saving_vnd": 5683652.159687879,
+    "delta_npv_vnd": 38151688.41737385,
+    "net_low_vnd": 37051688.41737385,
+    "net_high_vnd": 37851688.41737385,
+    "moved_to": {}
+   },
+   {
+    "idea_id": "N7",
+    "status": "no_gain",
+    "reason": "",
+    "outcome": {
+     "panel_count": 4,
+     "peak_power_kwp": 2.32,
+     "annual_energy_kwh": 3042.7,
+     "shading_loss_pct": 0.0,
+     "investment_vnd": 31319999.999999996,
+     "annual_saving_vnd": 10925094.72826976,
+     "payback_years": 2.911357759701894,
+     "npv_vnd": 106927725.41318521
+    },
+    "delta_panels": -2,
+    "delta_energy_kwh": -1417.0,
+    "delta_saving_vnd": -1406864.5253457036,
+    "delta_npv_vnd": -11199.953970506787,
+    "net_low_vnd": -18311199.953970507,
+    "net_high_vnd": -6011199.953970507,
+    "moved_to": {}
+   },
+   {
+    "idea_id": "N8",
+    "status": "ok",
+    "reason": "",
+    "outcome": {
+     "panel_count": 9,
+     "peak_power_kwp": 5.22,
+     "annual_energy_kwh": 6845.4,
+     "shading_loss_pct": 0.01,
+     "investment_vnd": 62640000.0,
+     "annual_saving_vnd": 16581940.01547958,
+     "payback_years": 3.862353058365435,
+     "npv_vnd": 142986107.42791897
+    },
+    "delta_panels": 3,
+    "delta_energy_kwh": 2385.7,
+    "delta_saving_vnd": 4249980.761864116,
+    "delta_npv_vnd": 36047182.060763255,
+    "net_low_vnd": 17247182.060763255,
+    "net_high_vnd": 29747182.060763255,
+    "moved_to": {}
+   }
+  ],
+  "picks": [
+   {
+    "idea_id": "N6",
+    "pitch": "Tháo chảo thu không còn dùng, trám kín chân cột và hẹn giờ giặt sấy vào buổi trưa. Phương án này cho sản lượng cao nhất trong các lựa chọn đã tính, đạt 8.268 kWh/năm, với lợi ích ròng quy về hiện tại ước tính 37,1 triệu đ đến 37,9 triệu đ.",
+    "refs": [
+     "N6.changes",
+     "N6.hien_thi.san_luong_moi",
+     "N6.net_low_vnd",
+     "N6.net_high_vnd"
+    ]
+   }
+  ],
+  "questions": [
+   "Chảo thu hiện không còn dùng và chủ nhà có toàn quyền cho tháo, đúng không?",
+   "Thợ đã kiểm tra chân cột và chốt cách trám kín các lỗ bắt vít để tránh dột chưa?",
+   "Gia đình có thể duy trì chuyển khoảng 10 kWh giặt sấy mỗi tuần sang khung 9h–15h không?",
+   "Báo giá trọn gói, gồm lắp điện, tháo chảo và chống thấm, có nằm trong ngân sách đã chốt không?",
+   "Cô xác nhận c1 là tài sản nhà mình và có thể tháo hẳn, không còn dịch vụ nào sử dụng không?",
+   "Có kết quả kiểm tra tải trọng, điểm neo và lực gió cho giàn tilted_rack trên nền mái hiện hữu chưa?",
+   "85 triệu là trần tuyệt đối sau kỳ đóng học phí hay có khả năng điều chỉnh về sau?",
+   "12 số mỗi tuần của giặt và sấy phân bổ thế nào, và mức 8–10 số có thể chạy ổn định trong 9h–15h không?"
+  ],
+  "calls": 2,
+  "notice": "",
+  "elapsed_ms": 343347.0
+ }
+}

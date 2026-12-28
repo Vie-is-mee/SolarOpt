@@ -3,11 +3,13 @@ from __future__ import annotations
 import json
 import os
 import sqlite3
+import time
 from pathlib import Path
 from typing import Any
 from contextlib import contextmanager
 
 DB_PATH = Path(__file__).resolve().parent.parent / "solaropt.db"
+WHATIF_RESTART_ERROR = "Máy chủ vừa khởi động lại, việc này bị dừng giữa chừng. Bấm chạy lại."
 
 
 @contextmanager
@@ -88,6 +90,32 @@ def init_db() -> None:
         )
         """)
         conn.execute("CREATE INDEX IF NOT EXISTS studio_projects_owner_updated ON studio_projects(owner, updated_at DESC)")
+        conn.execute("""
+        CREATE TABLE IF NOT EXISTS whatif_jobs (
+            id TEXT PRIMARY KEY,
+            owner TEXT NOT NULL,
+            status TEXT NOT NULL,
+            ideas_done INTEGER NOT NULL DEFAULT 0,
+            ideas_total INTEGER NOT NULL DEFAULT 0,
+            report_json TEXT,
+            error TEXT NOT NULL DEFAULT '',
+            created_at REAL NOT NULL,
+            updated_at REAL NOT NULL
+        )
+        """)
+        conn.execute("CREATE INDEX IF NOT EXISTS whatif_jobs_owner_status ON whatif_jobs(owner, status)")
+        conn.execute("CREATE INDEX IF NOT EXISTS whatif_jobs_created ON whatif_jobs(created_at)")
+        conn.execute(
+            "CREATE TABLE IF NOT EXISTS whatif_daily_calls ("
+            "day TEXT PRIMARY KEY, "
+            "calls INTEGER NOT NULL DEFAULT 0)"
+        )
+        # Mark in-flight background jobs as failed after a process restart.
+        conn.execute(
+            "UPDATE whatif_jobs SET status='failed', error=?, updated_at=? "
+            "WHERE status IN ('queued', 'thinking', 'computing', 'choosing')",
+            (WHATIF_RESTART_ERROR, time.time()),
+        )
         conn.commit()
 
 

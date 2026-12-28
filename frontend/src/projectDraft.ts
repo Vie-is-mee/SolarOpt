@@ -12,7 +12,8 @@ import {outerRoof} from './editorGeometry'
 export type Snapshot = {config: Config; obstacles: Obstacle[]; panel: Panel; objective: Objective}
 export type DesignState = {result: Design; key: string; snapshot: Snapshot}
 export type SavedElectrical = {result: Electrical; key: string}
-export type RoofInputs={measured:RoofMeasurements;panelMass:number|null}
+/** `works`: what must be done on the real roof before this drawing is true (chosen in "Nếu mà"). */
+export type RoofInputs={measured:RoofMeasurements;panelMass:number|null;works?:string[]}
 export type DraftExtras = {
   roof: RoofInputs
   economics: Economics
@@ -594,7 +595,8 @@ export function readRoof(raw:unknown):RoofInputs{
       :isFiniteNum(v)&&v>=min!&&v<=max!&&(field!=='slab_year'||Number.isInteger(v))
     if(valid||v===null||field==='purlin_shape'&&v==='wood')Object.assign(measured,{[field]:v})
   }
-  return {measured,panelMass:nullableNum(roof.panelMass,null,1,100)}
+  const works=Array.isArray(roof.works)?roof.works.filter((w):w is string=>typeof w==='string'&&!!w.trim()).slice(0,12).map(w=>w.slice(0,220)):[]
+  return {measured,panelMass:nullableNum(roof.panelMass,null,1,100),...(works.length?{works}:{})}
 }
 
 export function readDraft(stored: unknown, defaults: DraftDefaults): DraftState {

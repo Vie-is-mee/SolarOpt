@@ -1,0 +1,489 @@
+{
+ "case": "Xưởng in · Biên Hòa",
+ "score": {
+  "picks": 1,
+  "valid": 1,
+  "invalid": 0,
+  "value_vnd": 224248483,
+  "best_possible_vnd": 224248483,
+  "share_of_best": 1.0
+ },
+ "calls": [
+  {
+   "key": "90bba3db26507e3b8f7129ee",
+   "usage": {
+    "prompt_tokens": 3169,
+    "completion_tokens": 17847,
+    "total_tokens": 21016,
+    "completion_tokens_details": {
+     "reasoning_tokens": 15538
+    }
+   },
+   "seconds": 338.5
+  },
+  {
+   "key": "000f32d118c72d326aa22bbb",
+   "usage": {
+    "prompt_tokens": 4617,
+    "completion_tokens": 482,
+    "total_tokens": 5099,
+    "completion_tokens_details": {
+     "reasoning_tokens": 151
+    }
+   },
+   "seconds": 20.7
+  }
+ ],
+ "report": {
+  "mode": "llm",
+  "model": "gpt-6.2-sol",
+  "base": {
+   "panel_count": 1,
+   "peak_power_kwp": 0.58,
+   "annual_energy_kwh": 747.0,
+   "shading_loss_pct": 7.06,
+   "investment_vnd": 5800000.0,
+   "annual_saving_vnd": 1809161.0662961132,
+   "payback_years": 5.928577805326402,
+   "npv_vnd": 16769996.525830328
+  },
+  "ideas": [
+   {
+    "id": "N1",
+    "title": "Tháo mái che tum thang cũ sau khi xác nhận lối thoát thay thế",
+    "changes": [
+     {
+      "kind": "remove_obstacle",
+      "obstacle_id": "s",
+      "new_height_m": null,
+      "mounting": null,
+      "budget_vnd": null,
+      "shift_kwh_year": null
+     }
+    ],
+    "evidence": "Ghi chép nêu sàn thang cũ đã bịt, thang ngoài đầu hồi đã nghiệm thu; hợp đồng tháng tới đã có mục phá cụm bốn vách và giám đốc đã ký, kèm khoản chống thấm sớm.",
+    "who": "Giám đốc công ty, đội phá dỡ/chống thấm và người phụ trách PCCC",
+    "cost_low_vnd": 2000000.0,
+    "cost_high_vnd": 5000000.0,
+    "doubt": "Đối chiếu id s với đúng cụm cũ và cập nhật hồ sơ PCCC trước khi tháo; phải giữ nguyên lối thoát đã nghiệm thu, khoảng cách và vùng an toàn."
+   },
+   {
+    "id": "N2",
+    "title": "Đặt pin trên nóc kho phụ bê tông nếu đủ khoảng lùi",
+    "changes": [
+     {
+      "kind": "panels_on_top",
+      "obstacle_id": "k",
+      "new_height_m": null,
+      "mounting": null,
+      "budget_vnd": null,
+      "shift_kwh_year": null
+     }
+    ],
+    "evidence": "Kho phụ có nắp bê tông phẳng, thang bảo trì riêng; kỹ sư kết cấu đã ký tải pin và ray trên nắp, đồng thời đã dự toán lan can và kéo cáp.",
+    "who": "Công ty, kỹ sư kết cấu và đội điện/cơ khí lắp đặt",
+    "cost_low_vnd": 3000000.0,
+    "cost_high_vnd": 8000000.0,
+    "doubt": "Kiểm tra kích thước hữu dụng, tải gió và điểm neo, chống thấm, lan can cùng thang bảo trì; tấm và ray không được vượt khoảng lùi hoặc cản vùng PCCC."
+   },
+   {
+    "id": "N3",
+    "title": "Kết hợp tháo tum cũ và khai thác nóc kho phụ",
+    "changes": [
+     {
+      "kind": "remove_obstacle",
+      "obstacle_id": "s",
+      "new_height_m": null,
+      "mounting": null,
+      "budget_vnd": null,
+      "shift_kwh_year": null
+     },
+     {
+      "kind": "panels_on_top",
+      "obstacle_id": "k",
+      "new_height_m": null,
+      "mounting": null,
+      "budget_vnd": null,
+      "shift_kwh_year": null
+     }
+    ],
+    "evidence": "Cụm tum cũ có lịch phá dỡ đã được giám đốc ký và kho phụ có nắp bê tông được kỹ sư kết cấu xác nhận tải pin, ray; hai thay đổi có thể triển khai trong cùng đợt thi công.",
+    "who": "Giám đốc công ty, kỹ sư kết cấu, đội phá dỡ/chống thấm và đội điện",
+    "cost_low_vnd": 5000000.0,
+    "cost_high_vnd": 12000000.0,
+    "doubt": "Xác nhận s là cụm không còn giữ vai trò lối thoát; đồng thời kiểm tra k đủ khoảng hở, lan can, chống thấm và không làm thay đổi hành lang PCCC."
+   },
+   {
+    "id": "N4",
+    "title": "Chạy kịch bản giàn nghiêng trên phần mái được phép",
+    "changes": [
+     {
+      "kind": "mounting",
+      "obstacle_id": null,
+      "new_height_m": null,
+      "mounting": "tilted_rack",
+      "budget_vnd": null,
+      "shift_kwh_year": null
+     }
+    ],
+    "evidence": "Mặt mái base được đo dốc 0° và hiện dùng flush; khách ưu tiên sản lượng cao nhất nên có cơ sở để SolarOpt so sánh thêm phương án giàn nghiêng.",
+    "who": "Công ty, kỹ sư kết cấu và đơn vị thiết kế/lắp đặt điện mặt trời",
+    "cost_low_vnd": 5000000.0,
+    "cost_high_vnd": 15000000.0,
+    "doubt": "Cần kiểm tra tải gió, neo hoặc ballast, bóng đổ, chống thấm và lối bảo trì; phải giữ nguyên khoảng lùi, khe hở, lối thoát, vùng PCCC và không che ô sáng g."
+   },
+   {
+    "id": "N5",
+    "title": "Sau khi tháo tum cũ, thử giàn nghiêng trên mái bằng",
+    "changes": [
+     {
+      "kind": "remove_obstacle",
+      "obstacle_id": "s",
+      "new_height_m": null,
+      "mounting": null,
+      "budget_vnd": null,
+      "shift_kwh_year": null
+     },
+     {
+      "kind": "mounting",
+      "obstacle_id": null,
+      "new_height_m": null,
+      "mounting": "tilted_rack",
+      "budget_vnd": null,
+      "shift_kwh_year": null
+     }
+    ],
+    "evidence": "Cụm tum cũ đã có kế hoạch phá dỡ được ký, còn mái base là mặt phẳng dốc 0°; có thể chạy riêng kịch bản giàn nghiêng sau khi hoàn thiện chống thấm.",
+    "who": "Giám đốc công ty, đội phá dỡ/chống thấm, kỹ sư kết cấu và đội điện",
+    "cost_low_vnd": 7000000.0,
+    "cost_high_vnd": 18000000.0,
+    "doubt": "Phải xác nhận s không còn là lối thoát bắt buộc, cập nhật hồ sơ PCCC và kiểm tra tải gió, chống thấm; không được che g hoặc đụng h, q."
+   },
+   {
+    "id": "N6",
+    "title": "Đặt pin trên kho phụ với giàn nghiêng",
+    "changes": [
+     {
+      "kind": "panels_on_top",
+      "obstacle_id": "k",
+      "new_height_m": null,
+      "mounting": null,
+      "budget_vnd": null,
+      "shift_kwh_year": null
+     },
+     {
+      "kind": "mounting",
+      "obstacle_id": null,
+      "new_height_m": null,
+      "mounting": "tilted_rack",
+      "budget_vnd": null,
+      "shift_kwh_year": null
+     }
+    ],
+    "evidence": "Nắp kho k phẳng, có thang bảo trì và đã được kỹ sư kết cấu ký tải pin cùng ray; mái tổng thể phẳng nên phù hợp để so sánh thêm kiểu giàn nghiêng.",
+    "who": "Công ty, kỹ sư kết cấu và đơn vị thiết kế/lắp đặt",
+    "cost_low_vnd": 8000000.0,
+    "cost_high_vnd": 20000000.0,
+    "doubt": "Cần kiểm tra chiều cao, tải gió, neo hoặc ballast, lan can, chống thấm và khoảng hở bảo trì trên k; giữ nguyên mọi setback, khe PCCC và không cản thang."
+   },
+   {
+    "id": "N7",
+    "title": "Kịch bản kết hợp ba thay đổi có điều kiện",
+    "changes": [
+     {
+      "kind": "remove_obstacle",
+      "obstacle_id": "s",
+      "new_height_m": null,
+      "mounting": null,
+      "budget_vnd": null,
+      "shift_kwh_year": null
+     },
+     {
+      "kind": "panels_on_top",
+      "obstacle_id": "k",
+      "new_height_m": null,
+      "mounting": null,
+      "budget_vnd": null,
+      "shift_kwh_year": null
+     },
+     {
+      "kind": "mounting",
+      "obstacle_id": null,
+      "new_height_m": null,
+      "mounting": "tilted_rack",
+      "budget_vnd": null,
+      "shift_kwh_year": null
+     }
+    ],
+    "evidence": "Phá cụm tum cũ đã có hợp đồng, nóc kho phụ đã có xác nhận tải kết cấu, còn mái base phẳng và khách ưu tiên sản lượng cao nhất; ba thay đổi có thể đánh giá trong một phương án tổng hợp.",
+    "who": "Giám đốc công ty, kỹ sư kết cấu/PCCC, đội chống thấm và đội điện",
+    "cost_low_vnd": 10000000.0,
+    "cost_high_vnd": 25000000.0,
+    "doubt": "Chỉ chạy sau khi xác nhận s là cụm cũ không còn cần thiết, hồ sơ PCCC được cập nhật và k đủ vùng an toàn; không che g, không can thiệp h hoặc q."
+   },
+   {
+    "id": "N8",
+    "title": "Hẹn giờ phụ tải phụ trợ vào 9h–15h, không đổi ca",
+    "changes": [
+     {
+      "kind": "load_shift",
+      "obstacle_id": null,
+      "new_height_m": null,
+      "mounting": null,
+      "budget_vnd": null,
+      "shift_kwh_year": 600.0
+     }
+    ],
+    "evidence": "Hóa đơn khoảng 2.380 kWh/tháng và tỷ lệ dùng ban ngày là 63%; ghi chép chỉ loại trừ đổi ca vì giờ xe lấy hàng, chưa loại trừ việc hẹn giờ phụ tải phụ trợ.",
+    "who": "Quản đốc, kế toán năng lượng và người vận hành thiết bị",
+    "cost_low_vnd": 0.0,
+    "cost_high_vnd": 800000.0,
+    "doubt": "Chưa có bảng phụ tải theo giờ; cần xác định tải phụ trợ thực tế có thể hẹn giờ mà không ảnh hưởng chất lượng in, máy đang vận hành hoặc giờ xe lấy hàng."
+   },
+   {
+    "id": "N9",
+    "title": "Hạ trần vốn mô phỏng cho gói điện mái nếu được duyệt",
+    "changes": [
+     {
+      "kind": "budget",
+      "obstacle_id": null,
+      "new_height_m": null,
+      "mounting": null,
+      "budget_vnd": 80000000.0,
+      "shift_kwh_year": null
+     }
+    ],
+    "evidence": "Diện tích khả dụng được ghi nhận hạn chế, trong khi trần trọn gói là 190 triệu đồng và suất đầu tư tham chiếu là 10 triệu đồng/kWp; có cơ sở chạy thêm kịch bản trần thấp hơn.",
+    "who": "Giám đốc và kế toán công ty",
+    "cost_low_vnd": 0.0,
+    "cost_high_vnd": 0.0,
+    "doubt": "Ghi chép nói khoản làm mái đã chốt theo biên bản; chỉ dùng kịch bản này khi được phê duyệt điều chỉnh, nếu không thì giữ trần vốn hiện hành."
+   }
+  ],
+  "tested": [
+   {
+    "idea_id": "N1",
+    "status": "ok",
+    "reason": "",
+    "outcome": {
+     "panel_count": 14,
+     "peak_power_kwp": 8.12,
+     "annual_energy_kwh": 10480.2,
+     "shading_loss_pct": 6.87,
+     "investment_vnd": 81199999.99999999,
+     "annual_saving_vnd": 23727960.545826185,
+     "payback_years": 6.084632560160042,
+     "npv_vnd": 213688559.523753
+    },
+    "delta_panels": 13,
+    "delta_energy_kwh": 9733.2,
+    "delta_saving_vnd": 21918799.479530074,
+    "delta_npv_vnd": 196918562.99792266,
+    "net_low_vnd": 191918562.99792266,
+    "net_high_vnd": 194918562.99792266,
+    "moved_to": {}
+   },
+   {
+    "idea_id": "N2",
+    "status": "ok",
+    "reason": "",
+    "outcome": {
+     "panel_count": 3,
+     "peak_power_kwp": 1.74,
+     "annual_energy_kwh": 2376.7,
+     "shading_loss_pct": 1.43,
+     "investment_vnd": 17400000.0,
+     "annual_saving_vnd": 5731791.069582304,
+     "payback_years": 5.6083354718587675,
+     "npv_vnd": 54320674.49338282
+    },
+    "delta_panels": 2,
+    "delta_energy_kwh": 1629.6999999999998,
+    "delta_saving_vnd": 3922630.003286191,
+    "delta_npv_vnd": 37550677.96755249,
+    "net_low_vnd": 29550677.96755249,
+    "net_high_vnd": 34550677.96755249,
+    "moved_to": {}
+   },
+   {
+    "idea_id": "N3",
+    "status": "ok",
+    "reason": "",
+    "outcome": {
+     "panel_count": 16,
+     "peak_power_kwp": 9.28,
+     "annual_energy_kwh": 12088.4,
+     "shading_loss_pct": 6.0,
+     "investment_vnd": 92800000.0,
+     "annual_saving_vnd": 27254469.216211032,
+     "payback_years": 6.040648979073037,
+     "npv_vnd": 246018479.14842278
+    },
+    "delta_panels": 15,
+    "delta_energy_kwh": 11341.4,
+    "delta_saving_vnd": 25445308.14991492,
+    "delta_npv_vnd": 229248482.62259245,
+    "net_low_vnd": 217248482.62259245,
+    "net_high_vnd": 224248482.62259245,
+    "moved_to": {}
+   },
+   {
+    "idea_id": "N4",
+    "status": "ok",
+    "reason": "",
+    "outcome": {
+     "panel_count": 1,
+     "peak_power_kwp": 0.58,
+     "annual_energy_kwh": 756.2,
+     "shading_loss_pct": 7.06,
+     "investment_vnd": 5800000.0,
+     "annual_saving_vnd": 1831442.568049692,
+     "payback_years": 5.8580547390726885,
+     "npv_vnd": 17063659.92264851
+    },
+    "delta_panels": 0,
+    "delta_energy_kwh": 9.200000000000045,
+    "delta_saving_vnd": 22281.501753578894,
+    "delta_npv_vnd": 293663.39681818336,
+    "net_low_vnd": -14706336.603181817,
+    "net_high_vnd": -4706336.603181817,
+    "moved_to": {}
+   },
+   {
+    "idea_id": "N5",
+    "status": "ok",
+    "reason": "",
+    "outcome": {
+     "panel_count": 12,
+     "peak_power_kwp": 6.96,
+     "annual_energy_kwh": 9146.4,
+     "shading_loss_pct": 6.32,
+     "investment_vnd": 69600000.0,
+     "annual_saving_vnd": 20801555.09783287,
+     "payback_years": 5.966767651913834,
+     "npv_vnd": 189267817.326979
+    },
+    "delta_panels": 11,
+    "delta_energy_kwh": 8399.4,
+    "delta_saving_vnd": 18992394.031536758,
+    "delta_npv_vnd": 172497820.80114868,
+    "net_low_vnd": 154497820.80114868,
+    "net_high_vnd": 165497820.80114868,
+    "moved_to": {}
+   },
+   {
+    "idea_id": "N6",
+    "status": "ok",
+    "reason": "",
+    "outcome": {
+     "panel_count": 2,
+     "peak_power_kwp": 1.16,
+     "annual_energy_kwh": 1569.8,
+     "shading_loss_pct": 3.53,
+     "investment_vnd": 11600000.0,
+     "annual_saving_vnd": 3801902.331822807,
+     "payback_years": 5.650017861053428,
+     "npv_vnd": 35959524.08196703
+    },
+    "delta_panels": 1,
+    "delta_energy_kwh": 822.8,
+    "delta_saving_vnd": 1992741.2655266938,
+    "delta_npv_vnd": 19189527.556136705,
+    "net_low_vnd": -810472.443863295,
+    "net_high_vnd": 11189527.556136705,
+    "moved_to": {}
+   },
+   {
+    "idea_id": "N7",
+    "status": "ok",
+    "reason": "",
+    "outcome": {
+     "panel_count": 14,
+     "peak_power_kwp": 8.12,
+     "annual_energy_kwh": 10773.7,
+     "shading_loss_pct": 5.42,
+     "investment_vnd": 81199999.99999999,
+     "annual_saving_vnd": 24370795.720010255,
+     "payback_years": 5.9247514911017145,
+     "npv_vnd": 222160931.0421932
+    },
+    "delta_panels": 13,
+    "delta_energy_kwh": 10026.7,
+    "delta_saving_vnd": 22561634.653714143,
+    "delta_npv_vnd": 205390934.51636288,
+    "net_low_vnd": 180390934.51636288,
+    "net_high_vnd": 195390934.51636288,
+    "moved_to": {}
+   },
+   {
+    "idea_id": "N8",
+    "status": "ok",
+    "reason": "",
+    "outcome": {
+     "panel_count": 1,
+     "peak_power_kwp": 0.58,
+     "annual_energy_kwh": 747.0,
+     "shading_loss_pct": 7.06,
+     "investment_vnd": 5800000.0,
+     "annual_saving_vnd": 1858966.1071890073,
+     "payback_years": 5.427714755930047,
+     "npv_vnd": 17426411.77328672
+    },
+    "delta_panels": 0,
+    "delta_energy_kwh": 0.0,
+    "delta_saving_vnd": 49805.04089289415,
+    "delta_npv_vnd": 656415.2474563904,
+    "net_low_vnd": -143584.7525436096,
+    "net_high_vnd": 656415.2474563904,
+    "moved_to": {}
+   },
+   {
+    "idea_id": "N9",
+    "status": "no_gain",
+    "reason": "",
+    "outcome": {
+     "panel_count": 1,
+     "peak_power_kwp": 0.58,
+     "annual_energy_kwh": 747.0,
+     "shading_loss_pct": 7.06,
+     "investment_vnd": 5800000.0,
+     "annual_saving_vnd": 1809161.0662961132,
+     "payback_years": 5.928577805326402,
+     "npv_vnd": 16769996.525830328
+    },
+    "delta_panels": 0,
+    "delta_energy_kwh": 0.0,
+    "delta_saving_vnd": 0.0,
+    "delta_npv_vnd": 0.0,
+    "net_low_vnd": 0.0,
+    "net_high_vnd": 0.0,
+    "moved_to": {}
+   }
+  ],
+  "picks": [
+   {
+    "idea_id": "N3",
+    "pitch": "Nếu bộ phận PCCC xác nhận tum cũ không còn cần cho lối thoát hiểm và nóc kho phụ đủ điều kiện lắp đặt, nên tháo tum và lắp thêm pin trên nóc kho trong cùng đợt thi công. Phương án này cho sản lượng cao nhất trong các phương án đã tính, dự kiến đạt 12.088 kWh/năm, với lợi ích ròng quy về hiện tại là 217,2 triệu đ đến 224,2 triệu đ.",
+    "refs": [
+     "N3.hien_thi.san_luong_moi",
+     "N3.hien_thi.loi_rong_npv",
+     "N3.net_low_vnd",
+     "N3.net_high_vnd"
+    ]
+   }
+  ],
+  "questions": [
+   "Bộ phận PCCC đã xác nhận đúng cụm tum cần tháo, lối thoát đã nghiệm thu được giữ nguyên và hồ sơ được cập nhật trước khi tháo chưa?",
+   "Nóc kho phụ có đủ khoảng lùi, lan can và lối bảo trì mà không lấn hành lang PCCC không?",
+   "Ai sẽ nghiệm thu chống thấm sau khi tháo tum và sau khi lắp ray trên nóc kho?",
+   "Giám đốc đã chốt ngân sách và lịch phối hợp giữa đội phá dỡ, đội chống thấm và đội lắp điện chưa?",
+   "Id s có đúng là cụm mái che tum cũ đã bịt sàn, và hồ sơ PCCC đã chuyển lối thoát sang thang ngoài đầu hồi chưa?",
+   "Kỹ sư kết cấu đã xác nhận tải gió, điểm neo, chống thấm và khoảng lùi cho pin trên nóc k chưa?",
+   "Nắp kho k có yêu cầu lan can hoặc vùng bảo trì nào ngoài dự toán 3 triệu đồng không?",
+   "Ô sáng g cần giữ nguyên toàn bộ mặt kính và lối bảo trì hay chỉ không được che?"
+  ],
+  "calls": 2,
+  "notice": "",
+  "elapsed_ms": 35414.0
+ }
+}

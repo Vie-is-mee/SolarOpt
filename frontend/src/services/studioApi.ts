@@ -16,7 +16,7 @@ async function request<T>(path:string,body?:unknown,signal?:AbortSignal,waitMs=1
   if(response.status===401&&typeof window!=='undefined')window.dispatchEvent(new CustomEvent('solaropt-auth-required',{detail:identity}))
   // Quota: 402 opens the plan dialog; billable calls refresh the usage meter.
   if(typeof window!=='undefined'){if(response.status===402)window.dispatchEvent(new Event('solaropt-quota'));else if(response.ok&&/^\/api\/(design\/(generate|repair|robust-audit)|vision\/analyze|advisor\/propose)/.test(path))window.dispatchEvent(new Event('solaropt-usage'))}
-  if(!response.ok){let detail='';try{const data=await response.json();detail=typeof data.detail==='string'?data.detail:JSON.stringify(data.detail)}catch{}throw new Error(detail||`Yêu cầu chưa thành công (${response.status}).`)}
+  if(!response.ok){let detail='';try{const data=await response.json();detail=typeof data.detail==='string'?data.detail:JSON.stringify(data.detail)}catch{}throw Object.assign(new Error(detail||`Yêu cầu chưa thành công (${response.status}).`),{status:response.status})}
   return response.json()
 }
 export const studioApi={
@@ -44,6 +44,10 @@ export const studioApi={
   siteReview:(body:{config:Config;panel:Panel;obstacles:import('../studioTypes').Obstacle[];design:Design|null;survey:import('../siteSurvey').SiteSurvey|null;panel_mass_kg:number|null;panel_rear_load_pa:number|null;customer_type:string;sell_surplus:boolean;ac_kw:number|null;input_kind:string;today:string})=>request<import('../siteSurvey').SiteReview>('/api/site/review',body),
   advisorStatus:()=>request<{llm:boolean;model:string;provider:string}>('/api/advisor/status'),
   propose:(body:{config:Config;panel:Panel;obstacles:Obstacle[];need:import('../advisorTypes').Need;customer:import('../advisorTypes').Customer;feedback:string[];previous:import('../advisorTypes').Proposal|null;demo?:boolean})=>request<import('../advisorTypes').Proposal>('/api/advisor/propose',body,undefined,150_000),
+  whatIfStatus:()=>request<{llm:boolean;left_today:number;signed_in:boolean}>('/api/whatif/status'),
+  startWhatIf:(body:{request:{config:Config;panel:Panel;obstacles:Obstacle[];need:import('../advisorTypes').Need;customer:import('../advisorTypes').Customer};field_notes:string})=>request<import('../whatIf').Job>('/api/whatif/jobs',body),
+  whatIf:(id:string)=>request<import('../whatIf').Job>(`/api/whatif/jobs/${encodeURIComponent(id)}`),
+  cancelWhatIf:(id:string)=>request<import('../whatIf').Job>(`/api/whatif/jobs/${encodeURIComponent(id)}/cancel`,{}),
   chat:(body:{messages:{role:'user'|'assistant';content:string}[];config:Config;panel:Panel;obstacles:Obstacle[];design:Design|null;economics:Record<string,number|string|null>;step:number;demo:boolean})=>request<import('../assistantTypes').AssistantReply>('/api/assistant/chat',body,undefined,120_000),
   history:()=>request<Version[]>('/api/history'),
   versions:(name:string)=>request<Version[]>(`/api/projects/${encodeURIComponent(name)}/versions`),
