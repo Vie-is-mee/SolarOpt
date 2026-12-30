@@ -2,6 +2,8 @@ import {useId} from 'react'
 import type {CalibrationRecord,Config,Design,Obstacle,Objective,Panel,Point,Scene,Stress,Verification} from '../studioTypes'
 import {CAPEX_LABEL,calculateEconomics,type Economics} from '../economics'
 import {ScenarioTable,scenarioSummary} from './ScenarioTable'
+import {BatteryPanel} from './BatteryPanel'
+import {SingleLineDiagram} from './SingleLineDiagram'
 import {LOSS_ITEMS} from '../yieldLosses'
 import {LOAD_PROFILES} from '../loadProfiles'
 import {footprint,outerRoof} from '../editorGeometry'
@@ -124,7 +126,7 @@ export function ProjectReport(p:ReportProps){
   p.strength&&p.strength.verdict!=='unknown'?`Sức chịu của mái: ${strengthWord(p.strength).toLowerCase()}${p.strength.max_panels!=null?`, chịu được khoảng ${p.strength.max_panels} tấm`:''}.`:'Chưa có số đo xà gồ hoặc sàn nên chưa kiểm tra được sức chịu của mái.',
   checks.length?`Kiểm tra tự động: ${passed}/${checks.length} điều kiện đạt.`:'Chưa chạy kiểm tra tự động.',
  ].join(' '):'Chưa có phương án bố trí. Báo cáo chỉ gồm dữ liệu đầu vào.'
- const rows=econ?econ.rows.filter(r=>r.year<=3||r.year%5===0||r.year===economics.replacement_year||r.year===econ.rows.length-1):[]
+  const rows=econ?econ.rows.filter(r=>r.year<=3||r.year%5===0||r.year===economics.replacement_year||r.batteryReplacement>0||r.year===econ.rows.length-1):[]
 
  let part=0;const no=(name:string)=>`${String(++part).padStart(2,'0')} · ${name}`,st=p.strength&&p.strength.verdict!=='unknown'?p.strength:null
  return <div className="project-report">
@@ -248,7 +250,7 @@ export function ProjectReport(p:ReportProps){
        <tr className="sub"><td>Dự phòng {num(E.contingency_pct??0,1)}%</td><td className="num">{vnd(econ.contingency)}</td></tr>
        <tr className="sub"><td>Lãi đơn vị lắp đặt {num(E.markup_pct??0,1)}%</td><td className="num">{vnd(econ.profit)}</td></tr>
        <tr className="sub"><td>Thuế {num(E.vat_pct??0,1)}%</td><td className="num">{vnd(econ.tax)}</td></tr>
-      </>}</tbody><tfoot><tr><td>Tổng đầu tư</td><td className="num">{vnd(econ.total)}</td></tr></tfoot></table>
+       </>}{econ.battery.status==='ok'&&<tr><td>Pin lưu trữ {num(econ.battery.kwh,1)} kWh (đã gồm thuế)</td><td className="num">{vnd(econ.battery.capex??0)}</td></tr>}</tbody><tfoot><tr><td>Tổng đầu tư</td><td className="num">{vnd(econ.total)}</td></tr></tfoot></table>
       <table className="rp-table"><caption>Giả định kinh tế</caption><tbody>
        <tr><th>Giá điện tránh mua</th><td>{num(E.buy_price??0)} đ/kWh · tăng {num(E.price_growth_pct??0,1)}%/năm</td></tr>
        <tr><th>Dùng tại chỗ</th><td>{num(E.self_use_pct??0)}% · điện dư {num(E.sell_price??0)} đ/kWh</td></tr>
@@ -259,10 +261,11 @@ export function ProjectReport(p:ReportProps){
        <tr><th>Chiết khấu</th><td>{num(E.discount_pct??0,1)}%/năm · {economics.years} năm</td></tr>
       </tbody></table>
      </div>
-     <p className="rp-note">Nguồn giá: {E.source}</p>
+      <BatteryPanel value={economics} design={design} latitude={config.latitude} print/>
+      <p className="rp-note">Nguồn giá: {E.source}</p>
      <table className="rp-table rp-data rp-keep"><caption>Dòng tiền rút gọn (triệu đồng)</caption>
-      <thead><tr><th>Năm</th><th className="num">Điện năng (kWh)</th><th className="num">Tiết kiệm</th><th className="num">Bán điện dư</th><th className="num">Vận hành</th><th className="num">Trả nợ</th><th className="num">Ròng</th><th className="num">Lũy kế</th></tr></thead>
-      <tbody>{rows.map(r=><tr key={r.year}><td>{r.year}</td><td className="num">{num(r.energy)}</td><td className="num">{num(r.saving/1e6,1)}</td><td className="num">{num(r.exportRevenue/1e6,1)}</td><td className="num">{num((r.maintenance+r.replacement)/1e6,1)}</td><td className="num">{num(r.debt/1e6,1)}</td><td className={'num'+(r.net<0?' neg':'')}>{num(r.net/1e6,1)}</td><td className={'num'+(r.cumulative<0?' neg':'')}>{num(r.cumulative/1e6,1)}</td></tr>)}</tbody></table>
+       <thead><tr><th>Năm</th><th className="num">Điện năng (kWh)</th><th className="num">Tiết kiệm</th><th className="num">Bán điện dư</th>{econ.battery.status==='ok'&&<><th className="num">Tiết kiệm pin</th><th className="num">Thay pin</th></>}<th className="num">Vận hành</th><th className="num">Trả nợ</th><th className="num">Ròng</th><th className="num">Lũy kế</th></tr></thead>
+       <tbody>{rows.map(r=><tr key={r.year}><td>{r.year}</td><td className="num">{num(r.energy)}</td><td className="num">{num(r.saving/1e6,1)}</td><td className="num">{num(r.exportRevenue/1e6,1)}</td>{econ.battery.status==='ok'&&<><td className="num">{num(r.batterySaving/1e6,1)}</td><td className="num">{num(r.batteryReplacement/1e6,1)}</td></>}<td className="num">{num((r.maintenance+r.replacement)/1e6,1)}</td><td className="num">{num(r.debt/1e6,1)}</td><td className={'num'+(r.net<0?' neg':'')}>{num(r.net/1e6,1)}</td><td className={'num'+(r.cumulative<0?' neg':'')}>{num(r.cumulative/1e6,1)}</td></tr>)}</tbody></table>
     </>:<div className="rp-empty"><h3>Chưa đủ số liệu để tính hiệu quả kinh tế</h3><p>Nhập ở bước Phương án các mục còn thiếu: {econ?.missing.join(', ')}. Báo cáo không tự giả định giá thiết bị hay giá điện.</p></div>}
    </Sheet>
 
@@ -277,7 +280,11 @@ export function ProjectReport(p:ReportProps){
     <ul className="rp-list">{p.electrical.assumptions.map((a,i)=><li key={i}>{a}</li>)}</ul>
    </Sheet>}
 
-   {p.siteReview&&<Sheet title="Hiện trường, an toàn và pháp lý" eyebrow={no('Hiện trường')} project={project}>
+    {p.electrical&&<Sheet title="Sơ đồ điện một sợi" eyebrow={no('Bản vẽ điện')} project={project}>
+     <SingleLineDiagram electrical={p.electrical} project={project} print/>
+    </Sheet>}
+
+    {p.siteReview&&<Sheet title="Hiện trường, an toàn và pháp lý" eyebrow={no('Hiện trường')} project={project}>
     <div className="rp-kpis"><Kpi label="Tải thêm lên mái" value={num(p.siteReview.dead_load_kg_m2,1)} unit="kg/m²" note={`tổng ${num(p.siteReview.array_mass_kg)} kg`}/><Kpi label="Vùng gió" value={p.siteReview.mounting.wind_zone+(p.siteReview.mounting.zone_assumed?' (tạm)':'')} note={`chân đỡ ${num(p.siteReview.mounting.foot_spacing_center_m,1)} / ${num(p.siteReview.mounting.foot_spacing_edge_m,1)} m`}/><Kpi label="Ăn mòn" value={p.siteReview.mounting.corrosion_class} note={p.siteReview.mounting.rail_spec}/></div>
     <p className="rp-note"><strong>Thủ tục:</strong> {p.siteReview.legal_path}.{p.siteSurvey?'':' Chưa nhập khảo sát hiện trường: các mục dưới coi câu trả lời là chưa biết.'}</p>
     {p.siteReview.sections.map(sec=><table key={sec.id} className="rp-table rp-data"><caption>{sec.title}</caption><thead><tr><th>Hạng mục</th><th>Kết quả</th><th>Chi tiết và căn cứ</th></tr></thead>

@@ -44,6 +44,14 @@ class EconomicAssumptions(BaseModel):
     load_profile:Literal['home_day','away_day','shop','factory_1','factory_2','continuous']|None=None
     voltage:Literal['low','medium']|None=None
     extra_daytime_kwh_month:float|None=Field(default=None,ge=0,le=1e7)
+    battery_kwh:float|None=Field(default=None,ge=0,le=10000)
+    battery_dod_pct:float|None=Field(default=None,ge=1,le=100)
+    battery_efficiency_pct:float|None=Field(default=None,ge=50,le=100)
+    battery_reserve_pct:float|None=Field(default=None,ge=0,le=95)
+    battery_power_kw:float|None=Field(default=None,gt=0,le=10000)
+    battery_price_kwh:float|None=Field(default=None,ge=0,le=1e9)
+    battery_life_years:int|None=Field(default=None,ge=1,le=40)
+    battery_fade_pct:float|None=Field(default=None,ge=0,le=20)
     # False: the customer does not sell surplus (anti-reverse-power meter, no export revenue).
     sell_surplus:bool|None=None
     source:str=Field(default='',max_length=4000)

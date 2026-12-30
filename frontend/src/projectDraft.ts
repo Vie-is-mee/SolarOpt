@@ -509,6 +509,7 @@ function sanitizeEconomics(raw: unknown, fallback: Economics): Economics {
   if ('monthly_use_kwh' in raw) next.monthly_use_kwh = nullableNum(raw.monthly_use_kwh, null, 0)
   if ('monthly_bill_vnd' in raw) next.monthly_bill_vnd = nullableNum(raw.monthly_bill_vnd, null, 0)
   if ('extra_daytime_kwh_month' in raw) next.extra_daytime_kwh_month = nullableNum(raw.extra_daytime_kwh_month, null, 0)
+  for(const key of ['battery_kwh','battery_dod_pct','battery_efficiency_pct','battery_reserve_pct','battery_power_kw','battery_price_kwh','battery_life_years','battery_fade_pct'] as const)if(key in raw)next[key]=typeof raw[key]==='number'&&Number.isFinite(raw[key])?raw[key]:null
   if (typeof raw.load_profile === 'string' || raw.load_profile === null) next.load_profile = raw.load_profile as Economics['load_profile']
   if (raw.voltage === 'low' || raw.voltage === 'medium' || raw.voltage === null) next.voltage = raw.voltage
   if (typeof raw.sell_surplus === 'boolean' || raw.sell_surplus === null) next.sell_surplus = raw.sell_surplus

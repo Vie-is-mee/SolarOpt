@@ -8,6 +8,7 @@ import {withReferenceCosts} from '../sizing'
 import {CardHead} from './CardHead'
 import type {SiteSurvey} from '../siteSurvey'
 import {Icon} from './Icon'
+import {SingleLineDiagram} from './SingleLineDiagram'
 
 const n=(v:number,d=1)=>v.toLocaleString('vi-VN',{maximumFractionDigits:d})
 const money=(v:number)=>Math.round(v).toLocaleString('vi-VN')+' đ'
@@ -109,7 +110,8 @@ export function ElectricalPanel({config,panel,design,obstacles,stale,result,onRe
    <div className="table-scroll"><table className="data-table"><caption>Các chuỗi · điện áp tính ở nhiệt độ thấp nhất và cao nhất</caption>
     <thead><tr><th>Chuỗi</th><th>Inverter / MPPT</th><th>Mặt mái</th><th className="num">Tấm</th><th className="num">Voc lạnh</th><th className="num">Vmp nóng</th><th className="num">Vmp lạnh</th><th className="num">Imp</th><th className="num">Cáp DC</th></tr></thead>
     <tbody>{result.strings.map(s=><tr key={s.id}><td className="strong">{s.id}</td><td>INV{s.inverter+1} · MPPT{s.mppt+1}</td><td>{s.orientation}</td><td className="num">{s.length}</td><td className="num">{n(s.voc_cold_v)} V</td><td className="num">{n(s.vmp_hot_v)} V</td><td className="num">{n(s.vmp_cold_v)} V</td><td className="num">{n(s.imp_a,2)} A</td><td className="num">{n(s.cable_m,0)} m</td></tr>)}</tbody></table></div>
-   <h4 className="form-group-title">Kiểm tra giới hạn điện</h4>
+    <SingleLineDiagram electrical={result} project={config.project_name}/>
+    <h4 className="form-group-title">Kiểm tra giới hạn điện</h4>
    <div className="check-results">{result.checks.map(c=><div key={c.id}><span className={`check-symbol ${c.status.toLowerCase()}`}><Icon name={c.status==='PASS'?'check':'alert'} size={14}/></span><div><strong>{c.label}</strong><p>{c.detail}</p></div><span className={`badge ${STATUS[c.status][1]}`}>{STATUS[c.status][0]}</span></div>)}</div>
    <h4 className="form-group-title">Bảng vật tư (BOM)</h4>
    <div className="table-scroll"><table className="data-table bom-table"><thead><tr><th>Hạng mục</th><th>Quy cách</th><th className="num">SL</th><th className="num">Đơn giá</th><th className="num">Thành tiền</th></tr></thead>
