@@ -371,9 +371,35 @@ def schedule(share):
     return .01 + .495 * (1 + math.cos(math.pi * (min(share, 1.) - .06) / .94))
 
 
+def preflight(batch=16):
+    """One real step on random pictures, before hours of downloads. Falls back to PyTorch's own convolutions."""
+    print(torch.__version__, torch.version.cuda, torch.backends.cudnn.version(), torch.cuda.get_device_name(0), flush=True)
+    for fast in (True, False):
+        torch.backends.cudnn.enabled = fast
+        try:
+            model, scaler = RoofNet(pretrained=False).cuda().train(), torch.amp.GradScaler()
+            opt = torch.optim.AdamW(model.parameters(), lr=1e-4)
+            target = torch.zeros(batch, N_CHANNELS, SIZE, SIZE, device='cuda')
+            for _ in range(3):
+                opt.zero_grad(set_to_none=True)
+                with torch.autocast('cuda'):
+                    pred = model(torch.rand(batch, 3, SIZE, SIZE, device='cuda') * 255)
+                scaler.scale(loss_of(pred.float(), target, target + 1)).backward()
+                scaler.step(opt); scaler.update()
+            torch.cuda.synchronize()
+            print('GPU preflight passed, cuDNN', fast, flush=True)
+            return fast
+        except RuntimeError as error:
+            print('GPU preflight failed, cuDNN', fast, str(error)[:300], flush=True)
+    raise RuntimeError('The GPU cannot run one training step')
+
+
 def train(args, out, photos, dev, started):
     device = 'cuda' if torch.cuda.is_available() and not args.smoke else 'cpu'
     gpu = device == 'cuda'
+    if gpu:
+        torch.backends.cudnn.enabled = preflight(args.batch)
+        torch.cuda.empty_cache()
     batch = 2 if args.smoke else args.batch
     workers = 0 if args.smoke else (args.workers if args.workers is not None else (4 if gpu else 0))
     steps = min(8, args.steps) if args.smoke else args.steps
@@ -412,10 +438,8 @@ def train(args, out, photos, dev, started):
         log.update({k: old[k] for k in ('history', 'steps', 'best_score', 'best_step', 'validation') if k in old})
         torch.manual_seed(args.seed + log['steps'])
         del saved
-    if gpu and torch.cuda.device_count() > 1:
-        net = nn.DataParallel(model)
-    else:
-        net = model
+    # One GPU only: DataParallel with half precision crashed inside cuDNN on Kaggle's pair of T4s.
+    net = model
     fixed = next(iter(loader)) if args.smoke else None
     begin = last_save = last_print = time.monotonic()
     seconds = min(85., args.minutes * 60) if args.smoke else args.minutes * 60

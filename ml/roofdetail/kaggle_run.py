@@ -156,7 +156,9 @@ os.chdir(work)
 data = work / 'data'
 results = Path('/kaggle/working/results')
 results.mkdir(parents=True, exist_ok=True)
-from ml.roofdetail.kaggle_run import run_stage"""),
+from ml.roofdetail.kaggle_run import run_stage
+# A separate process, so a broken GPU stops the run before any download.
+subprocess.run([sys.executable, '-c', 'from ml.roofdetail.train import preflight; preflight()'], check=True, timeout=300)"""),
              md('## 2. Tải tối đa ba vùng cùng lúc\nMỗi vùng có hai chuyến bay. Ghi danh sách vùng thiếu và giữ riêng các thành phố đánh giá.'),
              code("""from ml.roofdetail import fetch
 held_cities = {'delft', 'eindhoven', 'groningen', 'dordrecht'}
