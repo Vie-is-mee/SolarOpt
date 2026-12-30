@@ -171,46 +171,6 @@ def seat_planes(faces):
     return h
 
 
-def _vector_features(v):
-    magnitude = np.linalg.norm(v, axis=1)
-    unit = np.divide(v, magnitude[:, None], out=np.zeros_like(v), where=magnitude[:, None] > .04)
-    return np.column_stack((unit * 3., np.degrees(np.arctan(magnitude)) / 5.))
-
-
-def _slope_groups(points, slopes, weights, area):
-    from scipy.spatial import cKDTree
-    tree = cKDTree(points)
-    distance, near = tree.query(points, k=min(13, len(points)))
-    if near.ndim == 1:
-        near, distance = near[:, None], distance[:, None]
-    smooth = np.median(slopes[near[:, :min(9, near.shape[1])]], axis=1)
-    features = _vector_features(smooth)
-    sample = np.unique(np.linspace(0, len(points) - 1, min(1600, len(points))).astype(int))
-    seeds = features[sample[np.linspace(0, len(sample) - 1, min(180, len(sample))).astype(int)]].copy()
-    source = features[sample]
-    for _ in range(9):
-        d2 = ((seeds[:, None] - source) ** 2).sum(2)
-        kernel = np.exp(-d2 / .72) * (d2 < 6.25)
-        seeds = kernel @ source / np.maximum(kernel.sum(1, keepdims=True), 1e-12)
-    density = np.exp(-((seeds[:, None] - source) ** 2).sum(2) / .72).sum(1)
-    modes = []
-    for i in np.argsort(-density, kind='stable'):
-        if not modes or min(np.linalg.norm(seeds[i] - m) for m in modes) > 1.12:
-            modes.append(seeds[i])
-        if len(modes) == 24:
-            break
-    modes = np.asarray(modes)
-    labels = ((features[:, None] - modes) ** 2).sum(2).argmin(1)
-    minimum = max(12., len(points) * min(4., area * .15) / max(area, 1.))
-    keep = [k for k in range(len(modes)) if weights[labels == k].sum() >= minimum]
-    if not keep:
-        keep = [int(np.bincount(labels).argmax())]
-    modes = modes[keep]
-    labels = ((features[:, None] - modes) ** 2).sum(2).argmin(1)
-    centres = np.array([np.median(slopes[labels == k], axis=0) for k in range(len(modes))])
-    return labels, centres, tree, near, distance
-
-
 def _straight_cut(normal, offset, bounds):
     x0, y0, x1, y1 = bounds
     centre = np.array(((x0 + x1) / 2, (y0 + y1) / 2))
@@ -219,107 +179,12 @@ def _straight_cut(normal, offset, bounds):
     return LineString((origin - along, origin + along))
 
 
-def _harmonize_pitch(vectors, areas):
-    vectors = np.asarray(vectors, float).copy()
-    size = np.linalg.norm(vectors, axis=1)
-    pitch = np.degrees(np.arctan(size))
-    groups = list(range(len(vectors)))
-    for i in range(len(vectors)):
-        for j in range(i):
-            if min(size[i], size[j]) < .045 or abs(pitch[i] - pitch[j]) > 6.:
-                continue
-            # Distinct pitches along one slope may be a real gambrel, rather than estimator noise.
-            if vectors[i] @ vectors[j] / (size[i] * size[j]) > .8 and abs(pitch[i] - pitch[j]) > 2.:
-                continue
-            a, b = groups[i], groups[j]
-            groups = [b if g == a else g for g in groups]
-    for group in sorted(set(groups)):
-        ids = np.flatnonzero(np.array(groups) == group)
-        if len(ids) > 1:
-            common = float(np.average(size[ids], weights=np.asarray(areas)[ids]))
-            vectors[ids] *= common / size[ids, None]
-    return vectors
-
-
-def _parallel_roof(outline, points, slopes, weights):
-    """Repeated parallel strips need spatial evidence, even when their pitch distributions overlap."""
-    size = np.linalg.norm(slopes, axis=1)
-    strong = size > .045
-    if strong.mean() < .3:
-        return [(p, None, 0., 0.) for p in _polygons(outline)]
-    unit = slopes[strong] / size[strong, None]
-    moment = np.array([[np.median(unit[:, 0] ** 2), np.median(unit[:, 0] * unit[:, 1])],
-                       [np.median(unit[:, 0] * unit[:, 1]), np.median(unit[:, 1] ** 2)]])
-    _, eigen = np.linalg.eigh(moment); axis = eigen[:, -1]
-    if (abs(unit @ axis) > math.cos(math.radians(28))).mean() < .84:
-        return None
-    walls = []
-    for p in _polygons(outline):
-        for d in np.diff(np.asarray(p.exterior.coords), axis=0):
-            norm = np.linalg.norm(d)
-            if norm > .5:
-                walls.extend((d / norm, np.array((-d[1], d[0])) / norm))
-    if walls:
-        wall = max(walls, key=lambda d: abs(d @ axis))
-        if abs(wall @ axis) > math.cos(math.radians(8)):
-            axis = wall * np.sign(wall @ axis)
-    if axis[0] < -1e-8 or (abs(axis[0]) < 1e-8 and axis[1] < 0):
-        axis = -axis
-    along, measured = points @ axis, slopes @ axis
-    outer = np.array([c for p in _polygons(outline) for c in p.exterior.coords]) @ axis
-    lo, hi = outer.min(), outer.max()
-    count = int(np.clip((hi - lo) / max(.16, math.sqrt(outline.area / len(points)) * .85), 12, 160))
-    edges = np.linspace(lo, hi, count + 1)
-    bins = np.clip(np.searchsorted(edges, along, side='right') - 1, 0, count - 1)
-    values = np.array([np.median(measured[bins == i]) if (bins == i).any() else np.nan for i in range(count)])
-    mass = np.bincount(bins, weights=weights, minlength=count)
-    present = np.isfinite(values)
-    values = np.interp(np.arange(count), np.flatnonzero(present), values[present])
-    mass = np.maximum(mass, .01)
-    w, y, yy = (np.r_[0., np.cumsum(a)] for a in (mass, mass * values, mass * values ** 2))
-    penalty = .0007 * mass.sum()
-    best = np.full(count + 1, np.inf); previous = np.full(count + 1, -1, int); best[0] = -penalty
-    minmass = len(points) * min(4., outline.area) / outline.area
-    for end in range(1, count + 1):
-        starts = np.arange(end)
-        span = w[end] - w[starts]
-        cost = yy[end] - yy[starts] - (y[end] - y[starts]) ** 2 / span
-        allowed = (span >= minmass) & ((end - starts >= 2) | (end == count))
-        total = np.where(allowed, best[starts] + cost + penalty, np.inf)
-        start = int(total.argmin())
-        if np.isfinite(total[start]):
-            best[end], previous[end] = total[start], start
-    if previous[count] < 0:
-        return None
-    segments, end = [], count
-    while end > 0:
-        start = int(previous[end]); segments.append((start, end)); end = start
-    segments.reverse()
-    if len(segments) > 24:
-        return None
-    cuts = [_straight_cut(axis, float(edges[b]), outline.bounds) for _, b in segments[:-1]]
-    parts = _polygons(outline)
-    rings = [r for p in parts for r in (p.exterior, *p.interiors)]
-    cells = [c for c in polygonize(unary_union([*rings, *cuts])) if outline.covers(c.representative_point())]
-    faces = []
-    for cell in cells:
-        if cell.area < min(4., outline.area) - 1e-7:
-            return None
-        here = shapely.contains_xy(cell, *points.T)
-        value = float(np.median(measured[here])) if here.any() else 0.
-        faces.append((cell, None if abs(value) < .045 else tuple(axis * np.sign(value)), 0. if abs(value) < .045 else abs(value)))
-    vectors = _harmonize_pitch([np.zeros(2) if d is None else np.asarray(d) * t for _, d, t in faces], [p.area for p, *_ in faces])
-    faces = [(p, d, float(np.linalg.norm(v))) for (p, d, _), v in zip(faces, vectors)]
-    seated = _seat_vectors(faces)
-    return [(*f, float(z)) for f, z in zip(faces, seated)]
-
-
 def _seat_vectors(faces, heights=None):
     n = len(faces)
     if not n:
         return []
     gradients = [np.zeros(2) if d is None else np.asarray(d) * t for _, d, t in faces]
-    if heights is not None:
+    if heights is not None and np.isfinite(heights).all():
         seats = np.asarray(heights, float).copy()
     else:
         rows, rhs = [], []
@@ -336,11 +201,327 @@ def _seat_vectors(faces, heights=None):
                         ci, cj = faces[i][0].centroid, faces[j][0].centroid
                         rows.append(row * math.sqrt(part.length))
                         rhs.append(((np.asarray(p) - (ci.x, ci.y)) @ gradients[i] - (np.asarray(p) - (cj.x, cj.y)) @ gradients[j]) * math.sqrt(part.length))
-        seats = np.linalg.lstsq(np.vstack([rows, np.eye(n) * 1e-6]) if rows else np.eye(n),
-                                np.r_[rhs, np.zeros(n)] if rows else np.zeros(n), rcond=None)[0]
+        # Infer missing seats from joins without moving decks that the laser measured.
+        seats = np.zeros(n) if heights is None else np.asarray(heights, float).copy()
+        missing = np.ones(n, bool) if heights is None else ~np.isfinite(seats)
+        seats[missing] = 0.
+        if rows:
+            system = np.vstack([rows, np.eye(n) * 1e-6])
+            seats[missing] = np.linalg.lstsq(system[:, missing], np.r_[rhs, np.zeros(n)] - system @ seats, rcond=None)[0]
     low = min(seats[i] - (np.asarray(p) - (face[0].centroid.x, face[0].centroid.y)) @ gradients[i]
               for i, face in enumerate(faces) for p in face[0].exterior.coords)
     return (seats - low).tolist()
+
+
+def _directions(outline, vectors, weights, noise):
+    # Long walls vote first. A skew roof may also have joins unrelated to its walls.
+    corners = np.asarray(outline.simplify(.12).exterior.coords)
+    edges = np.diff(corners, axis=0)
+    lengths = np.linalg.norm(edges, axis=1)
+    normals = []
+
+    def add(v):
+        length = np.linalg.norm(v)
+        if length > .001 and not any(abs(n @ v) > length * .999 for n in normals):
+            normals.append(v / length)
+
+    for i in np.argsort(-lengths):
+        if len(normals) >= 8 or lengths[i] < .5:
+            break
+        x, y = edges[i]
+        for v in ((x, y), (-y, x), (x - y, x + y), (x + y, y - x)):
+            add(np.array(v))
+    if not normals:
+        normals.extend(np.eye(2))
+    bins = np.rint(vectors / max(.045, noise * 1.6)).astype(int)
+    _, ids = np.unique(bins, axis=0, return_inverse=True)
+    mass = np.bincount(ids, weights)
+    modes = []
+    for k in np.argsort(-mass)[:12]:
+        if mass[k] < .018 * mass.sum():
+            break
+        mode = np.median(vectors[ids == k], axis=0)
+        for other in modes:
+            if np.linalg.norm(mode - other) > max(.07, noise * 2.):
+                add(mode - other)
+        modes.append(mode)
+        if len(normals) >= 14:
+            break
+    return normals[:14], corners[:-1]
+
+
+def _local_gradients(points, heights, slopes, near):
+    # Fit local heights twice. A chimney or a step must not set the pitch on either side.
+    delta = points[near] - points[:, None]
+    x, y = delta.transpose(2, 0, 1)
+    z = heights[:, None] - heights[near]
+    valid = np.isfinite(z) & (x*x + y*y < 1.15**2)
+    z = np.where(valid, z, 0.)
+    result = slopes.copy()
+    for _ in range(2):
+        residual = z - x * result[:, :1] - y * result[:, 1:]
+        w = valid / (1 + (residual / .22)**2)
+        xx, xy, yy, xz, yz = ((v * w).sum(1) for v in (x*x, x*y, y*y, x*z, y*z))
+        det = xx * yy - xy**2
+        ok = (det > .015) & (det > .035 * (xx + yy)**2)
+        result[ok, 0] = ((yy*xz - xy*yz)[ok] / det[ok])
+        result[ok, 1] = ((xx*yz - xy*xz)[ok] / det[ok])
+    return result
+
+
+def _evidence(points, slopes, height, spacing, weight):
+    from scipy.spatial import cKDTree
+    tree = cKDTree(points)
+    count = int(np.clip(math.pi * (.95 / spacing)**2, 9, min(160, len(points))))
+    ranks = np.r_[1:10, np.linspace(10, count, min(count - 9, 30), dtype=int)]
+    distances, near = tree.query(points, k=ranks)
+    if height is not None and np.isfinite(height).sum() >= 12:
+        # Differentiating through a step would erase it on two parallel pitched decks.
+        centre = np.median(slopes, axis=0)
+        if np.median(np.linalg.norm(slopes - centre, axis=1)) > 1e-6:
+            slopes = _local_gradients(points, height, slopes, near)
+    # Median smoothing bounds an isolated spike's influence on lines and on their price.
+    smooth = np.median(slopes[near[:, :9]], axis=1)
+    variation = np.linalg.norm(slopes - smooth, axis=1)
+    interior = weight >= .5 * weight.max()
+    near_diff = np.linalg.norm(smooth - smooth[near[:, -1]], axis=1)
+    noise = float(np.quantile((variation + .65 * near_diff)[interior], .6))
+    scale = max(.15, float(np.quantile(np.linalg.norm(smooth[interior], axis=1), .75)))
+    magnitude = np.linalg.norm(smooth, axis=1)
+    # Wall returns and tall obstacles can dwarf the signal on an otherwise shallow deck.
+    typical = max(.12, float(np.median(magnitude[interior])))
+    if noise > .005:
+        weight *= np.minimum(1., (3. * typical / np.maximum(magnitude, .01))**2)
+    bounded = smooth / np.maximum(scale, magnitude / 1.5)[:, None]
+    # Each local change votes for its midpoint; parallel changes must agree over a stretch.
+    a, j = np.nonzero((distances[:, 1:5] < 2.2 * spacing) & (near[:, 1:5] > np.arange(len(points))[:, None]))
+    b = near[a, j + 1]
+    edge = (points[a] + points[b]) / 2
+    contrast = np.linalg.norm(bounded[a] - bounded[b], axis=1)
+    jump = np.zeros(len(edge), bool)
+    if height is not None:
+        dz = height[b] - height[a] + ((points[b] - points[a]) * (smooth[b] + smooth[a])).sum(1) / 2
+        jump = abs(dz) > .4 + 1e-6
+    support = np.minimum(weight[a], weight[b])
+    return smooth, bounded, min(.6, noise / scale), noise, edge, contrast * support, jump * support
+
+
+def _line_pool(points, normals, corners, spacing, edge, change, jumps, step, fold):
+    # Work with projected bins, never a candidate × observation × vector tensor.
+    pool = []
+    for normal in normals:
+        pos = points @ normal
+        lo, hi = pos.min(), pos.max()
+        count = max(2, min(200, round((hi - lo) / max(.12, spacing * .65))))
+        width = (hi - lo) / count
+        if width < 1e-8:
+            continue
+        offsets = lo + width * np.arange(1, count)
+        projection = edge @ normal
+        def hist(q, w):
+            i = np.rint((q - lo) / width).astype(int).clip(0, count)
+            return np.bincount(i, w, minlength=count + 1)[1:-1] * spacing
+        support = hist(projection, change)
+        levels = hist(projection, jumps)
+        for hint, values in ((step, levels), (fold, support)):
+            if hint is not None:
+                votes = hist(pos, np.where(np.isfinite(hint) & (hint > .6), hint, 0.))
+                values += np.maximum(votes - np.median(votes) * 2, 0.)
+        # Keep sharp peaks when several bands of a curved roof sit close together.
+        support = np.convolve(support, [.25, 1., .25], 'full')[1:-1]
+        levels = np.convolve(levels, [.5, 1., .5], 'full')[1:-1]
+        # A wide band of hints crossed at an angle is not a second step.
+        levels[levels < max(1.8, .55 * max(levels))] = 0.
+        cs = corners @ normal
+        anchors = np.sort(np.r_[cs, (cs.min() + cs.max()) / 2])
+        right = np.searchsorted(anchors, offsets).clip(1, len(anchors) - 1)
+        closest = right - (abs(offsets - anchors[right-1]) < abs(offsets - anchors[right]))
+        snap = abs(offsets - anchors[closest]) < width * .6
+        offsets[snap] = anchors[closest[snap]]
+        bins = np.searchsorted(offsets, pos)
+        bonus = 1. + .18 * snap + np.minimum(1.6, support / 4.)
+        pool.append((normal, offsets, bins, bonus, levels))
+    if pool:
+        strongest = max(max(entry[-1]) for entry in pool)
+        for *_, levels in pool:
+            levels[levels < strongest * .42] = 0.
+    return pool
+
+
+def _cuts(pool, measured, weight, price, spacing):
+    ids, selected = np.zeros(len(weight), int), []
+    for _ in range(MAX_LINES):
+        cells = ids.max() + 1
+        best, choice = price, None
+        for normal, offsets, bins, bonus, levels in pool:
+            n = len(offsets) + 1
+            index = ids * n + bins
+            def cum(v):
+                return np.bincount(index, v, minlength=cells*n).reshape(cells, n).cumsum(1)
+            mass = cum(weight)
+            left, right = mass[:, :-1], mass[:, -1:] - mass[:, :-1]
+            factor = left * right / np.maximum(mass[:, -1:], 1e-9)
+            gain = np.zeros(len(offsets))
+            for column in measured.T:
+                sums = cum(weight * column)
+                diff = sums[:, :-1] / np.maximum(left, 1e-9) - (sums[:, -1:] - sums[:, :-1]) / np.maximum(right, 1e-9)
+                gain += (factor * diff**2).sum(0)
+            worth = gain * bonus + np.where(levels >= 1.8, price * levels / 1.8, 0.)
+            worth[bonus == 0] = 0.
+            k = int(worth.argmax())
+            if worth[k] > best:
+                best = worth[k]
+                choice = normal, offsets[k], bins > k, levels[k] >= 1.8
+        if choice is None:
+            break
+        normal, offset, side, level = choice
+        selected.append((normal, offset, level))
+        ids = np.unique(ids * 2 + side, return_inverse=True)[1]
+        for axis, positions, _, bonus, _ in pool:
+            if abs(normal @ axis) > .999:
+                bonus[abs(positions - offset) < max(1.25, spacing * 2.5)] = 0.
+    return selected
+
+
+def _refit(cuts, edge, change, jumps, spacing, corners):
+    # A voting bin only proposes a join. Recover its position from actual transitions.
+    result = []
+    for n, offset, level in cuts:
+        q = edge @ n
+        mass = jumps if level else change
+        close = np.flatnonzero((abs(q - offset) < max(.18, spacing)) & (mass > .05))
+        if len(close) >= 3 and mass[close].sum() * spacing >= .7:
+            ordered = close[np.argsort(q[close])]
+            acc = np.cumsum(mass[ordered])
+            offset = q[ordered[np.searchsorted(acc, acc[-1] / 2)]]
+        anchors = corners @ n
+        snap = anchors[np.argmin(abs(anchors - offset))]
+        if abs(snap - offset) < spacing * .55:
+            offset = snap
+        result.append((n, offset, level))
+    return result
+
+
+def _step_on_edge(line, va, vb, za, zb):
+    if line.length < 2. - 1e-6 or not np.isfinite(za + zb):
+        return False
+    count = max(8, min(80, math.ceil(line.length / .25)))
+    positions = (np.arange(count) + .5) / count
+    xy = shapely.get_coordinates(shapely.line_interpolate_point(line, positions, normalized=True))
+    jumps = za - zb - xy @ (va - vb)
+    return (abs(np.median(jumps)) > .4 + 1e-6 and
+            np.mean(abs(jumps) > .4 + 1e-6) * line.length >= 2. - 1e-6)
+
+
+def _join_cells(outline, cuts, points, slopes, measured, weights, price, height):
+    lines = [_straight_cut(n, q, outline.bounds) for n, q, _ in cuts]
+    network = shapely.unary_union([outline.boundary, *lines], grid_size=1e-8)
+    polygons = [p for p in polygonize(network) if outline.covers(p.representative_point())]
+    if len(polygons) <= 1:
+        return [outline]
+    neighbours = {i: {} for i in range(len(polygons))}
+    tree = shapely.STRtree(polygons)
+    for i, p in enumerate(polygons):
+        for j in tree.query(p, predicate='touches'):
+            if j >= i:
+                continue
+            line = p.boundary.intersection(polygons[j].boundary)
+            if line.length > 1e-7:
+                neighbours[i][j] = neighbours[j][i] = line
+    members = {i: np.flatnonzero(shapely.contains_xy(p, *points.T)) for i, p in enumerate(polygons)}
+    areas = [p.area for p in polygons]
+    groups = {i: [p] for i, p in enumerate(polygons)}
+    def stats(i):
+        rows = members[i]
+        mass = weights[rows].sum()
+        core = rows[weights[rows] >= .45 * weights.max()]
+        if len(core) < 4:
+            core = rows
+        vector = np.median(slopes[core], axis=0) if len(core) else np.zeros(2)
+        centre = weights[rows] @ measured[rows] / max(1e-9, mass)
+        offset = np.nan
+        if height is not None and len(rows):
+            z = height[core] + points[core] @ vector
+            if np.isfinite(z).any():
+                offset = np.median(z[np.isfinite(z)])
+        return mass, centre, vector, offset
+    fits = {i: stats(i) for i in groups}
+    def cost(i, j, line):
+        ma, a, va, za = fits[i]
+        mb, b, vb, zb = fits[j]
+        gain = ma * mb / max(ma + mb, 1e-9) * np.sum((a - b)**2)
+        if height is not None and min(ma, mb) > .5 and _step_on_edge(line, va, vb, za, zb):
+            gain += price * 2
+        elif height is None and line.length >= 2. - 1e-6:
+            middle = np.array(line.interpolate(.5, normalized=True).coords[0])
+            if any(level and abs(middle @ n - q) < 1e-5 for n, q, level in cuts):
+                gain += price * 2
+        return gain, -line.length, i, j
+    costs = {(i,j): cost(i,j,line) for i in groups for j,line in neighbours[i].items() if j < i}
+    while costs:
+        lowest = min(costs.values())
+        if lowest[0] >= price and len(groups) <= 24:
+            small = [v for v in costs.values() if min(areas[v[2]], areas[v[3]]) < MIN_FACE_M2]
+            if not small:
+                break
+            lowest = min(small, key=lambda v: (v[1], v[0]))
+        _, _, i, j = lowest
+        groups[i].extend(groups.pop(j))
+        members[i] = np.r_[members[i], members.pop(j)]
+        areas[i] += areas[j]
+        fits[i] = stats(i)
+        del neighbours[i][j], neighbours[j][i]
+        del costs[max(i, j), min(i, j)]
+        for k, line in neighbours.pop(j).items():
+            del neighbours[k][j], costs[max(j, k), min(j, k)]
+            if k in neighbours[i]:
+                line = neighbours[i][k].union(line)
+            neighbours[i][k] = neighbours[k][i] = line
+        for k, line in neighbours[i].items():
+            costs[max(i, k), min(i, k)] = cost(i, k, line)
+    return [p for pieces in groups.values() for p in _polygons(unary_union(pieces))]
+
+
+def _fit_part(outline, points, slopes, weight, height, fold, step):
+    spacing = max(.05, math.sqrt(outline.area / len(points)))
+    distance = shapely.distance(shapely.points(points), outline.boundary)
+    weight *= np.clip((distance - .35) / 1.05, .12, 1.)
+    weight[(distance < 1.25) & (np.linalg.norm(slopes, axis=1) > 1.8)] *= .01
+    smooth, bounded, ratio, noise, edge, change, jumps = _evidence(points, slopes, height, spacing, weight)
+    normals, corners = _directions(outline, smooth, weight, noise)
+    # A step across parallel decks can run independently of every wall and slope.
+    strong = jumps > .25
+    if strong.sum() >= 6:
+        values, axes = np.linalg.eigh(np.cov(edge[strong].T, aweights=jumps[strong]))
+        if values[0] < .04 * values[1] and all(abs(n @ axes[:, 0]) < .999 for n in normals):
+            normals.append(axes[:, 0])
+    pool = _line_pool(points, normals, corners, spacing, edge, change, jumps, step, fold)
+    price = .16 + .002 * outline.area + (4. + .018 * outline.area) * ratio**2
+    # A derivative shared by a whole laser cell does not constitute independent votes.
+    if noise > .005:
+        price += min(1., ratio * 8) * (1.8 + .006 * outline.area)
+    # Collinear bands are well constrained across their full length even at close pitches.
+    eigen = np.linalg.eigvalsh((bounded * weight[:, None]).T @ bounded)
+    if eigen[1] > 0 and eigen[0] < .035 * eigen[1]:
+        price *= .12 if height is None else .35
+    mass = weight * outline.area / len(points)
+    cuts = _cuts(pool, bounded, mass, price, spacing)
+    cuts = _refit(cuts, edge, change, jumps, spacing, corners)
+    shapes = _join_cells(outline, cuts, points, smooth, bounded, mass, price, height) if cuts else [outline]
+    out, seats = [], []
+    for polygon in shapes:
+        here = shapely.contains_xy(polygon, *points.T)
+        core = here & (weight >= .5 * weight.max())
+        vector = np.median(smooth[core if core.sum() >= 6 else here], axis=0) if here.any() else np.zeros(2)
+        tan = float(np.linalg.norm(vector))
+        if tan < .045:
+            vector[:] = 0.
+        out.append((polygon, None if tan < .045 else tuple(vector / tan), 0. if tan < .045 else tan))
+        c = polygon.centroid
+        good = (core if core.sum() >= 6 else here) & np.isfinite(height) if height is not None else np.zeros(len(points), bool)
+        seats.append(float(np.median(height[good] + (points[good] - (c.x, c.y)) @ vector)) if good.any() else np.nan)
+    seated = _seat_vectors(out, seats if height is not None else None)
+    return [(*face, float(z)) for face, z in zip(out, seated)]
 
 
 def split_roof(outline, points, slopes, *, fold=None, step=None, weight=None, height=None):
@@ -375,164 +556,13 @@ def split_roof(outline, points, slopes, *, fold=None, step=None, weight=None, he
     if len(take) > 6000:
         order = np.lexsort((points[take, 1], points[take, 0]))
         take = take[order[np.linspace(0, len(take) - 1, 6000).astype(int)]]
-    if len(take) >= 24:
-        # Wall-height jumps contaminate laser derivatives and network slopes beside the eaves.
-        inner = shapely.distance(shapely.points(points[take]), outline.boundary) >= .6
-        flat_inside = np.linalg.norm(slopes[take[inner]], axis=1) < .045
-        if inner.sum() >= max(12, len(take) * .55) and flat_inside.mean() >= .65:
-            take = take[inner]
-    points, slopes = points[take], slopes[take]
-    weight = np.ones(len(points)) if weight is None else np.clip(weight[take], 0, 1)
-    height = None if height is None else height[take]
-    step = None if step is None else step[take]
-    fold = None if fold is None else fold[take]
-    if len(points) < 12:
-        return [(p, None, 0., 0.) for p in parts]
-    magnitude = np.linalg.norm(slopes, axis=1)
-    cap = max(.15, float(np.percentile(magnitude, 92)) * 1.5)
-    slopes *= np.minimum(1., cap / np.maximum(magnitude, 1e-9))[:, None]
-    if height is None and (step is None or np.count_nonzero(np.isfinite(step) & (step > .6)) < 8):
-        parallel = _parallel_roof(outline, points, slopes, weight)
-        if parallel is not None:
-            return parallel
-    labels, centres, tree, near, distance = _slope_groups(points, slopes, weight, outline.area)
-    # Wall alignment suppresses small network direction errors without quantising arbitrary roofs.
-    walls = []
-    for part in parts:
-        ring = np.asarray(part.exterior.coords)
-        for delta in np.diff(ring, axis=0):
-            length = np.linalg.norm(delta)
-            if length > .5:
-                walls.extend((delta / length, np.array((-delta[1], delta[0])) / length))
-    for k, centre in enumerate(centres):
-        size = np.linalg.norm(centre)
-        if size < .045:
-            centres[k] = 0.
+    result = []
+    for p in parts:
+        rows = take if len(parts) == 1 else take[shapely.intersects_xy(p, *points[take].T)]
+        if len(rows) < 12:
+            result.append((p, None, 0., 0.))
             continue
-        aligned = max(walls, key=lambda d: abs(d @ centre)) if walls else centre / size
-        if abs(aligned @ centre) / size > math.cos(math.radians(8)):
-            centres[k] = aligned * np.sign(aligned @ centre) * size
-    centres = _harmonize_pitch(centres, [max(1., weight[labels == k].sum()) for k in range(len(centres))])
-    # Heights distinguish parallel decks, which slope alone cannot identify.
-    if height is not None:
-        old_centres = list(centres)
-        for k, centre in enumerate(old_centres):
-            here = np.flatnonzero((labels == k) & np.isfinite(height))
-            if len(here) < 30:
-                continue
-            residual = height[here] + points[here] @ centre
-            order = np.argsort(residual, kind='stable')
-            gaps = np.flatnonzero(np.diff(residual[order]) > .4 + 1e-6) + 1
-            chunks = np.split(order, gaps)
-            good = [c for c in chunks if len(c) >= max(12, len(points) * 4 / max(outline.area, 4))]
-            if len(good) > 1:
-                for chunk in good[1:]:
-                    labels[here[chunk]] = len(centres)
-                    centres = np.vstack((centres, centre))
-    spacing = max(.05, float(np.median(distance[:, 1])) if distance.shape[1] > 1 else math.sqrt(outline.area / len(points)))
-    edges = {}
-    for j in range(1, min(7, near.shape[1])):
-        other = near[:, j]
-        ok = (labels != labels[other]) & (distance[:, j] < spacing * 2.8)
-        a, b = np.flatnonzero(ok), other[ok]
-        for left, right in zip(a, b):
-            pair = tuple(sorted((int(labels[left]), int(labels[right]))))
-            edges.setdefault(pair, []).append((points[left] + points[right]) / 2)
-    cuts = []
-    for (a, b), border in sorted(edges.items()):
-        border = np.asarray(border)
-        if len(border) < 5:
-            continue
-        normal = centres[a] - centres[b]
-        if np.linalg.norm(normal) < .04:
-            _, _, vh = np.linalg.svd(border - np.median(border, axis=0), full_matrices=False)
-            normal = vh[-1]
-        normal /= max(np.linalg.norm(normal), 1e-12)
-        projected = border @ normal
-        # A real step need not obey the intersection geometry of two continuous planes.
-        if np.quantile(projected, .9) - np.quantile(projected, .1) > spacing * 4.:
-            centre = np.median(border, axis=0)
-            _, _, vh = np.linalg.svd(border - centre, full_matrices=False)
-            empirical = vh[-1]
-            empirical_q = border @ empirical
-            if np.quantile(empirical_q, .9) - np.quantile(empirical_q, .1) < spacing * 2.:
-                normal, projected = empirical, empirical_q
-        order = np.argsort(projected, kind='stable')
-        groups = np.split(order, np.flatnonzero(np.diff(projected[order]) > spacing * 1.8) + 1)
-        for group in groups:
-            if len(group) < 5:
-                continue
-            q = projected[group]
-            offset = float(np.median(q))
-            if np.quantile(q, .9) - np.quantile(q, .1) > spacing * 4.:
-                continue
-            cuts.append(_straight_cut(normal, offset, outline.bounds))
-    # High step/fold responses can expose a join between equal slope vectors.
-    step_regions = []
-    for boundary, is_step in ((step, True), (fold, False)):
-        if boundary is None:
-            continue
-        marked = points[np.isfinite(boundary) & (boundary > .6)]
-        if len(marked) >= 8:
-            centre = np.median(marked, axis=0)
-            _, _, vh = np.linalg.svd(marked - centre, full_matrices=False)
-            normal = vh[-1]
-            if np.quantile(abs((marked - centre) @ normal), .8) < spacing * 1.8:
-                offset = float(centre @ normal)
-                cuts.append(_straight_cut(normal, offset, outline.bounds))
-                if is_step:
-                    step_regions.append((normal, offset))
-    cuts = cuts[:48]
-    rings = [r for p in parts for r in (p.exterior, *p.interiors)]
-    cells = [c for c in polygonize(unary_union([*rings, *cuts])) if outline.covers(c.representative_point())]
-    if not cells:
-        cells = parts
-    cell_labels = []
-    for cell in cells:
-        here = shapely.contains_xy(cell, *points.T)
-        if here.any():
-            votes = np.bincount(labels[here], weights=weight[here], minlength=len(centres))
-            cell_labels.append(int(votes.argmax()))
-        else:
-            c = cell.representative_point()
-            cell_labels.append(int(labels[tree.query((c.x, c.y))[1]]))
-    if step_regions:
-        old_centres, centres, tags = centres, [], {}
-        for i, (cell, label) in enumerate(zip(cells, cell_labels)):
-            c = cell.representative_point()
-            key = (label, *(float(np.array((c.x, c.y)) @ normal) > offset for normal, offset in step_regions))
-            if key not in tags:
-                tags[key] = len(centres); centres.append(old_centres[label])
-            cell_labels[i] = tags[key]
-        centres = np.asarray(centres)
-    faces = [(p, k) for k in sorted(set(cell_labels))
-             for p in _polygons(unary_union([c for c, label in zip(cells, cell_labels) if label == k]))]
-    # A sliver pays for an extra plane but explains too little area to keep.
-    for _ in range(len(faces) + 24):
-        if len(faces) <= 1:
-            break
-        small = min(range(len(faces)), key=lambda i: faces[i][0].area)
-        if len(faces) <= 24 and faces[small][0].area >= min(MIN_FACE_M2, outline.area):
-            break
-        shape, label = faces[small]
-        neighbours = [(shape.boundary.intersection(p.boundary).length, -np.linalg.norm(centres[label] - centres[k]), j)
-                      for j, (p, k) in enumerate(faces) if j != small]
-        shared, _, j = max(neighbours)
-        if shared < 1e-7:
-            break
-        joined = faces[j][0].union(shape)
-        if joined.geom_type != 'Polygon':
-            break
-        faces[j] = (joined, faces[j][1])
-        del faces[small]
-    out, seats = [], []
-    for polygon, k in sorted(faces, key=lambda f: (round(f[0].centroid.x, 6), round(f[0].centroid.y, 6), f[1])):
-        vector = centres[k].copy()
-        tan = float(np.linalg.norm(vector))
-        out.append((polygon, None if tan < .045 else tuple(vector / tan), 0. if tan < .045 else tan))
-        c = polygon.centroid
-        here = shapely.contains_xy(polygon, *points.T)
-        good = here & np.isfinite(height) if height is not None else np.zeros(len(points), bool)
-        seats.append(float(np.median(height[good] + (points[good] - (c.x, c.y)) @ vector)) if good.any() else 0.)
-    seated = _seat_vectors(out, seats if height is not None else None)
-    return [(*face, float(z)) for face, z in zip(out, seated)]
+        weights = np.ones(len(rows)) if weight is None else np.clip(weight[rows], 0, 1)
+        extra = [None if a is None else a[rows] for a in (height, fold, step)]
+        result.extend(_fit_part(p, points[rows], slopes[rows], weights, *extra))
+    return sorted(result, key=lambda f: (f[0].centroid.x, f[0].centroid.y))

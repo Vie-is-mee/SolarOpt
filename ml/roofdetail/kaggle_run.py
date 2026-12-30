@@ -31,34 +31,164 @@ def validate_notebook(notebook):
     nbformat.validate(nbformat.from_dict(notebook))
 
 
+RAW = ('Actueel_orthoHR.jpg', '2023_orthoHR.jpg', 'laser.npz', 'planes.json', 'area.json')
+
+
+def worker(stage, root, split, city, number):
+    """Isolate each area so the supervisor can end even a stalled network request."""
+    import cv2
+    import numpy as np
+    cv2.setNumThreads(1)
+    raw = Path(root) / 'raw' / split
+    area = raw / f'{city}-{number}'
+    if stage == 'download':
+        from ml.roofdetail import fetch
+        # fetch.one retries at a new location. Reject a leftover flight from an earlier attempt.
+        origin, picture = {}, fetch.B.picture
+
+        def track(layer, x0, y0):
+            image = picture(layer, x0, y0)
+            origin[layer] = (x0, y0)
+            return image
+
+        fetch.B.picture = track
+        result = fetch.one((raw, city, int(number)))
+        if result[2] == 'FAIL' or not all((area / name).is_file() and (area / name).stat().st_size for name in RAW):
+            raise RuntimeError('Missing photo, height or plane data')
+        for name in RAW[:2]:
+            image = cv2.imread(str(area / name))
+            if origin.get(Path(name).stem) != result[3:5] or image is None or image.shape[:2] != (3200, 3200):
+                raise ValueError('Invalid photo ' + name)
+        return
+    from ml.roofdetail.labels import make
+    from ml.roofdetail.spec import ROOF, bit
+    pending = Path(root) / 'pending' / split / area.name
+    for photo in RAW[:2]:
+        data = make(area, photo)
+        if not np.any(data['known'] & data['flags'] & bit(ROOF)):
+            raise ValueError('No known roof in ' + photo)
+        cache = pending / ('.labels_' + Path(photo).stem)
+        cache.mkdir(parents=True, exist_ok=True)
+        for key in ('image', 'flags', 'known', 'slope', 'plane'):
+            np.save(cache / (key + '.npy'), data[key])
+        del data
+    # Only a complete pair of flights is visible to the training data loader.
+    (pending / 'area.json').write_bytes((area / 'area.json').read_bytes())
+    ready = Path(root) / split / area.name
+    ready.parent.mkdir(exist_ok=True, parents=True)
+    pending.rename(ready)
+
+
+def run_stage(stage, jobs, data, results, minimum, deadline):
+    import subprocess
+    import sys
+    import time
+    from concurrent.futures import ThreadPoolExecutor
+    download = stage == 'download'
+    command = [sys.executable, '-c', 'import sys; from ml.roofdetail.kaggle_run import worker; worker(*sys.argv[1:])', stage, str(data)]
+
+    def one(job):
+        timeout = min(180 if download else 240, deadline - time.monotonic())
+        if timeout <= 0:
+            return 'stage deadline'
+        try:
+            subprocess.run(command + list(map(str, job)), timeout=timeout, check=True, capture_output=True)
+        except subprocess.TimeoutExpired:
+            return 'timeout'
+        except OSError as e:
+            return str(e)[:180]
+        except subprocess.CalledProcessError as e:
+            return e.stderr.decode('utf-8', 'replace').strip().splitlines()[-1][:180] if e.stderr.strip() else f'exit {e.returncode}'
+        return None
+
+    ready, missing = [], {}
+    # Three download processes, four CPU label processes, with a hard timeout per job.
+    with ThreadPoolExecutor(max_workers=3 if download else 4) as pool:
+        for job, error in zip(jobs, pool.map(one, jobs)):
+            name = f'{job[0]}/{job[1]}-{job[2]}'
+            if error is None:
+                ready.append(job)
+            else:
+                missing[name] = error
+            print(stage, name, error or 'OK', flush=True)
+    n = sum(job[0] == 'train' for job in ready)
+    report = dict(complete=len(ready), train=n, dev=len(ready) - n, missing=missing)
+    (results / (stage + '.json')).write_text(json.dumps(report, indent=2))
+    print(stage, json.dumps(report), flush=True)
+    if n < minimum or {city for split, city, _ in ready if split == 'dev'} != {'delft', 'eindhoven'}:
+        raise RuntimeError(f'{stage}: need {minimum} training areas and both dev cities')
+    return ready
+
+
 def build(out, slug, minutes=270, areas=80):
-    if not os.environ.get('KAGGLE_CONFIG_DIR'):
+    if 'KAGGLE_CONFIG_DIR' not in os.environ:
         raise ValueError('Set KAGGLE_CONFIG_DIR to the account folder authorized for this project')
-    if '/' not in slug or not all(slug.split('/')):
+    if len(slug.split('/')) != 2 or not all(slug.split('/')):
         raise ValueError('Kernel id must be ACCOUNT/SLUG')
+    if areas < 1 or minutes < 1:
+        raise ValueError('areas and minutes must be positive')
     root = Path(__file__).resolve().parents[2]
-    paths = ['ml/roofdetail/' + p for p in ('spec.py', 'labels.py', 'objects.py', 'train.py', 'fetch.py')]
+    paths = ['ml/roofdetail/' + p for p in ('spec.py', 'labels.py', 'objects.py', 'train.py', 'fetch.py', 'kaggle_run.py')]
     paths += ['ml/roofsense/build_dataset.py']
     sources = {name: base64.b64encode((root / name).read_bytes()).decode('ascii') for name in paths}
+
     def md(source):
         return dict(cell_type='markdown', source=source, metadata={})
+
     def code(source):
         return dict(cell_type='code', source=source, metadata={}, execution_count=None, outputs=[])
-    cells = [md('# RoofDetail: huấn luyện ảnh mái nhìn gần\nDữ liệu Hà Lan không đại diện cho độ chính xác tại Việt Nam. Điểm vật dán chỉ là thử nghiệm tổng hợp.'),
-             md('## 1. Mã nguồn và GPU'),
-             code("import base64, json, os, shutil, subprocess, sys\nfrom pathlib import Path\nfrom concurrent.futures import ThreadPoolExecutor\nimport torch\nassert torch.cuda.is_available(), 'A GPU is required'\nwork = Path('/tmp/roofdetail-source')\nwork.mkdir(parents=True, exist_ok=True)\n" +
-                  f"sources = {sources!r}\n" +
-                  "for name, value in sources.items():\n    path = work / name\n    path.parent.mkdir(parents=True, exist_ok=True)\n    path.write_bytes(base64.b64decode(value))\nsys.path.insert(0, str(work))\nos.chdir(work)\ndata = Path('/tmp/roofdetail-data')\nresults = Path('/kaggle/working/results')\nresults.mkdir(parents=True, exist_ok=True)"),
-             md('## 2. Tải các vùng huấn luyện, ba vùng cùng lúc\nHai chuyến bay cho mỗi vùng; thành phố đánh giá được loại khỏi tập huấn luyện.'),
-             code("from ml.roofdetail import fetch\nheld_cities = {'delft', 'eindhoven', 'groningen', 'dordrecht'}\ntrain_cities = sorted(set(fetch.B.TRAIN) - held_cities)\nassert train_cities, 'No disjoint training cities'\n" +
-                  f"jobs = [(data / 'train', train_cities[i % len(train_cities)], i // len(train_cities)) for i in range({int(areas)})]\n" +
-                  "jobs += [(data / 'dev', city, 0) for city in ('delft', 'eindhoven')]\nwith ThreadPoolExecutor(max_workers=3) as pool:\n    reports = list(pool.map(fetch.one, jobs))\nfor report in reports:\n    print(report)\nassert all(len(report) > 2 and report[2] != 'FAIL' for report in reports), 'A required fetch failed'\nfor folder, city, number in jobs:\n    area = folder / f'{city}-{number}'\n    assert all((area / name).is_file() for name in ('Actueel_orthoHR.jpg', '2023_orthoHR.jpg', 'laser.npz', 'planes.json', 'area.json')), f'Incomplete area: {area.name}'"),
-             md('## 3. Tạo nhãn có mặt nạ chưa biết, lần lượt từng ảnh'),
-             code("import gc, numpy as np\nfrom ml.roofdetail.labels import make\nfor split in ('train', 'dev'):\n    for area in sorted((data / split).iterdir()):\n        for photo in ('Actueel_orthoHR.jpg', '2023_orthoHR.jpg'):\n            labels = make(area, photo)\n            cache = area / ('.labels_' + Path(photo).stem)\n            cache.mkdir(exist_ok=True)\n            for key in ('image', 'flags', 'known', 'slope', 'plane'):\n                np.save(cache / (key + '.npy'), labels[key])\n            assert np.any(labels['known']), f'No known labels: {area.name}/{photo}'\n            del labels\n            gc.collect()\n        print('labels', split, area.name, flush=True)"),
-             md('## 4. Huấn luyện, tiếp tục từ last.pt nếu có'),
-             code("command = [sys.executable, '-m', 'ml.roofdetail.train', str(data / 'train'), str(results), '--download-weights', '--threads', '2', '--minutes', " + repr(str(minutes)) + "]\nsubprocess.run(command, check=True)"),
-             md('## 5. Kiểm tra bắt buộc và chỉ giữ kết quả'),
-             code("required = ('last.pt', 'log.json', 'roofdetail.onnx', 'validation.jpg')\nassert all((results / name).is_file() and (results / name).stat().st_size > 0 for name in required)\nlog = json.loads((results / 'log.json').read_text())\nassert log['export']['max_abs_error'] <= 1e-3\nassert log['export']['bytes'] <= 14_000_000\nassert log['steps'] > 0\nassert set(log['validation']) == {'real_labels', 'pasted_objects'}\nfor table, values in log['validation'].items():\n    print(table, json.dumps(values))\nprint('Required outputs:', len(required), 'of', len(required))\nshutil.rmtree(data)\nshutil.rmtree(work)\nprint('COMPLETE: all required steps passed')")]
+
+    cells = [md('# Huấn luyện RoofDetail trên ảnh Hà Lan\nKết quả không đại diện cho mái Việt Nam. Vật dán chỉ dùng để đánh giá tổng hợp.'),
+             md('## 1. Kiểm tra GPU và khởi động đồng hồ'),
+             code("""import base64, json, os, shutil, subprocess, sys, tempfile, time
+from pathlib import Path
+deadline = time.monotonic() + 8 * 3600
+os.environ.update(OMP_NUM_THREADS='1', OPENBLAS_NUM_THREADS='1', MKL_NUM_THREADS='1')
+import torch
+assert torch.cuda.is_available(), 'A GPU is required'
+work = Path(tempfile.mkdtemp(prefix='roofdetail-'))
+""" + f"sources = {sources!r}\n" + """for name, value in sources.items():
+    path = work / name
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(base64.b64decode(value))
+sys.path.insert(0, str(work))
+os.chdir(work)
+data = work / 'data'
+results = Path('/kaggle/working/results')
+results.mkdir(parents=True, exist_ok=True)
+from ml.roofdetail.kaggle_run import run_stage"""),
+             md('## 2. Tải tối đa ba vùng cùng lúc\nMỗi vùng có hai chuyến bay. Ghi danh sách vùng thiếu và giữ riêng các thành phố đánh giá.'),
+             code("""from ml.roofdetail import fetch
+held_cities = {'delft', 'eindhoven', 'groningen', 'dordrecht'}
+train_cities = sorted(set(fetch.B.TRAIN) - held_cities)
+assert train_cities, 'No disjoint training cities'
+""" + f"count = {int(areas)}\nminimum = {min(60, int(areas))}\n" + """jobs = [('dev', city, k) for city in ('delft', 'eindhoven') for k in range(2)]
+jobs += [('train', train_cities[i % len(train_cities)], i // len(train_cities)) for i in range(count)]
+downloaded = run_stage('download', jobs, data, results, minimum, deadline - 120 * 60)"""),
+             md('## 3. Tạo nhãn với bốn tiến trình và chỉ nhận các vùng đủ nhãn'),
+             code("ready = run_stage('labels', downloaded, data, results, minimum, deadline - 30 * 60)"),
+             md('## 4. Huấn luyện và chọn trọng số trung bình tốt nhất trên tập đánh giá'),
+             code(f"minutes = min({int(minutes)}, (deadline - time.monotonic()) / 60 - 12)\n" + """assert minutes > 0, 'Insufficient time for training and export'
+command = [sys.executable, '-m', 'ml.roofdetail.train', str(data / 'train'), str(results), '--download-weights',
+           '--threads', '2', '--workers', '4', '--batch', '16', '--minutes', str(minutes)]
+subprocess.run(command, check=True, timeout=deadline - time.monotonic() - 120)"""),
+             md('## 5. Kiểm tra mô hình, số vùng và hai bảng kết quả'),
+             code("""required = ('download.json', 'labels.json', 'last.pt', 'best.pt', 'log.json', 'roofdetail.onnx', 'validation.jpg')
+assert all((results / name).is_file() and (results / name).stat().st_size > 0 for name in required)
+log = json.loads((results / 'log.json').read_text())
+assert log['export']['max_abs_error'] <= 1e-3 and log['export']['bytes'] <= 14_000_000
+assert log['steps'] >= log['best_step'] > 0 and log['batch'] == 16
+assert len(log['train_areas']) == sum(s == 'train' for s, _, _ in ready) >= minimum
+assert len(log['photos']) == 2 * len(log['train_areas'])
+assert set(log['validation']) == {'real_labels', 'pasted_objects'}
+for table, values in log['validation'].items():
+    assert values['pictures'] == log['args']['validation'] and values['object_area_m2'] > 0
+    print(table, json.dumps(values))
+print('Required outputs:', len(required), 'of', len(required))
+os.chdir(results)
+shutil.rmtree(work)
+assert time.monotonic() < deadline, 'Eight-hour budget exceeded'
+print('COMPLETE: all required steps passed')""")]
     for index, cell in enumerate(cells):
         cell['id'] = f'roofdetail-{index:02d}'
     nb = dict(nbformat=4, nbformat_minor=5, cells=cells, metadata={'kernelspec': {'display_name': 'Python 3', 'language': 'python', 'name': 'python3'}})

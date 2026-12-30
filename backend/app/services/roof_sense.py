@@ -21,7 +21,7 @@ from shapely.affinity import translate
 from shapely.geometry import Polygon
 
 from app.schemas import NormalizedPoint, StrictModel
-from app.services.roof_planes import split_roof
+from app.services.roof_planes import DIRECTIONS, _seat_vectors, split_planes
 from app.services.roof_kind import roof_kind
 
 MODEL = Path(os.getenv("ROOFSENSE_MODEL", Path(__file__).resolve().parents[2] / "models" / "roofsense.onnx"))
@@ -326,6 +326,23 @@ def _storeys(m, inside):
     return round(float(np.clip(np.median(m[..., 6][inside]), 2.5, 200)), 1)
 
 
+def _sense_planes(outline, points, slopes):
+    # Keep the original RoofSense cuts, but don't quantise the reported azimuth to four directions.
+    faces = []
+    for polygon, k, pitch in split_planes(outline, points, slopes):
+        direction = None
+        if k is not None:
+            direction = DIRECTIONS[k]
+            core = shapely.contains_xy(polygon.buffer(-.6), *points.T)
+            if core.any():
+                vector = np.median(slopes[core], axis=0)
+                if vector @ direction > 0:
+                    pitch = float(np.linalg.norm(vector))
+                    direction = vector / pitch
+        faces.append((polygon, direction, pitch))
+    return [(*f, z) for f, z in zip(faces, _seat_vectors(faces))] or [(outline, None, 0., 0.)]
+
+
 def read_picture(image_bgr, req: ReadRequest, maps=read_maps) -> dict:
     old_available = maps is not read_maps or available()
     m = maps(image_bgr, req.width_m) if old_available else np.zeros((max(SIDE, round(req.width_m / MPP)),) * 2 + (8,), np.float32)
@@ -344,7 +361,7 @@ def read_picture(image_bgr, req: ReadRequest, maps=read_maps) -> dict:
         points = np.stack([(xs + .5) * scale, -(ys + .5) * scale], 1)
         slopes = m[ys, xs, 4:6].astype(float) * (1, -1)
         outline = Polygon([(x * scale, -y * scale) for x, y in roof_px.exterior.coords])
-        planes = split_roof(outline, points, slopes) if m[..., 0][inside].mean() >= .25 else []
+        planes = _sense_planes(outline, points, slopes) if m[..., 0][inside].mean() >= .25 else []
         detail_note, detail_used = False, False
         if image_bgr is not None:
             from app.services import roof_detail

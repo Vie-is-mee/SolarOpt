@@ -186,3 +186,117 @@ def test_area_measurement_releases_label_rasters(tmp_path, monkeypatch):
     assert summary[2]['planes']['houses'] > 0
     gc.collect()
     assert all(reference() is None for reference in captured)
+
+
+def leaning(tmp_path):
+    span = 60
+    (tmp_path / 'area.json').write_text(json.dumps(dict(x0=0, y0=0, span=span)))
+    dsm = np.zeros((120, 120), np.float32)
+    yy, xx = np.mgrid[20:60, 20:60]
+    dsm[20:60, 20:60] = 15 - np.abs((xx + .5) / 2 - 20)
+    dsm[30:34, 26:30] += 2
+    dsm[42:44, 45:47] = np.nan
+    np.savez(tmp_path / 'laser.npz', dsm=dsm, dtm=np.zeros_like(dsm))
+    features = []
+    for left in (10, 20):
+        ring = [[x, span-y] for x, y in box(left, 10, left+10, 30).exterior.coords]
+        features.append(dict(geometry=dict(type='Polygon', coordinates=[ring]),
+                             properties=dict(identificatie='gable', b3_hellingshoek=45, b3_azimut=270 if left == 10 else 90)))
+    (tmp_path / 'planes.json').write_text(json.dumps(features))
+    for i, k in enumerate((np.array([.24, .12]), np.array([-.18, -.06]))):
+        image = np.full((600, 600, 3), 15, np.uint8)
+        for left, right, front, back, dz, tone in ((10, 20, 10, 30, 0, 100), (20, 30, 10, 30, 0, 210), (13, 15, 15, 17, 2, 245)):
+            corners = np.array(box(left, front, right, back).exterior.coords)
+            projected = corners + (15 - np.abs(corners[:, :1]-20) + dz) * k
+            cv2.fillPoly(image, [np.int32(np.round(projected * 10))], (tone,) * 3)
+        cv2.imwrite(str(tmp_path / f'flight{i}.png'), image)
+
+
+def test_different_flights_place_ridge_eaves_and_chimney_at_their_own_heights(tmp_path):
+    leaning(tmp_path)
+    for i, k in enumerate((np.array([.24, .12]), np.array([-.18, -.06]))):
+        data = labels.make(tmp_path, f'flight{i}.png')
+        h = data['houses'][0]
+        assert h['known'] and np.max(np.abs(h['k'] - k)) * 15 <= GSD
+        ridge = np.nonzero(data['flags'][round(21 / GSD)] & bit(FOLD))[0]
+        assert abs(np.median(ridge) * GSD - (20 + 15*k[0])) <= GSD
+        eaves = np.flatnonzero(data['house'][round(21 / GSD)])[[0, -1]]
+        assert np.max(np.abs(eaves * GSD - (np.array([10, 30]) + 5*k[0]))) <= GSD
+        y, x = np.nonzero(data['flags'] & bit(OBJECT))
+        assert len(x) > 0 and np.max(np.abs((np.array([x.mean(), y.mean()])+.5)*GSD - (np.array([14, 16]) + 11*k))) <= GSD
+        assert not (data['flags'][round(20/GSD):] & bit(OBJECT)).any()
+        assert not at(data, 'known', 22.9 + 12*k[0], 21.45 + 12*k[1]) & bit(OBJECT)
+
+
+def test_higher_plane_hides_lower_and_revealed_ground_is_unknown(tmp_path, monkeypatch):
+    area = scene(tmp_path, monkeypatch)
+    monkeypatch.setattr(labels, 'lean', lambda image, houses: [(0, 0, 1, -.3, 0)] * len(houses))
+    data = labels.make(area)
+    high = next(h for h in data['houses'] if h['name'] == 'levels')['planes'][1]
+    assert at(data, 'plane', 14, 45) == high['id']
+    assert at(data, 'known', 23, 45) == 0
+
+
+def test_bilinear_nan_weights_do_not_turn_holes_into_zero(tmp_path):
+    top = np.full((8, 8), 9.25, np.float32)
+    top[3:5, 3:5] = np.nan
+    np.savez(tmp_path / 'laser.npz', dsm=top)
+    result, _, _ = labels._laser(tmp_path, 4, 27)
+    assert np.isnan(result[13, 13])
+    assert np.allclose(result[np.isfinite(result)], 9.25)
+
+
+def test_score_and_sampling_use_real_plane_area_and_group_frequency(monkeypatch):
+    roof, tiny = box(0, 0, 8, 3), box(0, 0, 1, 2)
+    assert score_planes([roof, tiny], [roof])['f1'] == 1
+    assert score_planes([roof], [roof, tiny])['f1'] == 1
+    monkeypatch.setattr(bench, '_group', lambda h, data: h['kind'])
+    data = dict(houses=[dict(known=True, name=str(i), kind='flat' if i < 75 else 'gable',
+                             polygon=box(0, 0, 80, 80), planes=[dict(polygon=box(0, 0, 80, 80))]) for i in range(100)])
+    chosen, available = bench._sample(data, 16, False)
+    assert available['flat'] == 75 and len(chosen) == 16
+    assert sum(h['group'] == 'gable' for h in chosen) == 4
+    assert chosen == bench._sample(data, 16, False)[0]
+
+
+def test_paired_comparison_same_truth_height_and_slopes(tmp_path, monkeypatch):
+    area = tmp_path / 'houses'
+    area.mkdir()
+    scene(area, monkeypatch)
+    from app.services import roof_sense
+    monkeypatch.setattr(roof_sense, 'available', lambda: True)
+    monkeypatch.setattr(roof_sense, 'read_maps', lambda image, span: np.zeros((320, 320, 8), np.float32))
+    args = Namespace(data=str(tmp_path), out=str(tmp_path), count=16, all=False, before=None,
+                     slopes='exact,laser,roofsense')
+    bench._paired(args)
+    result = json.loads((tmp_path / 'bench_compare.json').read_text(encoding='utf-8'))
+    groups = result['areas'][0]['results']
+    assert set(groups['laser']) == {'new', 'old', 'no_height'}
+    for methods in groups.values():
+        for m in methods.values():
+            assert m['total']['true'] == 5
+            assert {h['house'] for h in m['houses']} == {'gable', 'flat', 'levels'}
+    exact = groups['exact']['new']
+    assert exact['groups']['gable']['f1'] == 1
+    # Two horizontal slabs at different levels have identical exact slope vectors.
+    assert exact['groups']['several_levels']['predicted'] == 1
+    assert exact['total']['f1'] == pytest.approx(2 * 4 / (5 + 4))
+
+
+def test_group_uses_height_on_one_shared_edge_not_the_sum_of_step_pixels():
+    a = dict(id=1, polygon=box(0, 0, 40, 40), slope=np.array((-.5, 0)), offset=0.)
+    b = dict(id=2, polygon=box(40, 0, 80, 40), slope=np.array((.5, 0)), offset=40 * GSD + .12)
+    house = dict(id=1, polygon=box(0, 0, 80, 40), planes=[a, b])
+    assert _group(house, {}) == 'gable'
+    b['offset'] += .5
+    assert _group(house, {}) == 'several_levels'
+
+
+def test_mixed_laser_samples_by_step_are_not_chimneys():
+    flags = np.zeros((48, 48), np.uint16)
+    flags[:, 23:25] = bit(STEP)
+    known, rise = np.zeros_like(flags), np.zeros_like(flags, dtype=np.float32)
+    rise[7:41, 21:27] = 1.
+    labels._objects(flags, known, rise, np.ones_like(flags), np.array([.3, .3]))
+    assert not (flags & bit(OBJECT)).any()
+    assert not (known[:, 21:27] & bit(OBJECT)).any()

@@ -140,3 +140,108 @@ def test_kaggle_is_a_real_validated_notebook(tmp_path, monkeypatch):
     assert metadata['kernel_type'] == 'notebook' and metadata['code_file'] == path.name
     assert metadata['is_private'] and metadata['enable_gpu'] and metadata['enable_internet']
     assert 'check=True' in '\n'.join(codes) and '80' in codes[1]
+    assert 'minimum = 60' in codes[1] and 'deadline' in codes[3] and 'best.pt' in codes[-1]
+
+
+def test_training_mmaps_are_fresh_while_validation_is_paired(tmp_path):
+    import torch
+    from ml.roofdetail.train import Crops, LABELS, prepare_photos
+    area = tmp_path / 'utrecht-0'
+    cache = area / '.labels_Actueel_orthoHR'
+    cache.mkdir(parents=True)
+    arrays = fixture()
+    arrays[2][:] = bit(0) | bit(OBJECT)
+    for name, array in zip(LABELS, arrays):
+        np.save(cache / f'{name}.npy', array)
+    photos = prepare_photos([area], tmp_path, False)
+    train = Crops(photos, 10, 7)
+    torch.manual_seed(10)
+    first = train[0]
+    assert all(isinstance(v, np.memmap) for v in train.data.values())
+    assert not np.array_equal(first[0], train[0][0])
+    real = Crops(photos, 10, 70, 'real_labels')
+    synth = Crops(photos, 10, 70, 'pasted_objects')
+    for dataset in (real, synth):
+        assert all(np.array_equal(a, b) for a, b in zip(dataset[2], dataset[2]))
+    assert np.array_equal(real[2][1] & bit(0), synth[2][1] & bit(0))
+    assert not (real[2][1] & bit(OBJECT)).any()
+    assert (synth[2][1] & bit(OBJECT)).any()
+
+
+def test_unknowns_and_one_pixel_tolerance():
+    import torch
+    from ml.roofdetail.train import loss_of
+    from ml.roofdetail.spec import FOLD
+    t = torch.zeros(2, 12, 12, 12)
+    w = torch.zeros_like(t)
+    w[:, FOLD, 1:10] = 1
+    t[:, FOLD, 5, 2:10] = 1
+    out = torch.full_like(t, -10.)
+    out[:, FOLD, 6, 2:10] = 10
+    out.requires_grad_()
+    good = loss_of(out, t, w)
+    assert good < loss_of(out.roll(2, dims=2), t, w)
+    good.backward()
+    assert not out.grad[w == 0].any()
+    assert loss_of(out, t, w * 0).item() == 0
+
+
+def test_validation_tolerance_wrapped_direction_and_object_rates():
+    import torch
+    from ml.roofdetail.spec import FOLD, SLOPE_X, SLOPE_Y
+    from ml.roofdetail.train import evaluate
+    image = torch.zeros(1, 24, 24, 3, dtype=torch.uint8)
+    flags = torch.zeros(1, 24, 24, dtype=torch.int32)
+    flags[:, 5, :] = bit(FOLD)
+    flags[:, 10:15, 10:15] = bit(OBJECT)
+    known = torch.full_like(flags, bit(FOLD) | bit(SLOPE_X) | bit(SLOPE_Y) | bit(OBJECT))
+    slope = torch.tensor([-.99985, .01745]).expand(1, 24, 24, 2)
+    out = torch.zeros(1, 12, 24, 24)
+    out[:, SLOPE_X] = -.99985; out[:, SLOPE_Y] = -.01745
+    out[:, FOLD, 6, :] = 1
+    out[:, OBJECT, 10:15, 10:15] = 1
+    out[:, OBJECT, 16:24, 16:24] = 1
+
+    class Fixed(torch.nn.Module):
+        def forward(self, x):
+            return out
+
+    scores = evaluate(Fixed(), [(image, flags, known, slope)], 'cpu', 'real_labels', [])
+    assert scores['iou']['fold'] == 1 and scores['iou']['tank'] is None
+    assert scores['pitch_mae_deg'] == 0 and scores['direction_mae_deg'] == pytest.approx(2., abs=.01)
+    assert scores['objects']['<1m2']['found'] == 1
+    assert scores['objects']['1-4m2']['false_per_100m2'] == pytest.approx(100 / (24 * .15)**2)
+
+
+def test_schedule_and_ema_include_batch_statistics():
+    import copy
+    import torch
+    from ml.roofdetail.train import schedule, update_ema
+    assert schedule(0) < schedule(.06) > schedule(.5) > schedule(1)
+    assert schedule(1) == pytest.approx(.01)
+    model = torch.nn.BatchNorm2d(3)
+    ema = copy.deepcopy(model).eval()
+    model(torch.ones(2, 3, 8, 8))
+    update_ema(ema, model, 10)
+    assert 0 < ema.running_mean[0] < model.running_mean[0]
+    assert ema.num_batches_tracked == 1
+
+
+def test_kaggle_stage_records_timeouts_and_enforces_quorum(tmp_path, monkeypatch):
+    import subprocess
+    import time
+    from ml.roofdetail.kaggle_run import run_stage
+
+    def run(cmd, timeout, check, capture_output):
+        assert check and 0 < timeout <= 180
+        if cmd[-2] == 'enschede':
+            raise subprocess.TimeoutExpired(cmd, timeout)
+
+    monkeypatch.setattr(subprocess, 'run', run)
+    jobs = [('train', 'utrecht', 0), ('dev', 'delft', 0), ('dev', 'eindhoven', 0), ('train', 'enschede', 0)]
+    args = ('download', jobs, tmp_path, tmp_path)
+    assert run_stage(*args, 1, time.monotonic() + 600) == jobs[:-1]
+    report = json.loads((tmp_path / 'download.json').read_text())
+    assert report['missing'] == {'train/enschede-0': 'timeout'}
+    with pytest.raises(RuntimeError, match='need 2 training areas'):
+        run_stage(*args, 2, time.monotonic() + 600)

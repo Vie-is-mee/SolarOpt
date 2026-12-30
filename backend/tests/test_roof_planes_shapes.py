@@ -186,3 +186,98 @@ def test_outer_wall_height_derivatives_do_not_fragment_a_flat_roof():
     result = split_roof(outline, points, slopes)
     assert len(result) == 1 and result[0][1] is None
     tiled(outline, result)
+
+
+def test_sixty_laser_grids_with_clutter_and_wrong_wall_derivatives():
+    from scipy.ndimage import gaussian_filter
+    kinds = ['flat', 'shed', 'gable', 'hip', 'gambrel', 'cross', 'sawtooth', 'curved', 'multi', 'odd']
+    errors = []
+    for seed in range(60):
+        rng = np.random.default_rng(417 + seed)
+        kind = kinds[seed % len(kinds)]
+        outline, truth = fixture(kind, rng.uniform(-65, 65), rng.uniform(14, 44))
+        x0, y0, x1, y1 = outline.bounds
+        x, y = np.meshgrid(np.arange(x0 + .25, x1, .5), np.arange(y0 + .25, y1, .5))
+        inside = shapely.contains_xy(outline, x, y)
+        points = np.c_[x[inside], y[inside]]
+        z = np.zeros_like(x)
+        for p, d, pitch, seat in truth:
+            here = shapely.intersects_xy(p, x, y)
+            vx, vy = np.asarray(d or (0., 0.)) * pitch
+            z[here] = 6. + seat - vx * (x[here] - p.centroid.x) - vy * (y[here] - p.centroid.y)
+        for w, h, rise in ((.75, .75, 1.5), (1.8, 1.3, 1.)):
+            cx, cy = points[rng.integers(len(points))]
+            z[inside & (abs(x - cx) < w / 2) & (abs(y - cy) < h / 2)] += rise
+        z += rng.normal(0., .05, size=z.shape)
+        gy, gx = np.gradient(gaussian_filter(z, 1.1, mode='constant'), .5)
+        slopes = -np.c_[gx[inside], gy[inside]]
+        rim = shapely.distance(shapely.points(points), outline.boundary) < .6
+        slopes[rim] = rng.uniform(-2., 2., size=(rim.sum(), 2))
+        result = split_roof(outline, points, slopes, height=z[inside])
+        tiled(outline, result)
+        if abs(len(result) - len(truth)) > 1:
+            errors.append((seed, kind, len(result), len(truth)))
+    assert len(errors) <= 9, errors
+
+
+def test_short_join_does_not_establish_a_level():
+    outline = box(0, 0, 14, 1.8)
+    points, slopes, _ = observations(outline, [(outline, None, 0., 0.)])
+    heights = np.where(points[:, 0] < 7, .8, 0.)
+    result = split_roof(outline, points, slopes, height=heights)
+    tiled(outline, result)
+    assert len(result) == 1
+
+
+def test_step_between_parallel_pitched_decks_survives_derivative_smoothing():
+    outline, truth = fixture('shed', 17.)
+    points, slopes, heights = observations(outline, truth)
+    right = (points @ slopes[0]) > 10 * np.linalg.norm(slopes[0])
+    for jump, expected in ((.4, 1), (.45, 2)):
+        result = split_roof(outline, points, slopes, height=heights + jump * right)
+        tiled(outline, result)
+        assert len(result) == expected
+
+
+def test_increasing_noise_does_not_create_extra_planes():
+    for kind in ('flat', 'shed', 'gable', 'hip'):
+        outline, truth = fixture(kind)
+        points, slopes, _ = observations(outline, truth)
+        noise = np.random.default_rng(41029).normal(size=slopes.shape)
+        for sigma in (0., .1, .25, .45, .8):
+            result = split_roof(outline, points, slopes + noise * sigma)
+            tiled(outline, result)
+            assert len(result) <= len(truth)
+
+
+def test_kind_distinguishes_ridge_valley_and_small_annex():
+    roof, faces = fixture('gable')
+    valley = [(p, tuple(-np.array(d)), t, z) for p, d, t, z in faces]
+    assert roof_kind(valley, roof)['id'] == 'odd'
+    annex = box(20, 0, 22, 8)
+    value = roof_kind(faces + [(annex, None, 0., 0.)], roof.union(annex))
+    assert value['id'] == 'gable' and not value['sure']
+    cap = [(box(0, 0, 6, 10), (-1, 0), .7), (box(6, 0, 12, 10), (1, 0), .7),
+           (box(0, 10, 12, 16), (0, 1), .05)]
+    assert roof_kind(cap, box(0, 0, 12, 16))['id'] != 'hip'
+    roof, faces = fixture('gambrel')
+    assert roof_kind(faces + [(annex, None, 0.)], roof.union(annex))['id'] != 'curved'
+
+
+def test_missing_height_on_one_side_of_a_gable_is_not_a_step():
+    outline = box(0, 0, 12, 8)
+    x, y = np.mgrid[.125:12:.25, .125:8:.25].reshape(2, -1)
+    heights = np.where(x < 6, np.nan, 10 - .5 * abs(x - 6))
+    faces = split_roof(outline, np.c_[x, y], np.c_[.5 * np.sign(x - 6), x * 0], height=heights)
+    assert len(faces) == 2
+    assert faces[0][3] == pytest.approx(faces[1][3], abs=.01)
+    assert roof_kind(faces, outline)['id'] == 'gable'
+
+
+def test_level_change_can_cross_a_rotated_outline_at_an_unrelated_angle():
+    outline = rotate(box(0, 0, 12, 10), 19)
+    points, slopes, _ = observations(outline, [(outline, None, 0., 0.)])
+    faces = split_roof(outline, points, slopes, height=5. + (points[:, 0] > 6) * 1.5)
+    tiled(outline, faces)
+    assert len(faces) == 2
+    assert sorted(f[3] for f in faces) == pytest.approx([0., 1.5])

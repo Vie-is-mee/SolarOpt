@@ -12,16 +12,16 @@ from pathlib import Path
 import cv2
 import numpy as np
 from scipy.optimize import linear_sum_assignment
-from shapely.affinity import affine_transform, scale, translate
-from shapely.geometry import Polygon, Point
+from shapely.affinity import affine_transform, translate
+from shapely.geometry import Polygon
 from shapely.ops import unary_union
 
 ROOT = Path(__file__).resolve().parents[2]
 for directory in (ROOT, ROOT / 'backend'):
     if str(directory) not in sys.path:
         sys.path.insert(0, str(directory))
-from ml.roofdetail.labels import make, _mask
-from ml.roofdetail.spec import GSD, OBJECT, ROOF, STEP, bit
+from ml.roofdetail.labels import make, project, alignment, _parts
+from ml.roofdetail.spec import GSD, OBJECT, ROOF, bit
 
 SEED = 41029
 GROUPS = ('flat', 'shed', 'gable', 'hip_or_more', 'several_levels')
@@ -57,6 +57,8 @@ def _ratios(tp, n_true, n_pred):
 
 def score_planes(truth, predicted):
     """One-to-one IoU >= .5; tuples are (polygon, downhill unit, tan[, height])."""
+    truth = [p for p in truth if _polygon(p).area >= 4]
+    predicted = [p for p in predicted if _polygon(p).area >= 4]
     a, b = [_polygon(p) for p in truth], [_polygon(p) for p in predicted]
     matches = _matches(a, b)
     area = sum(p.area for p in a)
@@ -130,16 +132,20 @@ def _sum(rows, objects=False):
 
 def _group(house, data):
     p = [p for p in house['planes'] if p['polygon'].area * GSD ** 2 >= 4] or house['planes']
-    x0, y0, x1, y1 = house['polygon'].bounds
-    roi = np.s_[max(0, int(y0)):math.ceil(y1) + 1, max(0, int(x0)):math.ceil(x1) + 1]
-    ids = data['plane'][roi]
-    step = (data['house'][roi] == house['id']) & (data['flags'][roi] & bit(STEP) != 0)
-    significant = np.isin(ids, [v['id'] for v in p])
-    for axis in (0, 1):
-        edge = step & significant & np.roll(significant, -1, axis) & (ids != np.roll(ids, -1, axis))
-        edge[(-1,) if axis == 0 else (slice(None), -1)] = False
-        if np.count_nonzero(edge) * GSD >= 1:
-            return 'several_levels'
+    # Short, unrelated steps around dormers do not add up to a shared level change.
+    for i, a in enumerate(p):
+        for b in p[:i]:
+            if a.get('offset') is None or b.get('offset') is None:
+                continue
+            edge = a['polygon'].boundary.intersection(b['polygon'].boundary)
+            length = edge.length * GSD
+            if length < 2 - 1e-6:
+                continue
+            n = max(8, math.ceil(length / .25))
+            xy = np.array([edge.interpolate((k + .5) / n, normalized=True).coords[0] for k in range(n)])
+            dz = a['offset'] - b['offset'] - xy @ (a['slope'] - b['slope']) * GSD
+            if abs(np.median(dz)) > .4 and np.mean(abs(dz) > .4) * length >= 2 - 1e-6:
+                return 'several_levels'
     if all(np.linalg.norm(v['slope']) < math.tan(math.radians(3)) for v in p):
         return 'flat'
     return 'shed' if len(p) == 1 else 'gable' if len(p) == 2 else 'hip_or_more'
@@ -192,102 +198,212 @@ def _detail_maps(image, model):
     return out
 
 
-def _measure_area(args, area):
-    if args.planes == 'old':
-        from ml.roofdetail.planes_before import split_planes, DIRECTIONS
-    else:
-        from app.services.roof_planes import split_roof
-    from app.services.roof_sense import read_maps, available
-    from app.services.roof_objects import find_objects
-    details = []
-    data = make(area, 'Actueel_orthoHR.jpg')
-    grouped = {k: [] for k in GROUPS}
-    for house in data['houses']:
-        if house['known'] and house['polygon'].area * GSD ** 2 >= 30:
-            group = _group(house, data)
-            house['group'] = group
-            grouped[group].append(house)
+def _sample(data, count, all_houses):
+    """Largest-remainder allocation keeps a common roof type common in the sample."""
+    grouped = {g: [] for g in GROUPS}
+    for h in data['houses']:
+        if h['known'] and h['polygon'].area * GSD**2 >= 30 and any(p['polygon'].area * GSD**2 >= 4 for p in h['planes']):
+            h['group'] = _group(h, data)
+            grouped[h['group']].append(h)
+    sizes = np.array([len(v) for v in grouped.values()])
+    target = sizes.sum() if all_houses else min(count, sizes.sum())
+    quota = sizes * target / max(1, sizes.sum())
+    take = np.floor(quota).astype(int)
+    take[np.argsort(take - quota, kind='stable')[:target-take.sum()]] += 1
     rng = np.random.default_rng(SEED)
     chosen = []
-    for group in GROUPS:
-        houses = sorted(grouped[group], key=lambda h: h['name'])
-        if not args.all and len(houses) > args.per_group:
-            houses = [houses[i] for i in sorted(rng.choice(len(houses), args.per_group, replace=False))]
-        chosen.extend(houses)
-    laser, laser_valid = _laser_vectors(area, data) if args.slopes == 'laser' else (None, None)
-    area_planes, area_objects = [], []
-    for house in chosen:
-        shape = house['polygon']
-        mask = (data['house'] == house['id']) & (data['known'] & bit(ROOF) != 0)
-        yy, xx = np.nonzero(cv2.erode(mask.astype(np.uint8), np.ones((3, 3), np.uint8)))
-        if len(xx) > 5000:
-            keep = np.linspace(0, len(xx) - 1, 5000).astype(int)
-            yy, xx = yy[keep], xx[keep]
-        points = np.c_[(xx + .5) * GSD, -(yy + .5) * GSD]
-        outline = affine_transform(shape, [GSD, 0, 0, -GSD, 0, 0])
-        oldmaps = detailmaps = None
-        if args.slopes != 'laser' or args.objects != 'contrast':
-            old = args.slopes == 'roofsense' or args.objects == 'roofsense'
-            image, (ox, oy), side_m = _network_crop(data, house, old)
-            if old:
-                oldmaps = read_maps(image, side_m)
-            custom = [p for p in (args.slopes, args.objects) if p not in ('laser', 'contrast', 'roofsense')]
-            for model in set(custom):
-                maps = _detail_maps(image, model)
-                if args.slopes == model:
-                    detailmaps = maps
-                if args.objects == model:
-                    objectmaps = maps
-        if args.slopes == 'laser':
-            dx, dy = house['shift']
-            lx = np.clip(((xx - dx + .5) * GSD / data['area'].get('span', 320) * laser.shape[1]).astype(int), 0, laser.shape[1] - 1)
-            ly = np.clip(((yy - dy + .5) * GSD / data['area'].get('span', 320) * laser.shape[0]).astype(int), 0, laser.shape[0] - 1)
-            vectors = laser[ly, lx] * (1, -1)
-            valid = laser_valid[ly, lx]
-            points, vectors = points[valid], vectors[valid]
+    for houses, n in zip(grouped.values(), take):
+        houses.sort(key=lambda h: h['name'])
+        chosen.extend(houses[i] for i in sorted(rng.choice(len(houses), n, replace=False)))
+    return chosen, {g: len(v) for g, v in grouped.items()}
+
+
+def _metres(shape):
+    return affine_transform(shape, [GSD, 0, 0, -GSD, 0, 0])
+
+
+def _truth(house):
+    truth = []
+    for p in house['planes']:
+        shape = _metres(p['polygon'])
+        if shape.area < 4:
+            continue
+        v = p['slope'] * (1, -1)
+        t = float(np.linalg.norm(v))
+        truth.append((shape, v / t if t > 1e-6 else None, t, 0))
+    return truth
+
+
+def _measurements(data, h, sources, laser):
+    from app.services.roof_sense import read_maps
+    x0, y0, x1, y1 = h['polygon'].bounds
+    mask = data['house'][int(y0):math.ceil(y1)+1, int(x0):math.ceil(x1)+1] == h['id']
+    yy, xx = np.nonzero(cv2.erode(mask.astype(np.uint8), np.ones((3, 3), np.uint8), borderValue=0))
+    if len(xx) > 5000:
+        keep = np.linspace(0, len(xx)-1, 5000).astype(int)
+        yy, xx = yy[keep], xx[keep]
+    yy, xx = yy + int(y0), xx + int(x0)
+    points = np.c_[(xx+.5)*GSD, -(yy+.5)*GSD]
+    for source in sources:
+        if source == 'exact':
+            yield source, points, data['slope'][yy, xx].astype(np.float32) * (1, -1), {}
+        elif source == 'laser':
+            grid, valid = laser
+            ratio = GSD / data['area'].get('span', 320) * len(grid)
+            lx = np.clip(((xx+.5) * ratio).astype(int), 0, len(grid)-1)
+            ly = np.clip(((yy+.5) * ratio).astype(int), 0, len(grid)-1)
+            height = data['rise'][yy, xx] + data['bare'][yy, xx] - h['ground']
+            ok = valid[ly, lx] & np.isfinite(height)
+            yield source, points[ok], grid[ly[ok], lx[ok]] * (1, -1), dict(height=height[ok])
         else:
-            maps = oldmaps if args.slopes == 'roofsense' else detailmaps
-            mx = np.clip(((xx - ox + .5) * maps.shape[1] / len(image)).astype(int), 0, maps.shape[1] - 1)
-            my = np.clip(((yy - oy + .5) * maps.shape[0] / len(image)).astype(int), 0, maps.shape[0] - 1)
-            vectors = maps[my, mx, 4:6] if args.slopes == 'roofsense' else maps[my, mx, 3:5]
-            vectors = vectors * (1, -1)
-        if args.planes == 'old':
-            found = split_planes(outline, points, vectors)
-            predicted = [(p, None if k is None else DIRECTIONS[k], t, 0) for p, k, t in found] or [(outline, None, 0., 0.)]
+            # All sources use the same map-frame truth. Sample the photo where each point projects.
+            old = source == 'roofsense'
+            image, (ox, oy), side_m = _network_crop(data, h, old)
+            maps = read_maps(image, side_m) if old else _detail_maps(image, source)
+            z = np.nan_to_num(data['bare'][yy, xx] - h['ground']) / GSD
+            mx = xx + .5 + h['shift'][0] + h['k'][0] * z - ox
+            my = yy + .5 + h['shift'][1] + h['k'][1] * z - oy
+            mx = np.clip((mx * maps.shape[1] / len(image)).astype(int), 0, maps.shape[1]-1)
+            my = np.clip((my * maps.shape[0] / len(image)).astype(int), 0, maps.shape[0]-1)
+            vectors = maps[my, mx, 4:6] if old else maps[my, mx, 3:5]
+            extra = {} if old else dict(fold=maps[my, mx, 1], step=maps[my, mx, 2], weight=maps[my, mx, 0])
+            yield source, points, vectors * (1, -1), extra
+
+
+def _split(method, outline, points, vectors, extra):
+    from ml.roofdetail.planes_before import split_planes, seat_planes, DIRECTIONS
+    from app.services.roof_planes import split_roof
+    from shapely import contains_xy
+    found = []
+    parts = _parts(outline)
+    for part in parts:
+        if part.area < 4:
+            continue
+        keep = contains_xy(part, *points.T) if len(parts) > 1 else slice(None)
+        if method == 'old':
+            old = split_planes(part, points[keep], vectors[keep])
+            planes = [(p, None if k is None else DIRECTIONS[k], t, z) for (p, k, t), z in zip(old, seat_planes(old))]
         else:
-            extra = {} if args.slopes in ('laser', 'roofsense') else dict(fold=detailmaps[my, mx, 1], step=detailmaps[my, mx, 2], weight=detailmaps[my, mx, 0])
-            predicted = split_roof(outline, points, vectors, **extra)
-        truth = []
-        for p in house['planes']:
-            v = p['slope'] * (1, -1)
-            t = float(np.linalg.norm(v))
-            truth.append((affine_transform(p['polygon'], [GSD, 0, 0, -GSD, 0, 0]), v / t if t > 1e-6 else None, t, 0))
-        measured = score_planes(truth, predicted)
-        measured['group'] = house['group']
-        area_planes.append(measured)
-        # Score object detection in the same photo coordinate system as the labels.
-        object_known = mask & (data['known'] & bit(OBJECT) != 0)
-        real = _components(object_known & (data['flags'] & bit(OBJECT) != 0))
-        known_polygons = unary_union(_components(object_known))
-        crop_x, crop_y, crop_w, crop_h = cv2.boundingRect(mask.astype(np.uint8))
-        if args.objects == 'contrast':
-            side = max(crop_w, crop_h) + 20
-            ox, oy = crop_x - 10, crop_y - 10
-            image = _crop(data['image'], ox, oy, side)
-            roof = [dict(x=(x - ox) / side * 100, y=(y - oy) / side * 100) for x, y in max(getattr(shape, 'geoms', [shape]), key=lambda p: p.area).exterior.coords[:-1]]
-            detected = find_objects(image, side * GSD, roof)['objects']
-            objects = [Polygon([((p['x'] / 100 * side + ox) * GSD, (p['y'] / 100 * side + oy) * GSD) for p in o['ring']]) for o in detected]
-        else:
-            maps = oldmaps if args.objects == 'roofsense' else objectmaps
-            prob = cv2.resize(maps[..., 2 if args.objects == 'roofsense' else 5], (len(image), len(image)))
-            local = (prob > .5).astype(np.uint8)
-            objects = [translate(p, ox * GSD, oy * GSD) for p in _components(local)]
-        scored_objects = score_objects(real, objects, float(mask.sum()) * GSD ** 2, known_polygons)
-        area_objects.append(scored_objects)
-        details.append(dict(area=area.name, house=house['name'], group=house['group'], planes=measured, objects=scored_objects))
-    summary = dict(area=area.name, available_by_group={k: len(v) for k, v in grouped.items()}, planes=_sum(area_planes), objects=_sum(area_objects, True),
-                   groups={k: _sum([r for r in area_planes if r['group'] == k]) for k in GROUPS})
-    return area_planes, area_objects, summary, details
+            kwargs = {k: a[keep] for k, a in extra.items() if method != 'no_height' or k != 'height'}
+            planes = split_roof(part, points[keep], vectors[keep], **kwargs)
+        found.extend(p for p in (planes or [(part, None, 0., 0.)]) if p[0].area >= 4)
+    return found
+
+
+def _pack(rows):
+    return dict(total=_sum(rows), groups={g: _sum([r for r in rows if r['group'] == g]) for g in GROUPS}, houses=rows)
+
+
+def _old_alignment(area, path):
+    import importlib.util
+    spec = importlib.util.spec_from_file_location('labels_before', path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return alignment(module.make(area))
+
+
+def _object_score(data, h, source):
+    from app.services.roof_sense import read_maps
+    from app.services.roof_objects import find_objects
+    image, (ox, oy), side_m = _network_crop(data, h, source == 'roofsense')
+    side = len(image)
+    mask = data['house'] == h['id']
+    valid = mask & (data['known'] & bit(OBJECT) != 0)
+    real = _components(valid & (data['flags'] & bit(OBJECT) != 0))
+    known = unary_union(_components(valid))
+    if source == 'contrast':
+        p = max(_parts(h['polygon']), key=lambda p: p.area)
+        roof = [dict(x=(x - ox) / side * 100, y=(y - oy) / side * 100) for x, y in p.exterior.coords[:-1]]
+        detected = find_objects(image, side * GSD, roof)['objects']
+        objects = [Polygon([((p['x'] / 100 * side + ox) * GSD, (p['y'] / 100 * side + oy) * GSD) for p in o['ring']]) for o in detected]
+    else:
+        maps = read_maps(image, side_m) if source == 'roofsense' else _detail_maps(image, source)
+        prob = cv2.resize(maps[..., 2 if source == 'roofsense' else 5], (side, side))
+        objects = [translate(p, ox * GSD, oy * GSD) for p in _components(prob > .5)]
+    return score_objects(real, objects, float(valid.sum()) * GSD**2, known)
+
+
+def compare(area, sources=('exact', 'laser'), count=16, all_houses=False, before=None, *, methods=('old', 'new'), objects=None):
+    """Paired scores on the same houses, map coordinates and truth polygons for every source."""
+    area = Path(area)
+    report = dict(area=area.name)
+    if before is not None:
+        report['before'] = _old_alignment(area, before)
+    data = make(area, 'Actueel_orthoHR.jpg', True)
+    chosen, report['available_by_group'] = _sample(data, count, all_houses)
+    laser = _laser_vectors(area, data) if 'laser' in sources else None
+    rows = {source: {method: [] for method in methods} for source in sources}
+    if 'laser' in sources and 'new' in methods:
+        rows['laser']['no_height'] = []
+    for h in chosen:
+        outline, truth = _metres(h['polygon']), _truth(h)
+        for source, points, vectors, extra in _measurements(data, h, sources, laser):
+            for method, measurements in rows[source].items():
+                found = _split(method, outline, points, vectors, extra)
+                scored = score_planes(truth, found)
+                scored.update(house=h['name'], group=h['group'], area=area.name,
+                              outline=outline.wkt, planes=[[p.wkt, None if d is None else list(map(float, d)), float(t),
+                                                          None if z is None else float(z)] for p, d, t, z in found])
+                measurements.append(scored)
+    report['results'] = {s: {m: _pack(r) for m, r in methods.items()} for s, methods in rows.items()}
+    del laser
+    if before is not None or objects:
+        photo = project(data)
+        del data
+        if before is not None:
+            report['after'] = alignment(photo)
+        if objects:
+            projected = {h['id']: h for h in photo['houses']}
+            report['objects'] = {h['name']: _object_score(photo, projected[h['id']], objects)
+                                 for h in chosen if h['id'] in projected}
+    return report
+
+
+def _measure_area(args, area):
+    count = getattr(args, 'count', 16)
+    result = compare(area, (args.slopes,), count, args.all, methods=(args.planes,), objects=args.objects)
+    group = result['results'][args.slopes][args.planes]
+    rows, objects = group['houses'], result.get('objects', {})
+    summary = dict(area=area.name, available_by_group=result['available_by_group'], planes=group['total'],
+                   objects=_sum(objects.values(), True), groups=group['groups'])
+    if 'no_height' in result['results'][args.slopes]:
+        summary['no_height'] = result['results'][args.slopes]['no_height']
+    details = [dict(area=area.name, house=r['house'], group=r['group'], planes=r,
+                    objects=objects.get(r['house'])) for r in rows]
+    return rows, list(objects.values()), summary, details
+
+
+def _paired(args):
+    from app.services.roof_sense import available
+    sources = tuple(dict.fromkeys(args.slopes.split(',')))
+    if 'roofsense' in sources and not available():
+        raise RuntimeError('The requested roofsense model is missing; no substitute scores were produced.')
+    start = time.monotonic()
+    reports = []
+    for area in sorted(Path(args.data).iterdir()):
+        if (area / 'planes.json').is_file():
+            report = compare(area, sources, args.count, args.all, args.before)
+            reports.append(report)
+            print(area.name, 'Netherlands, not Vietnam', report['available_by_group'],
+                  {s: {m: round(v['total']['f1'], 4) for m, v in r.items()} for s, r in report['results'].items()},
+                  'before', report.get('before'), 'after', report.get('after'), flush=True)
+            gc.collect()
+    if not reports or not any(next(iter(r['results'][sources[0]].values()))['houses'] for r in reports):
+        raise RuntimeError('No eligible houses for paired evaluation.')
+    total = {s: {m: _pack([h for a in reports for h in a['results'][s][m]['houses']])
+                 for m in reports[0]['results'][s]} for s in sources}
+    for s, methods in total.items():
+        for m, v in methods.items():
+            del v['houses']
+            print(s, m, 'Netherlands, not Vietnam', {g: (q['true'], q['predicted'], round(q['f1'], 4))
+                  for g, q in dict(total=v['total'], **v['groups']).items()})
+    out = Path(args.out) / 'bench_compare.json'
+    out.parent.mkdir(parents=True, exist_ok=True)
+    result = dict(region='Netherlands, not Vietnam', seed=SEED, choices=vars(args), areas=reports, total=total, seconds=time.monotonic()-start)
+    out.write_text(json.dumps(result, ensure_ascii=False, indent=2, allow_nan=False), encoding='utf-8')
+    print(out, round(result['seconds'], 1), 's')
+    return result
+
 
 
 def run(args):
@@ -305,12 +421,16 @@ def run(args):
         all_object.extend(area_objects)
         details.extend(rows)
         print(json.dumps(dict(area=area.name, houses=len(area_planes), planes=summary['planes'], objects=summary['objects'], region='Netherlands, not Vietnam'), ensure_ascii=False), flush=True)
+        if 'no_height' in summary:
+            print(area.name, 'Netherlands, not Vietnam; laser without height', summary['no_height']['total'], flush=True)
         gc.collect()
     result = dict(seed=SEED, choices=vars(args), region='Netherlands; not measured accuracy on Vietnamese roofs. Real laser labels only; not pasted accuracy.',
                   areas=areas, total=dict(planes=_sum(all_plane), objects=_sum(all_object, True)),
                   groups={k: _sum([r for r in all_plane if r['group'] == k]) for k in GROUPS}, houses=details, seconds=time.monotonic() - start)
     if not all_plane:
         raise RuntimeError('No houses with a known photo fit and >=30 m2; no success score written.')
+    if 'no_height' in areas[0]:
+        result['total']['no_height'] = _sum([r for a in areas for r in a['no_height']['houses']])
     Path(args.out).mkdir(parents=True, exist_ok=True)
     label = '_'.join(Path(s).stem.replace('.', '_') for s in (args.planes, args.slopes, args.objects))
     path = Path(args.out) / ('bench_' + label + '.json')
@@ -323,14 +443,18 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--planes', choices=('old', 'new'), default='new')
     parser.add_argument('--slopes', default='laser')
-    parser.add_argument('--objects', default='roofsense')
+    parser.add_argument('--objects', default='contrast')
     parser.add_argument('--data', default='lab/dev')
     parser.add_argument('--out', default='var')
-    parser.add_argument('--per-group', type=int, default=2)
+    parser.add_argument('--count', type=int, default=16)
+    parser.add_argument('--compare', action='store_true', help='paired old/new, comma-separated --slopes')
+    parser.add_argument('--before', help='saved legacy labels.py for --compare alignment')
     parser.add_argument('--all', action='store_true')
     args = parser.parse_args()
-    if args.per_group < 1:
-        parser.error('--per-group must be positive')
+    if args.count < 1:
+        parser.error('--count must be positive')
+    if args.compare:
+        return _paired(args)
     run(args)
 
 
