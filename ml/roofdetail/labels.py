@@ -165,8 +165,14 @@ def make(area_dir, photo='Actueel_orthoHR.jpg') -> dict:
     gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
     local = cv2.morphologyEx(gray, cv2.MORPH_OPEN, np.ones((31, 31), np.uint8))
     dark = cv2.morphologyEx(gray, cv2.MORPH_CLOSE, np.ones((31, 31), np.uint8))
-    contrast = ((cv2.absdiff(gray, local) > 32) | (cv2.absdiff(gray, dark) > 32)).astype(np.uint8) & interior.astype(np.uint8) & (1 - objects)
-    contrast = cv2.morphologyEx(contrast, cv2.MORPH_CLOSE, np.ones((3, 3), np.uint8))
+    contrast = ((cv2.absdiff(gray, local) > 40) | (cv2.absdiff(gray, dark) > 40)).astype(np.uint8) & interior.astype(np.uint8) & (1 - objects)
+    contrast = cv2.morphologyEx(contrast, cv2.MORPH_OPEN, np.ones((3, 3), np.uint8))
+    # Only blobs the size of a thing: a shaded slope or the pattern of the tiles is not a possible object.
+    count, components, stats, _ = cv2.connectedComponentsWithStats(contrast)
+    fits = (stats[:, 4] * GSD ** 2 > .25) & (stats[:, 4] * GSD ** 2 < 25) & (stats[:, 4] > .4 * stats[:, 2] * stats[:, 3])
+    fits[0] = False
+    contrast = fits[components].astype(np.uint8)
+    del components
     uncertain |= contrast
     del gray, local, dark, contrast
     obj_known &= ~cv2.dilate(uncertain, np.ones((5, 5), np.uint8)).astype(bool)
