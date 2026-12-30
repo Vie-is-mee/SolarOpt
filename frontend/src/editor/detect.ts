@@ -10,7 +10,7 @@ import {besideRoof,lngLatToPct,pctToLngLat,readObjects,squareFrame,treeTop,unsur
 import type {Reading} from './readPlace'
 
 export type FindingKind='roof'|'face'|'object'|'tree'|'house'
-export type Finding={id:string;kind:FindingKind;label:string;ring:LngLat[];height_m:number|null;height_from:'model'|'shadow'|'map'|'guess';score:number;picked:boolean;tilt_deg?:number;downhill_deg?:number;diameter_m?:number;kind_guess?:string;/** Sides the picture shows poorly, as pairs of corners. */unsure?:[LngLat,LngLat][]}
+export type Finding={roof_kind?:Reading['roof_kind'];face_count?:number;id:string;kind:FindingKind;label:string;ring:LngLat[];height_m:number|null;height_from:'model'|'shadow'|'map'|'guess';score:number;picked:boolean;tilt_deg?:number;downhill_deg?:number;diameter_m?:number;kind_guess?:string;/** Sides the picture shows poorly, as pairs of corners. */unsure?:[LngLat,LngLat][]}
 export type Wanted={roof:boolean;objects:boolean;trees:boolean;houses:boolean}
 
 const r1=(v:number)=>Math.round(v*10)/10
@@ -21,7 +21,7 @@ const score01=(v:number)=>Number.isFinite(v)?r2(clamp(v,0,1)):0
 
 const THING_LABELS:Record<string,string>={tank:'Bồn nước',ac:'Cục nóng máy lạnh',stair:'Tum thang',skylight:'Giếng trời',solar_heater:'Máy nước nóng mặt trời',box:'Vật trên mái',unknown:'Vật trên mái'}
 const THING_HEIGHTS:Record<string,number>={tank:1.5,ac:.7,stair:2.7,skylight:.4,solar_heater:1.4,box:1,unknown:1}
-const VALID_KINDS=new Set(['tank','ac','stair','skylight','solar_heater'])
+const VALID_KINDS=new Set(['tank','tank_flat','ac','stair','skylight','solar_heater','hatch','parapet','vent_turbine','chimney','dish','lightning','cooling','sign','drying'])
 
 /** Approximates a circular crown on the ground as a closed LngLat ring. */
 export function circleRing(centre:LngLat,diameter_m:number,steps=16):LngLat[]{
@@ -84,7 +84,7 @@ export function findingsFrom(
    mainRoofRing=outlineRing
    const s=score01(reading.roof_seen??.75)
    const h=reading.roof_height_m!=null&&reading.roof_height_m>0?r1(reading.roof_height_m):null
-   out.push({id:'roof-0',kind:'roof',label:'Mái nhà',ring:outlineRing,height_m:h,height_from:h!=null?'model':'guess',score:s,picked:s>=.5,unsure:unsureSides(outlineRing,reading.outline_edges)})
+   out.push({id:'roof-0',kind:'roof',roof_kind:reading.roof_kind,face_count:reading.faces.length,label:'Mái nhà',ring:outlineRing,height_m:h,height_from:h!=null?'model':'guess',score:s,picked:s>=.5,unsure:unsureSides(outlineRing,reading.outline_edges)})
   }else{
    let bestIdx=-1,bestRank=-1,bestRing:LngLat[]|null=null
    reading.houses.forEach((h,i)=>{
@@ -111,7 +111,7 @@ export function findingsFrom(
    if(!ringContains(region,ringCentre(ring)))return
    const s=score01(reading.roof_seen??.7)
    const hm=baseEave!=null?r1(baseEave+v.height_above_eave_m):v.height_above_eave_m>0?r1(v.height_above_eave_m):null
-   out.push({id:`face-${i}`,kind:'face',label:`Mặt mái ${i+1}`,ring,height_m:hm,height_from:baseEave!=null?'model':'guess',score:s,picked:s>=.5,tilt_deg:r1(clamp(v.tilt_deg,0,60)),downhill_deg:r1(((v.downhill_deg%360)+360)%360)})
+   out.push({id:`face-${i}`,kind:'face',roof_kind:reading.roof_kind,face_count:reading.faces.length,label:`Mặt mái ${i+1}`,ring,height_m:hm,height_from:baseEave!=null?'model':'guess',score:s,picked:s>=.5,tilt_deg:r1(clamp(v.tilt_deg,0,60)),downhill_deg:r1(((v.downhill_deg%360)+360)%360)})
   })
  }
 
@@ -139,7 +139,7 @@ export function findingsFrom(
    if(seenCenters.some(v=>distM(v.c,c)<Math.max(1,Math.min(v.span,span)*.6)))return
    const s=score01(o.confidence),hm=o.height_m>0?r1(o.height_m):null
    seenCenters.push({c,span})
-   out.push({id:`obj-${i}`,kind:'object',label:nextLabel('Vật trên mái'),ring,height_m:hm,height_from:'model',score:s,picked:s>=.5})
+   out.push({id:`obj-${i}`,kind:'object',label:nextLabel(o.label),ring,height_m:hm,height_from:'guess',score:s,picked:s>=.5,kind_guess:o.kind??undefined})
   })
  }
 

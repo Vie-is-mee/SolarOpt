@@ -1,14 +1,17 @@
 // Turns one reading of the satellite picture (our own network, server side) into drawing objects.
 // Everything it adds is a proposal: unconfirmed, with heights marked as estimates.
+import {PRESETS} from '../assets'
 import {polygonObstacle} from '../editorGeometry'
 import type {Config,Obstacle,Point,RoofFace} from '../studioTypes'
 import type {FrameRef,LngLat} from './geo'
 import {centreOf,enToFrame,frameToEN,fromEN,lngLatToFrame,toEN} from './geo'
 import type {Building} from './mapImagery'
 
+export type RoofKind={id:string;label:string;sure:boolean}
 export type Reading={
+ roof_kind?:RoofKind|null
  faces:{polygon:Point[];tilt_deg:number;downhill_deg:number;height_above_eave_m:number}[]
- objects:{x_pct:number;y_pct:number;width_pct:number;depth_pct:number;rotation_deg:number;height_m:number;confidence:number}[]
+ objects:{x_pct:number;y_pct:number;width_pct:number;depth_pct:number;rotation_deg:number;height_m:number|null;confidence:number;kind?:string;label?:string;shape?:'rect'|'ellipse';height_assumed?:boolean}[]
  trees:{x_pct:number;y_pct:number;crown_diameter_m:number;height_m:number}[]
  houses:{id:string|null;ring:Point[];height_m:number;seen:number}[]
  outline:Point[]|null;/** How clearly the picture shows each side of the outline, 0…1. */outline_edges?:number[];roof_height_m:number|null;roof_seen:number|null;shift_m:{right:number;down:number};notes:string[]}
@@ -55,7 +58,7 @@ export function readFaces(r:Reading,f:FrameRef,side:number,eave:number):RoofFace
 const guess={source:'manual' as const,confirmed:false,height_assumed:true}
 export function readObjects(r:Reading,f:FrameRef,side:number):Obstacle[]{const at=fromPct(f,side)
  return r.objects.map((o,i)=>{const w=round(o.width_pct/100*side,100),d=round(o.depth_pct/100*side,100),c=at({x:o.x_pct+o.width_pct/2,y:o.y_pct+o.depth_pct/2})
-  return {id:crypto.randomUUID(),label:`Vật trên mái ${i+1}`,x:round(c.x-w/2),y:round(c.y-d/2),width_m:w,depth_m:d,height_m:o.height_m,rotation_deg:o.rotation_deg,scope:'roof' as const,shape:'rect' as const,confidence:o.confidence,...guess}})
+  return {id:crypto.randomUUID(),label:o.label||PRESETS.find(p=>p.kind===o.kind)?.label||`Vật trên mái ${i+1}`,kind:PRESETS.some(p=>p.group==='roof'&&p.kind===o.kind)?o.kind:null,x:round(c.x-w/2),y:round(c.y-d/2),width_m:w,depth_m:d,height_m:o.height_m??0,rotation_deg:o.rotation_deg,scope:'roof' as const,shape:o.shape==='ellipse'?'ellipse' as const:'rect' as const,confidence:o.confidence,...guess}})
   .filter(o=>o.x+o.width_m/2>0&&o.y+o.depth_m/2>0&&o.x+o.width_m/2<f.roof_width_m&&o.y+o.depth_m/2<f.roof_height_m)}
 export function readTrees(r:Reading,f:FrameRef,side:number):Obstacle[]{const at=fromPct(f,side)
  return r.trees.map(t=>{const d=t.crown_diameter_m,c=at({x:t.x_pct,y:t.y_pct});return {id:crypto.randomUUID(),label:'Cây xanh',kind:'tree_round',x:round(c.x-d/2),y:round(c.y-d/2),width_m:d,depth_m:d,height_m:round(treeTop(d,t.height_m),10),scope:'neighbor' as const,shape:'ellipse' as const,confidence:.6,...guess}})}

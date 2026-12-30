@@ -6,6 +6,7 @@ RUN pip install --no-cache-dir -r requirements.txt \
     && useradd --create-home --uid 10001 solaropt \
     && mkdir -p /data /backups && chown solaropt:solaropt /data /backups
 COPY --chown=solaropt:solaropt backend/app /app/app
+COPY --chown=solaropt:solaropt ml/roofdetail/spec.py /app/ml/roofdetail/spec.py
 COPY --chown=solaropt:solaropt ops /app/ops
 USER solaropt
 EXPOSE 8000

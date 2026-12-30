@@ -39,12 +39,14 @@ function sizeText(f:Finding):string{
 
 export function FindingsPanel({findings,busy=false,onToggle,onToggleGroup,onAccept,onDrop,onRescan,editing,onEdit,onExtend,onSquare}:FindingsPanelProps){
  const pickedCount=findings.filter(f=>f.picked).length
+ const shape=findings.find(f=>f.roof_kind)
  return <section className="ed-panel-box" aria-label="Kết quả nhận diện">
   <header><Icon name="sparkles" size={17}/><strong>Kết quả nhận diện</strong><span className="ed-count">{pickedCount}/{findings.length}</span><button type="button" className="ed-x" aria-label="Bỏ kết quả nhận diện" onClick={onDrop}><Icon name="close" size={15}/></button></header>
   {findings.length===0?<>
    <p className="ed-note">Không thấy gì? Khoanh nhỏ lại quanh đúng mái.</p>
    <footer>{onRescan&&<button type="button" className="ed-btn primary" disabled={busy} onClick={onRescan}><Icon name="crop" size={15}/>Khoanh lại</button>}<button type="button" className="ed-btn" disabled={busy} onClick={onDrop}>Bỏ hết</button></footer>
   </>:<>
+   {shape?.roof_kind&&<p className="ed-note">Đọc được: {shape.roof_kind.label.toLocaleLowerCase('vi-VN')}, {shape.face_count||1} mặt{shape.roof_kind.sure?'':' (chưa chắc)'}.</p>}
    <p className="ed-note">Bấm từng mục trên bản đồ hoặc chọn bên dưới. Mọi chiều cao đều là ước tính.</p>
    {GROUPS.map(g=>{
     const items=findings.filter(f=>g.kinds.includes(f.kind))

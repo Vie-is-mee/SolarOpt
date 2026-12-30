@@ -58,7 +58,7 @@ class RectObstacle(StrictModel):
 class RoofFace(StrictModel):
     id: str
     label: str = "Phần mái"
-    polygon: list[Point] = Field(min_length=3, max_length=80)
+    polygon: list[Point] = Field(min_length=3, max_length=200)
     elevation_m: float = Field(default=6, ge=0, le=300)
     tilt_deg: float = Field(default=0, ge=0, le=60)
     azimuth_deg: float = Field(default=180, ge=0, le=360)

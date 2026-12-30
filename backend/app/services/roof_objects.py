@@ -5,6 +5,8 @@ import cv2
 import numpy as np
 from shapely.geometry import Polygon, box
 
+from app.services.object_kinds import infer_kind
+
 
 def _pct(coords, n):
     return [{"x": round(float(x) / n * 100, 4), "y": round(float(y) / n * 100, 4)} for x, y in coords]
@@ -129,6 +131,6 @@ def find_objects(image: np.ndarray, width_m: float, roof: list[dict], latitude: 
         if any(shape.intersection(p).area > .35 * min(p.area, shape.area) for p in kept):
             continue
         kept.append(shape)
-        objects.append(dict(ring=_pct(list(shape.exterior.coords)[:-1], n), kind_guess=kind,
+        objects.append(dict(ring=_pct(list(shape.exterior.coords)[:-1], n), kind_guess=kind, kind=infer_kind(kind),
                             height_m=None, height_from="guess", score=round(min(score, .98), 3), seen_by=seen))
-    return {"objects": objects, "notes": ["Chưa biết góc nắng để ước tính chiều cao."] if objects else []}
+    return {"objects": objects[:30], "notes": ["Chưa biết góc nắng để ước tính chiều cao."] if objects else []}
