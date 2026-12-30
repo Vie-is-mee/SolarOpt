@@ -196,7 +196,7 @@ print('COMPLETE: all required steps passed')""")]
     out = Path(out); out.mkdir(parents=True, exist_ok=True)
     (out / 'run.ipynb').write_text(json.dumps(nb, ensure_ascii=False, indent=1), encoding='utf-8')
     metadata = dict(id=slug, title=slug.split('/')[-1], code_file='run.ipynb', language='python', kernel_type='notebook',
-                    is_private=True, enable_gpu=True, enable_internet=True, dataset_sources=[], competition_sources=[], kernel_sources=[])
+                    is_private=True, enable_gpu=True, enable_internet=True, machine_shape='NvidiaTeslaT4', dataset_sources=[], competition_sources=[], kernel_sources=[])
     (out / 'kernel-metadata.json').write_text(json.dumps(metadata, indent=2), encoding='utf-8')
     return out / 'run.ipynb'
 
