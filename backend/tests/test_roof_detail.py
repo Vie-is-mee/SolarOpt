@@ -125,7 +125,8 @@ def test_touching_objects_separate_by_rim_with_safe_kinds():
     maps = np.zeros((384, 384, 12), np.float32)
     maps[..., detail.spec.ROOF] = 1
     maps[120:135, 120:150, detail.spec.OBJECT] = .9
-    maps[120:135, 134:136, detail.spec.RIM] = 1
+    maps[120:135, 120:150, detail.spec.RIM] = 1
+    maps[121:134, 121:134, detail.spec.RIM] = maps[121:134, 136:149, detail.spec.RIM] = 0
     maps[120:135, 120:150, detail.spec.TANK] = .95
     objects = detail.objects(maps, np.zeros(2), box(10, 10, 40, 40), 57.6)
     assert len(objects) == 2

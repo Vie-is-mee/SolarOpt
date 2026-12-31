@@ -211,8 +211,9 @@ def prepare_photos(areas, cache, smoke):
 
 class Crops(Dataset):
     """No materialized crop bank. Validation uses matching sites on both passes."""
-    def __init__(self, photos, count, seed, mode='train'):
+    def __init__(self, photos, count, seed, mode='train', streets=.35):
         self.photos, self.count, self.seed, self.mode = photos, count, seed, mode
+        self.streets = streets
         self.path = self.data = None
 
     def __len__(self):
@@ -222,6 +223,12 @@ class Crops(Dataset):
         train = self.mode in ('train', 'smoke')
         seed = int(torch.randint(2**31, ()).item()) if self.mode == 'train' else self.seed + i
         rng = np.random.default_rng(seed)
+        if self.mode == 'streets' or (train and rng.random() < self.streets):
+            from ml.roofdetail.streets import scene
+            crop = scene(rng)
+            if train:
+                crop['image'] = degrade(crop['image'], rng)
+            return tuple(np.ascontiguousarray(crop[k]) for k in ('image', 'flags', 'known', 'slope'))
         _, path = self.photos[int(rng.integers(len(self.photos))) if train else i % len(self.photos)]
         if self.path != path:
             self.data = {k: np.load(path / f'{k}.npy', mmap_mode='r') for k in LABELS}
@@ -314,7 +321,7 @@ def evaluate(model, loader, device, mode, tiles):
                     mask = o[c] > 0
                     tile[mask] = tile[mask] * .5 + np.array(colour) * .5
                 tile = cv2.resize(tile, (192, 192))
-                cv2.putText(tile, 'NL / ' + mode, (5, 15), cv2.FONT_HERSHEY_SIMPLEX, .36, (255, 255, 255), 1)
+                cv2.putText(tile, ('DRAWN / ' if mode == 'streets' else 'NL / ') + mode, (5, 15), cv2.FONT_HERSHEY_SIMPLEX, .36, (255, 255, 255), 1)
                 tiles.append(tile)
     def ratio(a, b):
         return round(float(a / b), 5) if b else None
@@ -324,7 +331,7 @@ def evaluate(model, loader, device, mode, tiles):
                     name: dict(labelled=int(n), found=int(found), false=int(false),
                                found_per_100m2=ratio(100 * found, area), false_per_100m2=ratio(100 * false, area))
                     for name, (n, found, false) in zip(('<1m2', '1-4m2', '>=4m2'), objects)},
-                pictures=pictures, region='Netherlands, not Vietnam', labels=mode)
+                pictures=pictures, region='Drawn streets, synthetic only' if mode == 'streets' else 'Netherlands, not Vietnam', labels=mode)
 
 
 def score(validation):
@@ -405,12 +412,12 @@ def train(args, out, photos, dev, started):
     steps = min(8, args.steps) if args.smoke else args.steps
     epochs = 1 if args.smoke else args.epochs
     validation_seed = args.seed + 1_000_003
-    loader = DataLoader(Crops(photos, batch if args.smoke else steps * batch, args.seed, 'smoke' if args.smoke else 'train'),
+    loader = DataLoader(Crops(photos, batch if args.smoke else steps * batch, args.seed, 'smoke' if args.smoke else 'train',args.streets),
                         batch_size=batch, num_workers=workers, persistent_workers=workers > 0, pin_memory=gpu,
                         prefetch_factor=1 if workers else None)
-    checks = {mode: DataLoader(Crops(dev, 2 if args.smoke else args.validation, validation_seed, mode),
+    checks = {mode: DataLoader(Crops(dev, (2 if args.smoke else 256) if mode == 'streets' else (2 if args.smoke else args.validation), validation_seed, mode),
                               batch_size=min(8, batch), num_workers=min(workers, 2), pin_memory=gpu)
-              for mode in ('real_labels', 'pasted_objects')}
+              for mode in ('real_labels', 'pasted_objects', 'streets')}
     model = RoofNet(pretrained=not args.smoke, download=args.download_weights).to(device)
     if args.smoke:
         model.stages.requires_grad_(False)
@@ -514,7 +521,7 @@ def train(args, out, photos, dev, started):
                 log.update(best_score=rank, best_step=log['steps'], validation=validation)
                 torch.save(ema.state_dict(), out / 'best.tmp')
                 (out / 'best.tmp').replace(best_file)
-                if not cv2.imwrite(str(out / 'validation.jpg'), np.vstack([np.hstack(tiles[j:j+6]) for j in range(0, 24, 6)])):
+                if not cv2.imwrite(str(out / 'validation.jpg'), np.vstack([np.hstack(tiles[j:j+6]) for j in range(0, len(tiles), 6)])):
                     raise RuntimeError('Validation sheet not saved')
             final |= time.monotonic() - begin >= seconds
         log['history'].append(record)
@@ -544,10 +551,13 @@ def main(argv=None):
     ap.add_argument('--epochs', type=int, default=400); ap.add_argument('--steps', type=int, default=200)
     ap.add_argument('--batch', type=int, default=16); ap.add_argument('--workers', type=int)
     ap.add_argument('--validation', type=int, default=384, help='fixed dev crops per table')
+    ap.add_argument('--streets', type=float, default=.35, help='share of drawn street training crops; synthetic validation never selects weights')
     ap.add_argument('--lr', type=float, default=.0015); ap.add_argument('--seed', type=int, default=6107)
     ap.add_argument('--smoke', action='store_true'); ap.add_argument('--download-weights', action='store_true')
     ap.add_argument('--dev'); ap.add_argument('--test'); ap.add_argument('--threads', type=int, default=2)
     args = ap.parse_args(argv)
+    if not 0 <= args.streets <= 1:
+        raise ValueError('--streets must be between zero and one')
     if min(args.steps, args.epochs, args.batch, args.validation, args.minutes, args.lr) <= 0 or (args.workers or 0) < 0:
         raise ValueError('Expected positive training sizes and nonnegative workers')
     torch.set_num_threads(max(1, args.threads)); cv2.setNumThreads(1)

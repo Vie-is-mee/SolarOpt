@@ -65,7 +65,7 @@ def test_pasted_labels_are_on_changed_pixels_on_one_plane(name, monkeypatch):
     assert not positive[plane == 0].any()
     assert np.all((k[positive] & OBJECT_BITS) == OBJECT_BITS)
     assert not ((f & bit(RIM) > 0) & ~positive).any()
-    if name in ('puddle', 'stain', 'repair', 'same_roof'):
+    if objects.CATALOGUE[name][0] is None:
         assert not positive.any()
         assert ((k & bit(OBJECT)) > 0).any()
     else:
@@ -154,7 +154,7 @@ def test_training_mmaps_are_fresh_while_validation_is_paired(tmp_path):
     for name, array in zip(LABELS, arrays):
         np.save(cache / f'{name}.npy', array)
     photos = prepare_photos([area], tmp_path, False)
-    train = Crops(photos, 10, 7)
+    train = Crops(photos, 10, 7, streets=0)
     torch.manual_seed(10)
     first = train[0]
     assert all(isinstance(v, np.memmap) for v in train.data.values())
@@ -245,3 +245,54 @@ def test_kaggle_stage_records_timeouts_and_enforces_quorum(tmp_path, monkeypatch
     assert report['missing'] == {'train/enschede-0': 'timeout'}
     with pytest.raises(RuntimeError, match='need 2 training areas'):
         run_stage(*args, 2, time.monotonic() + 600)
+
+
+@pytest.mark.parametrize('pitch', [0.,15.,40.])
+@pytest.mark.parametrize('name', list(objects.CATALOGUE))
+def test_perfect_maps_recover_visible_sprite_kind_and_position(name,pitch):
+    from shapely.geometry import box
+    from app.services.roof_objects import from_maps
+    from ml.roofdetail.spec import ROOF
+    image=np.full((192,192,3),145,np.uint8); plane=np.ones((192,192),np.int32)
+    flags=np.full((192,192),bit(ROOF),np.uint16); known=np.zeros_like(flags)
+    slopes=np.zeros((192,192,2),np.float32);slopes[...,1]=math.tan(math.radians(pitch))
+    out,f,k=objects.paste(image,flags,known,slopes,plane,np.random.default_rng(319),.15,names=[name],max_objects=1)
+    maps=np.stack([((f & bit(c))!=0).astype(np.float32) for c in range(12)],-1)
+    found=from_maps(maps,np.zeros(2),box(0,0,28.8,28.8),28.8)
+    positive=(f & bit(OBJECT))!=0; area=positive.sum()*.15**2
+    if objects.CATALOGUE[name][0] is None or area < .3:
+        assert not found
+    else:
+        assert len(found)==1
+        assert found[0]['kind_sure']
+        assert found[0]['kind']=={7:'tank',8:'other',9:'skylight',10:'stair',11:'other'}[objects.CATALOGUE[name][0]]
+        assert found[0]['area_m2']==pytest.approx(area,rel=.1)
+        yy,xx=np.nonzero(positive); o=found[0]
+        assert (o['x_pct']+o['width_pct']/2)*.288==pytest.approx((xx.mean()+.5)*.15,abs=.15)
+        assert (o['y_pct']+o['depth_pct']/2)*.288==pytest.approx((yy.mean()+.5)*.15,abs=.15)
+
+
+def test_twenty_touching_tanks_and_noise_do_not_multiply_instances():
+    from app.services.roof_objects import from_maps
+    from shapely.geometry import box
+    maps=np.zeros((384,384,12),np.float32); maps[...,0]=1
+    for i in range(20):
+        x=30+i*14;maps[130:142,x:x+14,5]=1;maps[130:142,x:x+14,7]=1
+        maps[130:142,x:x+14,6]=1;maps[131:141,x+1:x+13,6]=0
+    baseline=from_maps(maps,np.zeros(2),box(0,0,57.6,57.6),57.6)
+    assert len(baseline)==20
+    rng=np.random.default_rng(72)
+    for sigma in (.05,.12,.2):
+        noisy=np.clip(maps+rng.normal(0,sigma,maps.shape),0,1).astype(np.float32)
+        assert len(from_maps(noisy,np.zeros(2),box(0,0,57.6,57.6),57.6))<=20
+
+
+@pytest.mark.parametrize('rim', [.46, .8])
+def test_internal_rim_stripe_does_not_invent_touching_objects(rim):
+    from app.services.roof_objects import from_maps
+    from shapely.geometry import box
+    maps = np.zeros((192, 192, 12), np.float32)
+    maps[..., 0] = 1
+    maps[50:70, 50:70, 5] = maps[50:70, 50:70, 7] = 1
+    maps[50:70, 58:61, 6] = rim
+    assert len(from_maps(maps, np.zeros(2), box(0, 0, 28.8, 28.8), 28.8)) == 1

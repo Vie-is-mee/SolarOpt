@@ -22,7 +22,7 @@ MODEL = Path(os.getenv('ROOFDETAIL_MODEL', Path(__file__).resolve().parents[2] /
 
 
 def available():
-    return MODEL.is_file()
+    return MODEL.is_file()  # the file is only shipped once it passes the held-out gates
 
 
 def _forward(net, rgb):
@@ -93,46 +93,9 @@ def _inside(outline, origin, n):
 
 
 def objects(maps, origin, outline, width_m):
-    """Separate object interiors by rim, then return conservative boxes or round tanks."""
-    mask = _inside(outline, origin, len(maps))
-    inside = cv2.erode(mask, np.ones((3, 3), np.uint8)).astype(bool)
-    body = (maps[..., spec.OBJECT] >= .6) & inside & (maps[..., spec.ROOF] >= .5)
-    seeds = (body & (maps[..., spec.RIM] < .45)).astype(np.uint8)
-    count, labels, stats, _ = cv2.connectedComponentsWithStats(seeds)
-    found = []
-    for i in range(1, count):
-        if stats[i, cv2.CC_STAT_AREA] * spec.GSD ** 2 < .15:
-            continue
-        core = labels == i
-        ys, xs = np.nonzero(core)
-        confidence = float(maps[..., spec.OBJECT][core].mean())
-        kinds = np.array([maps[..., k][core].mean() for k in spec.KINDS])
-        channel = spec.KINDS[int(kinds.argmax())]
-        known_kind = kinds.max() >= .6 and (len(kinds) < 2 or np.partition(kinds, -2)[-1] - np.partition(kinds, -2)[-2] >= .1)
-        mapping = {spec.TANK: ('tank', 'Bồn nước', 1.6), spec.SOLAR_PANEL: ('other', 'Tấm pin mặt trời', .1),
-                   spec.SKYLIGHT: ('skylight', 'Giếng trời', .4), spec.STRUCTURE: ('stair', 'Khối tum trên mái', 2.7),
-                   spec.EQUIPMENT: ('other', 'Thiết bị trên mái', None)}
-        kind, label, height = mapping[channel] if known_kind else ('other', 'Vật trên mái', None)
-        if kind not in ROOF_KINDS:
-            kind = 'other'
-        rectangle = cv2.minAreaRect(np.stack((xs + .5, ys + .5), 1).astype(np.float32))
-        center, (w, h), angle = rectangle
-        w, h = (w + 1) * spec.GSD, (h + 1) * spec.GSD
-        cx, cy = origin + np.asarray(center) * spec.GSD
-        shape = Polygon(cv2.boxPoints((tuple(origin + np.asarray(center) * spec.GSD), (w, h), angle)))
-        if shape.is_empty or not outline.buffer(.02).covers(shape) or not .15 <= shape.area <= min(80., outline.area * .5):
-            continue
-        round_tank = kind == 'tank' and min(w, h) / max(w, h) > .75
-        if round_tank:
-            w = h = max(w, h)
-            if not outline.buffer(.02).covers(Polygon(((cx - w / 2, cy - h / 2), (cx + w / 2, cy - h / 2), (cx + w / 2, cy + h / 2), (cx - w / 2, cy + h / 2)))):
-                continue
-        found.append({'x_pct': round((cx - w / 2) / width_m * 100, 4), 'y_pct': round((cy - h / 2) / width_m * 100, 4),
-                      'width_pct': round(w / width_m * 100, 4), 'depth_pct': round(h / width_m * 100, 4),
-                      'rotation_deg': 0. if round_tank else round(-float(angle), 2), 'area_m2': round(w * h, 3),
-                      'height_m': height, 'height_assumed': True, 'kind': kind, 'label': label,
-                      'shape': 'ellipse' if round_tank else 'rect', 'confidence': round(confidence, 3)})
-    return sorted(found, key=lambda o: -o['confidence'])[:30]
+    """Decode instances through the same reader used in roof-object diagnostics."""
+    from app.services.roof_objects import from_maps
+    return from_maps(maps, origin, outline, width_m)
 
 
 def read_roof(image, width_m, outline):

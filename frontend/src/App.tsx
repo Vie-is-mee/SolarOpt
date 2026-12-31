@@ -69,9 +69,9 @@ import {StageEditor} from './editor/StageEditor'
 import {DEFAULT_LAYERS,TOOL_HINTS,type Layers,type Tool} from './editor/tools'
 import {FALLBACK_MAP,captureGround,dataUrlToFile,imageryInfo,mapApi,type Building,type ImageryInfo,type MapConfig,type RoofThing} from './editor/mapImagery'
 import {sampleRing as SAMPLE_RING,outlineAt,outlineBox,snapRing,squareRing,snapBuildings,edgeSource,reframeRoof} from './editor/roofOutline'
-import {applyFindings,circleRing,findingsFrom,regionBounds,type Finding,type FindingKind,type Wanted} from './editor/detect'
+import {applyFindings,fittedFindings,circleRing,findingsFrom,regionBounds,type Finding,type FindingKind,type Wanted} from './editor/detect'
 import {FindingsPanel} from './editor/FindingsPanel'
-import {besideRoof,unsureSides,gapTo,housesInPicture,lngLatToPct,nearest,pctToLngLat,pictureSide,readFaces,readHouses,readObjects,readTrees,squareFrame,toPct,type Reading} from './editor/readPlace'
+import {fitRoof,type RoofFitOptions,besideRoof,unsureSides,gapTo,housesInPicture,lngLatToPct,nearest,pctToLngLat,pictureSide,readFaces,readHouses,readObjects,readTrees,squareFrame,toPct,type Reading} from './editor/readPlace'
 import {carryConfig,carryObstacles,carryPanels,centreOf,frameFromRing,frameToLngLat,lngLatToFrame,metresPerDegree,outsideFrame,ringContains,sameFrame,toEN,type FrameRef,type LngLat} from './editor/geo'
 import {localClock,powerNow,steady,type Clock} from './editor/liveSun'
 import {paintNow,paintYear,type SunMap,type SunMode} from './editor/sunPaint'
@@ -844,6 +844,7 @@ export default function App({start,account,project,onSave,onExit}:AppProps={}){
  const toggleFinding=(id:string)=>reviseFindings(f=>f.id===id?{...f,picked:!f.picked}:f)
  const toggleFindingGroup=(kinds:FindingKind[],picked:boolean)=>reviseFindings(f=>kinds.includes(f.kind)?{...f,picked}:f)
  const setFindingRing=(id:string,ring:LngLat[],unsure?:Finding['unsure'])=>reviseFindings(f=>f.id===id?{...f,ring,picked:true,...(unsure?{unsure}:{})}:f)
+ async function fitFinding(options:RoofFitOptions,label:string){if(!findings)return;const snapshot=findings,roof=findings.find(f=>f.kind==='roof');if(!roof){setNotice('Cần có biên mái để đổi dạng mái.');return}try{const origin=roof.ring[0],answer=await fitRoof(roof.ring.map(p=>toEN(origin,p)),options);findingSteps.current.past.push(snapshot);findingSteps.current.future=[];setFindings(fittedFindings(snapshot,roof,answer.faces,options.kind,label));setNotice(answer.notes.join(' '))}catch(e){setNotice(e instanceof Error?e.message:'Chưa dựng được mái.')}}
  function dropFindings(){setFindings(null);setScanRegion(null)}
  async function acceptFindings(){if(!findings)return
   const pickedRoof=findings.some(f=>f.picked&&f.kind==='roof'&&f.ring.length>=3)
@@ -1073,7 +1074,7 @@ export default function App({start,account,project,onSave,onExit}:AppProps={}){
     {!systemTab&&obstacles.length>0&&<div className="ed-objects">{obstacles.map(o=><button key={o.id} type="button" className={selected===o.id?'on':''} onClick={()=>setSelected(o.id)}><Icon name={placedIn(o)} size={15}/><span>{o.label}</span><small>{number(o.height_m)} m{o.height_assumed?' ?':''}</small><i className={o.confirmed?'ok':''} title={o.confirmed?'Đã duyệt':'Chờ duyệt'}/></button>)}</div>}
    </aside>
    {openRow&&<aside className="ed-fly" aria-label={openRow.title}><header><strong>{openRow.title}</strong><button type="button" className="ed-x" aria-label="Đóng" onClick={()=>setFly(null)}><Icon name="close" size={15}/></button></header>{openRow.body}</aside>}
-   {!sheet&&<aside className="ed-right" aria-label="Thuộc tính">{findings?<FindingsPanel findings={findings} busy={!!busy} onToggle={toggleFinding} onToggleGroup={toggleFindingGroup} editing={editFinding} onEdit={setEditFinding} onSquare={()=>void squareUp()} onExtend={mapConfig.outliner?add=>pickTool(add?'pick-add':'pick-cut'):undefined} onAccept={()=>void acceptFindings()} onDrop={dropFindings} onRescan={()=>{dropFindings();pickTool('detect')}}/>:objectPanel||facePanel||openingPanel||(roofPicked&&hasRoof?roofPanel:null)||panelCard||<>{progress}{resultCard}{worksCard}</>}</aside>}
+   {!sheet&&<aside className="ed-right" aria-label="Thuộc tính">{findings?<FindingsPanel onFit={(o,label)=>void fitFinding(o,label)} findings={findings} busy={!!busy} onToggle={toggleFinding} onToggleGroup={toggleFindingGroup} editing={editFinding} onEdit={setEditFinding} onSquare={()=>void squareUp()} onExtend={mapConfig.outliner?add=>pickTool(add?'pick-add':'pick-cut'):undefined} onAccept={()=>void acceptFindings()} onDrop={dropFindings} onRescan={()=>{dropFindings();pickTool('detect')}}/>:objectPanel||facePanel||openingPanel||(roofPicked&&hasRoof?roofPanel:null)||panelCard||<>{progress}{resultCard}{worksCard}</>}</aside>}
    </>}
    {!exploring&&!placed&&hasRoof&&!busy&&!pin&&!demo&&<div className="ed-pin-card"><span>Mái này chưa có vị trí thật</span><button type="button" className="ed-btn primary" onClick={()=>document.querySelector<HTMLInputElement>('.ed-search input')?.focus()}>Tìm địa chỉ</button></div>}
    {!exploring&&pin&&hasRoof&&!busy&&<div className="ed-pin-card"><span>Đang xem vị trí khác</span><button type="button" className="ed-btn primary" onClick={()=>pickTool('box')}>Khoanh mái mới ở đây</button><button type="button" className="ed-btn" onClick={bringRoofHere}>Đưa mái đang vẽ tới đây</button><button type="button" className="ed-btn" onClick={()=>{setPin(null);goHome()}}>Quay lại</button></div>}

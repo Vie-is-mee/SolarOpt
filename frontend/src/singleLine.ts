@@ -24,7 +24,7 @@ type StringGroup={strings:StringPlan[];lines?:string[]}
 type Block={inverter:number;groups:StringGroup[];continued:boolean}
 const stringLines=(g:StringGroup)=>{
  const s=g.strings[0],n=g.strings.length,ids=n===1?s.id:`${s.id}–${g.strings[n-1].id}`,mppts=[...new Set(g.strings.map(v=>v.mppt+1))].sort((a,c)=>a-c).join(',')
- return wrap(`${ids}: ${n===1?'':`${n} chuỗi × `}${s.panel_ids.length} tấm · Voc ${number(s.voc_cold_v)} V · Imp ${number(s.imp_a)} A · MPPT ${mppts}`,95,1.7)
+ return wrap(`${ids}: ${n===1?'':`${n} chuỗi × `}${s.panel_ids.length} tấm · Voc ${number(s.voc_cold_v)} V · Imp ${number(s.imp_a)} A · MPPT ${mppts}`,95,2.5)
 }
 
 export function singleLine(e:Electrical,info:{project:string;address?:string;date:string}):Drawing{
@@ -49,14 +49,14 @@ export function singleLine(e:Electrical,info:{project:string;address?:string;dat
  const tagged=items.map(item=>({item,code:({dc:'D',ac:'A',earthing:'E'} as Record<string,string>)[item.group]+(counts[item.group]=(counts[item.group]||0)+1)}))
  const dc=tagged.filter(v=>v.item.group==='dc'),earth=tagged.filter(v=>v.item.group==='earthing')
  const legend:string[]=[]
- if(!e.valid){legend.push('Thiết kế còn mục chưa đạt');for(const c of e.checks.filter(c=>c.status==='FAIL'))legend.push(...wrap(c.label,106,1.8))}
- legend.push(...wrap(`Inverter: ${e.inverter.manufacturer} ${e.inverter.model}`,106,1.8))
+ if(!e.valid){legend.push('Thiết kế còn mục chưa đạt');for(const c of e.checks.filter(c=>c.status==='FAIL'))legend.push(...wrap(c.label,106,2.5))}
+ legend.push(...wrap(`Inverter: ${e.inverter.manufacturer} ${e.inverter.model}`,106,2.5))
  legend.push('Vật tư theo thiết kế điện')
- tagged.forEach(({item,code})=>{legend.push(...wrap(`${code} · ${item.name}`,106,1.8),...wrap(item.spec||'Chưa có thông số',106,1.8))})
- const legendCapacity=61,pageCount=Math.max(1,Math.ceil(blocks.length/4),Math.ceil(legend.length/legendCapacity)),pages:Shape[][]=[]
+ tagged.forEach(({item,code})=>{legend.push(...wrap(`${code} · ${item.name}`,106,2.5),...wrap(item.spec||'Chưa có thông số',106,2.5))})
+ const legendCapacity=55,pageCount=Math.max(1,Math.ceil(blocks.length/4),Math.ceil(legend.length/legendCapacity)),pages:Shape[][]=[]
  for(let page=0;page<pageCount;page++){
   const shapes:Shape[]=[],line=(x1:number,y1:number,x2:number,y2:number,layer:DrawingLayer)=>shapes.push({kind:'line',x1,y1,x2,y2,layer})
-  const text=(x:number,y:number,value:string,height=1.8,width=390)=>shapes.push({kind:'text',x,y,height,text:fit(value,width,height),layer:'CHU'})
+  const text=(x:number,y:number,value:string,height=2.5,width=390)=>shapes.push({kind:'text',x,y,height:Math.max(2.5,height),text:fit(value,width,Math.max(2.5,height)),layer:'CHU'})
   const rect=(x:number,y:number,width:number,height:number,layer:DrawingLayer='THIET_BI')=>shapes.push({kind:'rect',x,y,width,height,layer})
   rect(8,8,404,281,'KHUNG');line(8,272,412,272,'KHUNG')
   text(12,14,'SƠ ĐỒ MỘT SỢI',3.2,280);text(330,14,info.date,2.1,76)
@@ -65,7 +65,7 @@ export function singleLine(e:Electrical,info:{project:string;address?:string;dat
   text(12,32,`${number(e.dc_kwp)} kWp DC · ${number(e.ac_kw)} kW AC · Lưới ${e.phase==='three'?'3':'1'} pha`,2.3,394)
   if(!e.valid)text(12,38,'Thiết kế còn mục chưa đạt — xem các mục bên phải',2,280)
   const legendPart=legend.length<=legendCapacity?legend:legend.slice(page*legendCapacity,(page+1)*legendCapacity)
-  legendPart.forEach((s,i)=>text(300,46+i*2.8,s,1.8,106))
+  legendPart.forEach((s,i)=>text(300,46+i*3.8,s,2.5,106))
   const pageBlocks=blocks.slice(page*4,(page+1)*4)
   pageBlocks.forEach((b,row)=>{
    const y=46+row*42
@@ -86,7 +86,7 @@ export function singleLine(e:Electrical,info:{project:string;address?:string;dat
    }
    else{text(120,y+26,'Chưa có vật tư DC',1.7,58);line(114,y+33,205,y+33,'DC')}
    text(182,y+5,`Inverter ${b.inverter+1}${b.continued?' (tiếp)':''} · ${number(e.inverter.ac_rated_w/1000)} kW`,2,104)
-   const model=wrap(`${e.inverter.manufacturer} ${e.inverter.model}`,104,1.8)
+   const model=wrap(`${e.inverter.manufacturer} ${e.inverter.model}`,104,2.5)
    model.slice(0,2).forEach((s,i)=>text(182,y+10+i*3,s,1.8,104))
    const usedMppts=[...new Set(b.groups.flatMap(g=>g.strings.map(s=>s.mppt)))].sort((a,c)=>a-c)
    const mppts=usedMppts.length?usedMppts:Array.from({length:e.inverter.mppt_count},(_,i)=>i)
@@ -104,7 +104,7 @@ export function singleLine(e:Electrical,info:{project:string;address?:string;dat
    const step=390/stages.length
    stages.forEach((s,i)=>{
     const x=12+i*step,w=step-4
-    wrap(s.label,w,1.8).slice(0,3).forEach((t,j)=>text(x,226+j*3,t,1.8,w))
+    wrap(s.label,w,2.5).slice(0,3).forEach((t,j)=>text(x,226+j*3,t,1.8,w))
     if(s.meter)shapes.push({kind:'circle',x:x+w/2,y:240,radius:3,layer:'THIET_BI'});else rect(x,237,w,6)
     line(i===0?10:x-4,240,s.meter?x+w/2-3:x,240,'AC')
     if(s.meter)line(x+w/2+3,240,x+w,240,'AC')

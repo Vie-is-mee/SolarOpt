@@ -25,12 +25,30 @@ from starlette.concurrency import run_in_threadpool
 from app.compute import background_slot
 from app.memory import release_memory
 from app.schemas import NormalizedPoint, StrictModel
-from app.services import roof_sense, roof_outline, roof_detail
+from app.services import roof_sense, roof_outline, roof_detail, roof_fit
 from app.services.roof_extract import decode_image
 from app.services.roof_objects import find_objects
 from app.services.roof_sense import ReadRequest
 
 router = APIRouter(prefix="/api/map")
+
+class RoofFitRequest(StrictModel):
+    outline: list[dict[str, float]] = Field(min_length=3, max_length=40)
+    kind: str = Field(default='gable', max_length=20)
+    ridge_deg: float | None = None
+    tilt_deg: float | None = Field(default=None, ge=0, le=60)
+    params: dict[str, float] = Field(default_factory=dict)
+    lines: list[list[dict[str, float]]] | None = Field(default=None, max_length=40)
+    slopes: list[dict[str, float]] | None = Field(default=None, max_length=100)
+
+@router.post('/roof-fit')
+def fit_roof(req: RoofFitRequest):
+    try:
+        faces = roof_fit.folds_to_faces(req.outline, req.lines, req.slopes, req.tilt_deg) if req.lines is not None else roof_fit.fit_shape(req.outline, req.kind, req.ridge_deg, req.tilt_deg, req.params)
+        return {'faces': faces, 'tilt_from': 'measured' if req.lines is not None and req.slopes is not None else 'assumed', 'notes': [] if req.lines is not None and req.slopes is not None else ['Độ dốc là giả định có thể sửa; cần đo tại hiện trường.']}
+    except (ValueError, TypeError) as exc:
+        raise HTTPException(422, str(exc)) from exc
+
 FLOOR_M = 3.3
 _outbound = BoundedSemaphore(4)
 _OVERPASS = ("https://overpass-api.de/api/interpreter", "https://overpass.kumi.systems/api/interpreter")

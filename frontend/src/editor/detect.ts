@@ -7,10 +7,10 @@ import {carryObstacles,centreOf,frameFromRing,frameToLngLat,fromEN,lngLatToFrame
 import type {LngLat} from './geo'
 import type {Building,RoofThing} from './mapImagery'
 import {besideRoof,lngLatToPct,pctToLngLat,readObjects,squareFrame,treeTop,unsureSides} from './readPlace'
-import type {Reading} from './readPlace'
+import type {Reading,FittedFace,RoofFitKind} from './readPlace'
 
 export type FindingKind='roof'|'face'|'object'|'tree'|'house'
-export type Finding={roof_kind?:Reading['roof_kind'];face_count?:number;id:string;kind:FindingKind;label:string;ring:LngLat[];height_m:number|null;height_from:'model'|'shadow'|'map'|'guess';score:number;picked:boolean;tilt_deg?:number;downhill_deg?:number;diameter_m?:number;kind_guess?:string;/** Sides the picture shows poorly, as pairs of corners. */unsure?:[LngLat,LngLat][]}
+export type Finding={fit_lines?:LngLat[][];user_made?:boolean;roof_kind?:Reading['roof_kind'];face_count?:number;id:string;kind:FindingKind;label:string;ring:LngLat[];height_m:number|null;height_from:'model'|'shadow'|'map'|'guess';score:number;picked:boolean;tilt_deg?:number;downhill_deg?:number;diameter_m?:number;kind_guess?:string;/** Sides the picture shows poorly, as pairs of corners. */unsure?:[LngLat,LngLat][]}
 export type Wanted={roof:boolean;objects:boolean;trees:boolean;houses:boolean}
 
 const r1=(v:number)=>Math.round(v*10)/10
@@ -211,7 +211,7 @@ export function applyFindings(config:Config,obstacles:Obstacle[],findings:Findin
    ...config,
    ...frame,
    roof_polygon:polygon,
-   roof_faces:[],
+   roof_faces:far?[]:(config.roof_faces||[]).map(face=>({...face,polygon:face.polygon.map(p=>lngLatToFrame(frame,frameToLngLat(config,p)))})),
    roof_openings:[],
    roof_tilt_deg:0,
    roof_elevation_m:eave,
@@ -228,7 +228,7 @@ export function applyFindings(config:Config,obstacles:Obstacle[],findings:Findin
 
  // Faces in the active frame.
  for(const f of picked){
-  if(f.kind!=='face'||f.ring.length<3)continue
+  if(f.kind!=='face'||f.ring.length<3||!f.user_made&&!!config.roof_faces?.length)continue
   const poly=f.ring.map(p=>lngLatToFrame(nextConfig,p)).map(p=>({x:r3(clamp(p.x,0,nextConfig.roof_width_m)),y:r3(clamp(p.y,0,nextConfig.roof_height_m))}))
   if(ringArea(poly)<.5)continue
   const face:RoofFace={
@@ -286,4 +286,10 @@ export function applyFindings(config:Config,obstacles:Obstacle[],findings:Findin
 
  if(added>0)nextConfig.geometry_confirmed=false
  return {config:nextConfig,obstacles:nextObs,added}
+}
+
+export function fittedFindings(list:Finding[],roof:Finding,faces:FittedFace[],kind:RoofFitKind,label:string):Finding[]{
+ const origin=roof.ring[0],kindInfo={id:kind,label,sure:true},folds:LngLat[][]=[]
+ for(let i=0;i<faces.length;i++)for(let j=0;j<i;j++)for(let k=0;k<faces[i].polygon.length;k++){const a=faces[i].polygon[k],b=faces[i].polygon[(k+1)%faces[i].polygon.length],near=(p:Point,q:Point)=>Math.hypot(p.x-q.x,p.y-q.y)<1e-5;if(faces[j].polygon.some((p,n)=>near(p,b)&&near(faces[j].polygon[(n+1)%faces[j].polygon.length],a)))folds.push([fromEN(origin,a),fromEN(origin,b)])}
+ return [...list.filter(f=>f.kind!=='face').map(f=>f.id===roof.id?{...f,roof_kind:kindInfo,face_count:faces.length,fit_lines:folds}:f),...faces.map((f,i)=>({id:'fit-'+i,kind:'face' as const,label:'Mặt mái '+(i+1),ring:f.polygon.map(p=>fromEN(origin,p)),height_m:(roof.height_m??0)+f.height_above_eave_m,height_from:'guess' as const,score:1,picked:true,tilt_deg:f.tilt_deg,downhill_deg:f.downhill_deg,user_made:true}))]
 }

@@ -646,5 +646,8 @@ def split_roof(outline, points, slopes, *, fold=None, step=None, weight=None, he
             continue
         weights = np.ones(len(rows)) if weight is None else np.clip(weight[rows], 0, 1)
         extra = [None if a is None else a[rows] for a in (height, fold, step)]
+        if height is None and extra[2] is not None:
+            # Learned soft steps need strong evidence; exact geometric step hints stay intact.
+            extra[2] = np.clip((extra[2] - .85) / .15, 0., 1.)
         result.extend(_fit_part(p, points[rows], slopes[rows], weights, *extra))
     return sorted(result, key=lambda f: (f[0].centroid.x, f[0].centroid.y))

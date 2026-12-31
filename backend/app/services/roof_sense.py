@@ -70,6 +70,12 @@ class ReadObject(StrictModel):
     height_assumed: bool = True
     label: str | None = None
     shape: str = "rect"
+    polygon: list[NormalizedPoint] | None = None
+    kind_sure: bool | None = None
+    kind_margin: float | None = Field(default=None, ge=0, le=1)
+    decision_score: float | None = None
+    height_from: str | None = None
+    observation: str | None = None
 
 
 class ReadAnswer(StrictModel):

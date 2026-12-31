@@ -128,7 +128,7 @@ def build(out, slug, minutes=270, areas=80):
     if areas < 1 or minutes < 1:
         raise ValueError('areas and minutes must be positive')
     root = Path(__file__).resolve().parents[2]
-    paths = ['ml/roofdetail/' + p for p in ('spec.py', 'labels.py', 'objects.py', 'train.py', 'fetch.py', 'kaggle_run.py')]
+    paths = ['ml/roofdetail/' + p for p in ('spec.py', 'labels.py', 'objects.py', 'streets.py', 'train.py', 'fetch.py', 'kaggle_run.py')]
     paths += ['ml/roofsense/build_dataset.py']
     sources = {name: base64.b64encode((root / name).read_bytes()).decode('ascii') for name in paths}
 

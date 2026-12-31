@@ -102,3 +102,9 @@ test('expanded DC protection uses positive device dimensions and retains every c
  for(let i=1;i<=28;i++)assert(labels.includes('D'+i))
  for(const s of d.pages.flat().filter(s=>s.kind==='rect'))assert(s.width>0&&s.height>0)
 })
+
+
+test('all A3 and DXF labels have physical height at least 2.5 mm',()=>{
+ const e=electrical(4,6),d=singleLine(e,{project:'Chữ đọc được',date:'31/12/2026'})
+ for(const page of d.pages){for(const s of page.filter(s=>s.kind==='text'))assert(s.height>=2.5,s.text);checkDxf(page,d.width,d.height)}
+})

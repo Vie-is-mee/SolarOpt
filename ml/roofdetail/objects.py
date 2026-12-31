@@ -14,17 +14,25 @@ from ml.roofdetail.spec import GSD, ROOF, OBJECT, RIM, TANK, SOLAR_PANEL, SKYLIG
 
 # Dimensions are metres, not pixels. Appearance ranges deliberately overlap the roof.
 CATALOGUE = {
-    'steel_upright': (TANK, (.8, 1.6), (.8, 1.6), (1., 2.2)),
-    'steel_lying': (TANK, (.8, 1.3), (1.2, 2.2), (.7, 1.4)),
+    'steel_upright': (TANK, (.9, 1.6), (.9, 1.6), (1., 2.2)),
+    'steel_lying': (TANK, (1., 1.3), (1.5, 2.2), (.7, 1.4)),
     'plastic': (TANK, (.8, 1.6), (.8, 1.6), (.8, 2.)),
-    'heater': (TANK, (1.8, 1.8), (1.2, 2.2), (.5, 1.4)),
+    'heater': (TANK, (1.5, 2.), (1.5, 2.5), (.5, 1.4)),
     'ac': (EQUIPMENT, (.8, 1.), (.3, .9), (.5, .9)),
-    'vent': (EQUIPMENT, (.3, .6), (.3, .6), (.4, 1.2)),
+    'vent': (EQUIPMENT, (.4, .6), (.4, .6), (.4, 1.2)),
     'chimney': (EQUIPMENT, (.4, .9), (.4, .9), (.6, 1.8)),
-    'skylight': (SKYLIGHT, (.6, 1.4), (.8, 2.), (.05, .15)),
-    'clear_strip': (SKYLIGHT, (.6, 1.2), (2., 5.), (.03, .1)),
+    'skylight': (SKYLIGHT, (.6, 1.4), (.8, 2.), (0., 0.)),
+    'clear_strip': (SKYLIGHT, (.6, 1.2), (2., 5.), (0., 0.)),
     'panel': (SOLAR_PANEL, (1.1, 1.1), (2.3, 2.3), (.08, .2)),
     'stairwell': (STRUCTURE, (2., 4.), (3., 6.), (2., 3.)),
+    'dish': (EQUIPMENT, (.7, 1.5), (.7, 1.5), (.6, 1.5)),
+    'antenna': (EQUIPMENT, (.6, .9), (.6, .9), (2., 5.)),
+    'pots': (EQUIPMENT, (.7, 1.5), (.7, 1.5), (.3, .8)),
+    'clothes': (EQUIPMENT, (1.2, 2.4), (1., 2.), (1., 1.8)),
+    'rust': (None, (.8, 2.5), (.8, 3.), (0., 0.)),
+    'tree_shadow': (None, (1., 4.), (1., 4.), (0., 0.)),
+    'ribs': (None, (1., 3.), (1., 3.), (0., 0.)),
+    'parapet_corner': (None, (1., 3.), (1., 3.), (0., 0.)),
     'puddle': (None, (.8, 2.5), (.8, 3.), (0., 0.)),
     'stain': (None, (.8, 2.5), (.8, 3.), (0., 0.)),
     'repair': (None, (.8, 2.5), (.8, 3.), (0., 0.)),
@@ -72,6 +80,22 @@ def _sprite(spec, pixels, rng, ambient, source, shade):
         if name in ('skylight', 'clear_strip'):
             colour = colour * .4 + cv2.resize(source, (m, n)).astype(np.float32) * .6
             cv2.line(colour, (x0, y1), (x1, y0), (220., 220., 215.), 2)
+    elif name in ('dish', 'antenna', 'pots', 'clothes'):
+        alpha[:] = 0
+        colour[:] = c
+        if name == 'dish':
+            cv2.ellipse(alpha, (m // 2, n // 2), (max(2,w // 2), max(2,h // 2)), 0, 0, 360, 255, -1)
+            colour[:] = (185, 188, 190)
+            cv2.line(colour, (m//2,n//2), (m-4,n//2), (85.,90.,95.), 3)
+        elif name == 'pots':
+            for dx,dy in ((-1,-1),(1,-1),(-1,1),(1,1)):
+                p=(m//2+dx*w//4,n//2+dy*h//4); radius=max(2,min(w,h)//5)
+                cv2.circle(alpha,p,radius,255,-1); cv2.circle(colour,p,radius,(55.,85.,45.),-1)
+        else:
+            cv2.line(alpha,(m//2,4),(m//2,n-5),255,max(3,w//14))
+            for y in range(5,n-4,max(4,h//4)):
+                cv2.line(alpha,(4,y),(m-5,y),255,max(2,h//20))
+            colour[:] = (125,130,135) if name == 'antenna' else (170,150,135)
     elif name in ('ac', 'chimney', 'stairwell'):
         colour[:] = np.clip(c + (40 if name == 'ac' else 8), 5, 240)
         cv2.rectangle(colour, (x0, y0), (x1, y1), tuple((c * .55).tolist()), max(1, w // 15))
@@ -93,6 +117,20 @@ def _sprite(spec, pixels, rng, ambient, source, shade):
             colour *= rng.uniform(.65, .85)
         elif name == 'repair':
             colour = colour * rng.uniform(.7, 1.15) + rng.uniform(-20, 20, 3)
+        elif name == 'rust':
+            colour = colour * .65 + np.array([4, 23, 48])
+        elif name == 'tree_shadow':
+            alpha[:] = 0
+            for _ in range(12):
+                cv2.circle(alpha,(int(rng.integers(4,m-4)),int(rng.integers(4,n-4))),max(2,min(w,h)//4),150,-1)
+            colour *= .48
+        elif name in ('ribs','parapet_corner'):
+            alpha[:] = 0
+            for x in (range(4,m-4,max(4,w//6)) if name=='ribs' else (4,m-6)):
+                cv2.line(alpha,(x,4),(x,n-5),190,2)
+            if name=='parapet_corner':
+                cv2.line(alpha,(4,4),(m-5,4),190,2)
+            colour *= .7
     # Reflective material stays brighter than the roof but shares its local exposure and cast.
     if name in ('steel_upright', 'steel_lying', 'plastic', 'vent', 'panel', 'heater'):
         exposure = np.clip(.34 + ambient.mean() / 195, .48, 1.1)
@@ -120,7 +158,7 @@ def _sun(image, roof, rng):
     return np.array([math.cos(a), math.sin(a)]), float(rng.uniform(math.radians(30), math.radians(65)))
 
 
-def paste(image, flags, known, slope, plane, rng, gsd):
+def paste(image, flags, known, slope, plane, rng, gsd, *, sun=None, names=None, max_objects=None):
     """Return independent arrays. Shadows are clipped at the roof and never become objects."""
     if not np.isfinite(gsd) or gsd <= 0:
         raise ValueError('gsd must be positive')
@@ -128,10 +166,11 @@ def paste(image, flags, known, slope, plane, rng, gsd):
     roof = (plane > 0) & ((flags & bit(ROOF)) != 0)
     if not roof.any():
         return image, flags, known
-    sun, altitude = _sun(image, roof, rng)
+    sun, altitude = _sun(image, roof, rng) if sun is None else sun
+    sun = np.asarray(sun, float)
     blocked = cv2.dilate(((flags & bit(OBJECT)) != 0).astype(np.uint8), np.ones((5, 5), np.uint8)).astype(bool)
     # A single erosion across plane boundaries avoids a full-image transform per tiny face.
-    names, kernel = list(CATALOGUE), np.ones((7, 7), np.uint8)
+    names, kernel = list(CATALOGUE) if names is None else list(names), np.ones((7, 7), np.uint8)
     ids = plane.astype(np.float32)
     free = roof & ~blocked & (cv2.erode(ids, kernel) == cv2.dilate(ids, kernel))
     planes, sizes = np.unique(plane[free], return_counts=True)
@@ -140,13 +179,15 @@ def paste(image, flags, known, slope, plane, rng, gsd):
     for pid in planes:
         region = (plane == pid) & roof
         ys, xs = np.nonzero(region & free)
-        count = int(rng.integers(1, min(12, max(2, int(len(xs) * gsd * gsd / 20))) + 1))
+        count = int(rng.integers(1, min(30, max(2, int(len(xs) * gsd * gsd / 20))) + 1))
+        if max_objects is not None:
+            count = min(count, max_objects)
         med = np.median(slope[ys, xs], axis=0)
         wall_angle = math.radians(cv2.minAreaRect(np.column_stack((xs, ys)).astype(np.float32))[-1])
         angle = math.atan2(float(med[1]), float(med[0])) if np.linalg.norm(med) > .05 else wall_angle
         previous, name = None, None
         for j in range(count):
-            repeated = previous is not None and name in ('panel', 'ac') and rng.random() < .7
+            repeated = previous is not None and name in ('panel', 'ac', 'steel_upright', 'steel_lying', 'plastic') and rng.random() < .7
             if not repeated:
                 name = names[int(rng.integers(len(names)))]
             spec = sample_spec(name, rng)
@@ -164,8 +205,11 @@ def paste(image, flags, known, slope, plane, rng, gsd):
                     continue
                 if canvas is None:
                     source = image[y0:y1, x0:x1]
-                    ambient = np.median(source[region[y0:y1, x0:x1]], axis=0)
-                    sprite, alpha = _sprite(spec, (spec['width_m'] / gsd, spec['depth_m'] / gsd), rng, ambient, source, rot[:, :2].T @ sun)
+                    local = source[region[y0:y1, x0:x1]]
+                    if not len(local):
+                        continue
+                    ambient = np.median(local, axis=0)
+                    sprite, alpha = _sprite(spec, (spec['width_m'] / gsd, spec['depth_m'] / gsd / math.sqrt(1 + float(med @ med))), rng, ambient, source, rot[:, :2].T @ sun)
                     sh, sw = alpha.shape
                     turn = rot.copy()
                     turn[:, 2] += turn[:, :2] @ np.array([radius - (sw - 1) / 2, radius - (sh - 1) / 2])
@@ -174,7 +218,9 @@ def paste(image, flags, known, slope, plane, rng, gsd):
                     mask = cv2.warpAffine(alpha, turn, (size, size))
                     support = mask >= .035
                     mask[~support] = 0; canvas[~support] = 0
-                if not support.any() or not region[y0:y1, x0:x1][support].all() or blocked[y0:y1, x0:x1][support].any():
+                support &= region[y0:y1, x0:x1]
+                mask *= region[y0:y1, x0:x1]; canvas *= region[y0:y1, x0:x1,None]
+                if not support.any() or blocked[y0:y1, x0:x1][support].any():
                     continue
                 if spec['height_m'] > 0:
                     shift = sun * spec['height_m'] / math.tan(altitude) / gsd
@@ -208,12 +254,12 @@ def contact_sheet(folder, path, seed=6107):
     if not areas:
         raise ValueError('No areas for contact sheet')
     rng, tiles = np.random.default_rng(seed), []
-    for i, area in enumerate(areas[:48]):
+    for i, area in enumerate(areas[:24]):
         data = make(area)
         inputs = None
         ys, xs = np.nonzero(data['plane'][::4, ::4])
         for _ in range(240):
-            if len(tiles) >= math.ceil(48 * (i + 1) / min(48, len(areas))) or not len(xs):
+            if len(tiles) >= math.ceil(24 * (i + 1) / min(24, len(areas))) or not len(xs):
                 break
             j = rng.integers(len(xs))
             x, y = [int(np.clip(c * 4 - 144, 0, n - 288)) for c, n in zip((xs[j], ys[j]), data['plane'].shape[::-1])]
@@ -222,17 +268,23 @@ def contact_sheet(folder, path, seed=6107):
             yy, xx = np.nonzero((flags ^ inputs[1]) & bit(OBJECT))
             if not len(xx):
                 continue
-            j = rng.integers(len(xx))
-            x, y = np.clip([xx[j] - 80, yy[j] - 80], 0, 128)
+            j = rng.integers(len(xx)); x, y = np.clip([xx[j] - 80, yy[j] - 80], 0, 128)
             side = round(160 * GSD / rng.uniform(.2, .3))
             small = cv2.resize(im[y:y + 160, x:x + 160], (side, side), interpolation=cv2.INTER_AREA)
-            tile = cv2.resize(small, (160, 160), interpolation=cv2.INTER_CUBIC)
-            tiles.append(tile)
+            tiles.append(cv2.resize(small, (160, 160), interpolation=cv2.INTER_CUBIC))
         del inputs, data
+    from ml.roofdetail.streets import scene
+    for _ in range(24):
+        data = scene(rng)
+        im = data['image']
+        yy,xx=np.nonzero(data['flags'] & bit(OBJECT))
+        j=int(rng.integers(len(xx))) if len(xx) else 0
+        x,y=np.clip([xx[j]-80,yy[j]-80],0,len(im)-160) if len(xx) else (112,112)
+        tiles.append(im[y:y+160,x:x+160].copy())
     path = Path(path); path.parent.mkdir(exist_ok=True, parents=True)
     if len(tiles) != 48 or not cv2.imwrite(str(path), np.vstack([np.hstack(tiles[j:j+8]) for j in range(0, 48, 8)]), [cv2.IMWRITE_JPEG_QUALITY, 80]):
         raise RuntimeError('Could not save all 48 pasted crops')
-    print(f'{path}: 48 synthetic crops, Netherlands, not accuracy in Vietnam.')
+    print(f'{path}: 48 synthetic crops (24 pasted Netherlands, 24 drawn streets); not real-roof accuracy in Vietnam.')
 
 
 if __name__ == '__main__':
