@@ -234,15 +234,30 @@ def _truth(house):
     return truth
 
 
-def _measurements(data, h, sources, laser):
-    from app.services.roof_sense import read_maps
+def _sample_pixels(data, h):
     x0, y0, x1, y1 = h['polygon'].bounds
     mask = data['house'][int(y0):math.ceil(y1)+1, int(x0):math.ceil(x1)+1] == h['id']
     yy, xx = np.nonzero(cv2.erode(mask.astype(np.uint8), np.ones((3, 3), np.uint8), borderValue=0))
     if len(xx) > 5000:
         keep = np.linspace(0, len(xx)-1, 5000).astype(int)
         yy, xx = yy[keep], xx[keep]
-    yy, xx = yy + int(y0), xx + int(x0)
+    return yy + int(y0), xx + int(x0)
+
+
+def _photo_pixels(data, h, yy, xx, origin, image, maps):
+    # All sources use the same map-frame truth. Sample the photo where each point projects.
+    ox, oy = origin
+    z = np.nan_to_num(data['bare'][yy, xx] - h['ground']) / GSD
+    mx = xx + .5 + h['shift'][0] + h['k'][0] * z - ox
+    my = yy + .5 + h['shift'][1] + h['k'][1] * z - oy
+    mx = np.clip((mx * maps.shape[1] / len(image)).astype(int), 0, maps.shape[1]-1)
+    my = np.clip((my * maps.shape[0] / len(image)).astype(int), 0, maps.shape[0]-1)
+    return maps[my, mx]
+
+
+def _measurements(data, h, sources, laser):
+    from app.services.roof_sense import read_maps
+    yy, xx = _sample_pixels(data, h)
     points = np.c_[(xx+.5)*GSD, -(yy+.5)*GSD]
     for source in sources:
         if source == 'exact':
@@ -256,23 +271,19 @@ def _measurements(data, h, sources, laser):
             ok = valid[ly, lx] & np.isfinite(height)
             yield source, points[ok], grid[ly[ok], lx[ok]] * (1, -1), dict(height=height[ok])
         else:
-            # All sources use the same map-frame truth. Sample the photo where each point projects.
             old = source == 'roofsense'
-            image, (ox, oy), side_m = _network_crop(data, h, old)
+            image, origin, side_m = _network_crop(data, h, old)
             maps = read_maps(image, side_m) if old else _detail_maps(image, source)
-            z = np.nan_to_num(data['bare'][yy, xx] - h['ground']) / GSD
-            mx = xx + .5 + h['shift'][0] + h['k'][0] * z - ox
-            my = yy + .5 + h['shift'][1] + h['k'][1] * z - oy
-            mx = np.clip((mx * maps.shape[1] / len(image)).astype(int), 0, maps.shape[1]-1)
-            my = np.clip((my * maps.shape[0] / len(image)).astype(int), 0, maps.shape[0]-1)
-            vectors = maps[my, mx, 4:6] if old else maps[my, mx, 3:5]
-            extra = {} if old else dict(fold=maps[my, mx, 1], step=maps[my, mx, 2], weight=maps[my, mx, 0])
+            values = _photo_pixels(data, h, yy, xx, origin, image, maps)
+            vectors = values[:, 4:6] if old else values[:, 3:5]
+            extra = (dict(roof=values[:, 0], height=values[:, 6]) if old else
+                     dict(fold=values[:, 1], step=values[:, 2], weight=values[:, 0]))
             yield source, points, vectors * (1, -1), extra
 
 
 def _split(method, outline, points, vectors, extra):
     from ml.roofdetail.planes_before import split_planes, seat_planes, DIRECTIONS
-    from app.services.roof_planes import split_roof
+    from app.services.roof_planes import split_roof, split_sense
     from shapely import contains_xy
     found = []
     parts = _parts(outline)
@@ -283,6 +294,8 @@ def _split(method, outline, points, vectors, extra):
         if method == 'old':
             old = split_planes(part, points[keep], vectors[keep])
             planes = [(p, None if k is None else DIRECTIONS[k], t, z) for (p, k, t), z in zip(old, seat_planes(old))]
+        elif 'roof' in extra:
+            planes = split_sense(part, points[keep], vectors[keep], extra['roof'][keep], extra['height'][keep])
         else:
             kwargs = {k: a[keep] for k, a in extra.items() if method != 'no_height' or k != 'height'}
             planes = split_roof(part, points[keep], vectors[keep], **kwargs)

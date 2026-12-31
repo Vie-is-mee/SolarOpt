@@ -175,3 +175,79 @@ def test_the_real_network_answers_with_the_right_maps():
     m = roof_sense.read_maps(np.full((500, 500, 3), 90, np.uint8), 130)
     assert m.shape == (433, 433, 8) and np.isfinite(m).all()
     assert 0 <= m[..., [0, 1, 2, 3, 7]].min() and m[..., [0, 1, 2, 3, 7]].max() <= 1
+
+
+@pytest.mark.parametrize('angle', [0, 19, 45, 77, 130])
+@pytest.mark.parametrize('kind', ['gable', 'low', 'hip', 'shed', 'flat', 'step', 'vault'])
+def test_sense_fuses_rotated_walls_and_noisy_map_channels(kind, angle):
+    import shapely
+    from shapely.affinity import rotate
+    from app.services.roof_planes import split_sense
+
+    outline = rotate(box(-6, -4, 6, 4), angle, origin=(0, 0))
+    points = np.mgrid[-8:8:.3, -8:8:.3].reshape(2, -1).T
+    points = points[shapely.contains_xy(outline.buffer(-.28), *points.T)]
+    axis = np.array([math.cos(math.radians(angle)), math.sin(math.radians(angle))])
+    across = axis[::-1] * (-1, 1)
+    x, y = points @ axis, points @ across
+    slopes = np.sign(x)[:, None] * axis * .55
+    heights = 10 - .55 * abs(x)
+    if kind == 'gable':
+        slopes += np.random.default_rng(angle).normal(0, .07, slopes.shape)
+        slopes[(x > 4.8)] *= .55
+    elif kind == 'low':
+        slopes *= .25
+        heights[:] = np.nan
+    elif kind == 'hip':
+        slopes = np.where((abs(x)-2 > abs(y))[:, None], slopes, np.sign(y)[:, None] * across * .55)
+        heights = 10 - .55 * np.maximum(abs(x)-2, abs(y))
+    elif kind == 'shed':
+        slopes[:] = axis * .55
+        heights = 10 - .55 * x
+    elif kind in ('flat', 'step'):
+        slopes[:] = 0.
+        heights = 5. + 4 * ((x > 0) & (kind == 'step'))
+    else:
+        slopes = (x/8)[:, None] * axis
+        heights = 10 - x*x/16
+    faces = split_sense(outline, points, slopes, np.ones(len(points)), heights)
+    union = shapely.union_all([p for p, *_ in faces])
+    assert union.symmetric_difference(outline).area < 1e-5
+    assert abs(sum(p.area for p, *_ in faces) - outline.area) < 1e-5
+    assert all(p.is_valid and np.isfinite([t, z]).all() for p, d, t, z in faces)
+    if kind == 'vault':
+        assert len(faces) >= 3
+    else:
+        assert len(faces) == {'flat': 1, 'shed': 1, 'hip': 4}.get(kind, 2)
+    if kind in ('low', 'gable'):
+        for p, d, t, _ in faces:
+            assert np.dot(d, axis) * np.sign(p.centroid.coords[0] @ axis) > .97
+            assert t == pytest.approx(.1375 if kind == 'low' else .55, abs=.08)
+    if kind == 'step':
+        assert all(z == 0 for *_, z in faces)
+
+
+def test_sense_rejects_mismatched_samples_and_drops_nonfinite_vectors():
+    from app.services.roof_planes import split_sense
+    roof = box(0, 0, 10, 6)
+    points = np.mgrid[.1:10:.3, .1:6:.3].reshape(2, -1).T
+    slopes = np.tile([.3, .2], (len(points), 1))
+    scores = np.ones(len(points))
+    with pytest.raises(ValueError):
+        split_sense(roof, points, slopes, scores[:-1], scores)
+    slopes[::3] = np.nan
+    faces = split_sense(roof, points, slopes, scores, scores)
+    assert len(faces) == 1
+    assert faces[0][2] == pytest.approx(math.hypot(.3, .2))
+
+
+def test_detail_answer_avoids_an_unused_coarse_fit(monkeypatch):
+    from app.services import roof_detail
+    m = empty()
+    put(m, 120, 100, 180, 200, slope=(.4, 0))
+    monkeypatch.setattr(roof_detail, 'available', lambda: True)
+    monkeypatch.setattr(roof_detail, 'read_roof', lambda *_: ([], [], .9))
+    monkeypatch.setattr(roof_sense, 'split_sense', lambda *_: pytest.fail('Redundant RoofSense fit'))
+    req = roof_sense.ReadRequest(image_data_url='', width_m=SIDE, roof=ring(120, 100, 180, 200))
+    result = roof_sense.read_picture(np.zeros((N, N, 3), np.uint8), req, maps=lambda *_: m)
+    assert result['roof_seen'] == .9 and result['faces'] == []

@@ -21,7 +21,7 @@ from shapely.affinity import translate
 from shapely.geometry import Polygon
 
 from app.schemas import NormalizedPoint, StrictModel
-from app.services.roof_planes import DIRECTIONS, _seat_vectors, split_planes
+from app.services.roof_planes import split_sense
 from app.services.roof_kind import roof_kind
 
 MODEL = Path(os.getenv("ROOFSENSE_MODEL", Path(__file__).resolve().parents[2] / "models" / "roofsense.onnx"))
@@ -326,23 +326,6 @@ def _storeys(m, inside):
     return round(float(np.clip(np.median(m[..., 6][inside]), 2.5, 200)), 1)
 
 
-def _sense_planes(outline, points, slopes):
-    # Keep the original RoofSense cuts, but don't quantise the reported azimuth to four directions.
-    faces = []
-    for polygon, k, pitch in split_planes(outline, points, slopes):
-        direction = None
-        if k is not None:
-            direction = DIRECTIONS[k]
-            core = shapely.contains_xy(polygon.buffer(-.6), *points.T)
-            if core.any():
-                vector = np.median(slopes[core], axis=0)
-                if vector @ direction > 0:
-                    pitch = float(np.linalg.norm(vector))
-                    direction = vector / pitch
-        faces.append((polygon, direction, pitch))
-    return [(*f, z) for f, z in zip(faces, _seat_vectors(faces))] or [(outline, None, 0., 0.)]
-
-
 def read_picture(image_bgr, req: ReadRequest, maps=read_maps) -> dict:
     old_available = maps is not read_maps or available()
     m = maps(image_bgr, req.width_m) if old_available else np.zeros((max(SIDE, round(req.width_m / MPP)),) * 2 + (8,), np.float32)
@@ -356,12 +339,8 @@ def read_picture(image_bgr, req: ReadRequest, maps=read_maps) -> dict:
     if len(selected) >= 3 and (roof_px := _polygon(selected, n)).geom_type == "Polygon" and roof_px.area > 30:
         inside, own = _fill(roof_px, n), roof_px
         keep_out = cv2.dilate(inside.astype(np.uint8), np.ones((5, 5), np.uint8)).astype(bool)
-        # Drawing directions: right and up; the picture's rows run down.
-        ys, xs = np.nonzero(cv2.erode(inside.astype(np.uint8), np.ones((3, 3), np.uint8)) if inside.sum() > 300 else inside)
-        points = np.stack([(xs + .5) * scale, -(ys + .5) * scale], 1)
-        slopes = m[ys, xs, 4:6].astype(float) * (1, -1)
         outline = Polygon([(x * scale, -y * scale) for x, y in roof_px.exterior.coords])
-        planes = _sense_planes(outline, points, slopes) if m[..., 0][inside].mean() >= .25 else []
+        planes = []
         detail_note, detail_used = False, False
         if image_bgr is not None:
             from app.services import roof_detail
@@ -373,6 +352,14 @@ def read_picture(image_bgr, req: ReadRequest, maps=read_maps) -> dict:
                         detail_used = True
                 except (cv2.error, ValueError, OSError, RuntimeError):
                     detail_note = True
+        # Only split the coarse maps if the close-up reader did not supply the faces.
+        if not detail_used and m[..., 0][inside].mean() >= .25:
+            mask = cv2.erode(inside.astype(np.uint8), np.ones((3, 3), np.uint8)) if inside.sum() > 300 else inside
+            ys, xs = np.nonzero(mask)
+            # Drawing directions: right and up; the picture's rows run down.
+            points = np.stack([(xs + .5) * scale, -(ys + .5) * scale], 1)
+            values = m[ys, xs]
+            planes = split_sense(outline, points, values[:, 4:6] * (1, -1), values[:, 0], values[:, 6])
         result["roof_kind"] = roof_kind(planes, outline) if planes else None
         for shape, direction, tan, seat in planes:
             # A lone flat plane keeps the old answer's empty-face convention.
