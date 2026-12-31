@@ -10,6 +10,8 @@ from collections import defaultdict
 
 import numpy as np
 
+from app.services.design_policy import meets_target
+
 MAX_LOSS = .01
 _CELL = re.compile(r'^(.*)r(\d+)c(\d+)$')
 
@@ -156,6 +158,6 @@ def arrange_rows(req, candidates, selected):
     _, loss, _, panels = min(choices)
     if req.objective == 'min_cost' and req.config.target_energy_kwh_year:
         need = req.config.target_energy_kwh_year
-        if sum(p.annual_energy_kwh for p in selected) >= need > sum(p.annual_energy_kwh for p in panels):
+        if meets_target(selected, need) and not meets_target(panels, need):
             return selected, 0.
     return panels, max(0., loss)

@@ -10,7 +10,7 @@ except Exception:  # Cho phép chạy demo tối thiểu trước khi cài OR-To
 
 from app.services.layout_search import search_layouts, same_position, match_panels_1to1, score
 from app.services.row_layout import arrange_rows
-from app.services.design_policy import capacity, select_for_target
+from app.services.design_policy import capacity, meets_target, select_for_target, target_cents
 from app.services.energy import summarize, monthly_energy, month_hour_energy, model_note
 
 from app.schemas import DesignMetrics, DesignRequest, DesignResult
@@ -38,16 +38,27 @@ def area_upper_bound(cfg, spec, ctx):
 EXACT_TARGET_ABOVE = 300
 
 
-def describe_goal(req, result):
-    result.objective=req.objective
-    result.monthly_energy_kwh=monthly_energy(req.config,req.obstacles,result.panels)
-    result.month_hour_kwh=month_hour_energy(req.config,req.obstacles,result.panels)
-    if req.objective=='min_cost':
-        result.target_energy_kwh_year=req.config.target_energy_kwh_year
-        result.target_met=sum(round(p.annual_energy_kwh*100) for p in result.panels)>=math.ceil(req.config.target_energy_kwh_year*100-1e-7)
+def describe_production(cfg, obstacles, result):
+    result.monthly_energy_kwh=monthly_energy(cfg,obstacles,result.panels)
+    result.month_hour_kwh=month_hour_energy(cfg,obstacles,result.panels)
+    result.target_energy_kwh_year=None
+    result.target_met=None
+    result.warnings=[w for w in result.warnings if not w.startswith(('Chưa đáp ứng điện năng mục tiêu','Dự phòng:'))]
+    if result.objective=='min_cost':
+        result.target_energy_kwh_year=cfg.target_energy_kwh_year
+        result.target_met=meets_target(result.panels,result.target_energy_kwh_year)
         if not result.target_met:
-            result.warnings.append('Chưa đáp ứng điện năng mục tiêu trong ngân sách và các lưới đã thử. Kết quả hiển thị là sản lượng khả thi tìm được, không phải phương án đã đáp ứng nhu cầu.')
-    if req.objective=='robust':
+            result.warnings.append('Chưa đáp ứng điện năng mục tiêu. Kiểm tra sản lượng, nhu cầu và ngân sách của phương án.')
+
+
+def describe_goal(req, result):
+    if isinstance(req, DesignRequest):result.objective=req.objective
+    describe_production(req.config,req.obstacles,result)
+    result.robustness_checks=[]
+    on_tops = sum(1 for p in result.panels if (p.face_id or '').startswith('top-'))
+    if on_tops:
+        result.warnings.append(f'{on_tops} tấm đặt trên nóc vật cản: cần kỹ sư xác nhận kết cấu chịu tải, lối lên bảo trì, chống gió và chi phí khung riêng.')
+    if result.objective=='robust':
         from app.schemas import StressRequest, RobustnessCheck
         from app.services.stress import run_stress_tests
         stress=run_stress_tests(StressRequest(config=req.config,panel=req.panel,obstacles=req.obstacles,design=result,sun=req.sun))
@@ -102,7 +113,7 @@ def generate_design(req: DesignRequest, *, zoned=True) -> DesignResult:
         if req.objective=='min_cost' and select_for_target(req,candidates)[1]:
             cents=[round(c.annual_energy_kwh*100) for c in candidates]
             energy_expr=sum(var*e for var,e in zip(xs,cents))
-            model.Add(energy_expr>=math.ceil(cfg.target_energy_kwh_year*100-1e-7))
+            model.Add(energy_expr>=target_cents(cfg.target_energy_kwh_year))
             # Fewest equal-price panels first; energy is only the tie breaker.
             model.Minimize(sum(xs)*(sum(cents)+1)-energy_expr)
         else:
@@ -130,6 +141,12 @@ def generate_design(req: DesignRequest, *, zoned=True) -> DesignResult:
 
     metrics = summarize(cfg, spec, selected, roof_area, preserved, len(req.previous_panels))
     metrics.usable_area_m2, metrics.area_upper_bound_panels = area_upper_bound(cfg, spec, ctx)
+    # Row compaction and solver ties may change production after the grid comparison.
+    chosen = next((trial for trial in layout_trials if trial['selected']), None)
+    if chosen is not None:
+        chosen.update(panel_count=len(selected), annual_energy_kwh=metrics.annual_energy_kwh)
+        if req.objective == 'min_cost':
+            chosen['target_met'] = meets_target(selected, cfg.target_energy_kwh_year)
     warnings: list[str] = search_warnings + ["Chi phí chỉ gồm tấm pin, chưa gồm inverter, khung, dây và thi công.", model_note(cfg)]
     grid_count = search_info.get('grid_count', len(layout_trials))
     if packed:
@@ -141,7 +158,4 @@ def generate_design(req: DesignRequest, *, zoned=True) -> DesignResult:
         warnings.append(f"Đã so sánh {grid_count} lưới xoay/dịch; chọn theo mục tiêu trong các lưới đã thử, chưa phải tối ưu mọi cách xếp.")
     if len(selected) == 0:
         warnings.append("Solver không chọn được panel trong ngân sách/ràng buộc hiện tại.")
-    on_tops = sum(1 for p in selected if (p.face_id or "").startswith("top-"))
-    if on_tops:
-        warnings.append(f"{on_tops} tấm đặt trên nóc vật cản: cần kỹ sư xác nhận kết cấu chịu tải, lối lên bảo trì, chống gió và chi phí khung riêng.")
     return describe_goal(req, DesignResult(panels=selected, metrics=metrics, warnings=warnings, solver_status=status_name, layout_trials=layout_trials))

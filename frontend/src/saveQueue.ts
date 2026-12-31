@@ -7,15 +7,15 @@ export function saveQueue<T>(initial:T,write:(value:T,leaving:boolean)=>Promise<
   clearTimeout(timer)
   if(!closed&&!drag&&(latest!==saved||running&&writing!==latest))timer=setTimeout(()=>void flush(false),ms)
  }
- async function flush(leaving=true):Promise<void>{
+ async function flush(leaving=true):Promise<boolean>{
   clearTimeout(timer)
   if(running){
    const pending=latest
    await running
    if((leaving||latest===pending)&&latest!==saved&&latest!==writing)return flush(leaving)
-   return
+   return latest===saved
   }
-  if(latest===saved||drag&&!leaving||closed)return
+  if(latest===saved||drag&&!leaving||closed)return latest===saved
   const value=writing=latest
   status('Đang lưu…')
   running=write(value,leaving).then(()=>{
@@ -28,6 +28,8 @@ export function saveQueue<T>(initial:T,write:(value:T,leaving:boolean)=>Promise<
    }
   }).finally(()=>{running=undefined})
   await running
+  if(leaving&&latest!==saved&&latest!==value)return flush(true)
+  return latest===saved
  }
  return {flush,update(value:T,paused=false){
   latest=value;drag=paused

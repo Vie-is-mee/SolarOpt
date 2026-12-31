@@ -8,14 +8,25 @@ def capacity(req):
     return max(0,math.floor((budget+1e-7)/req.panel.price_vnd))
 
 
+def target_cents(target):
+    # Per-panel production is measured in hundredths of a kWh, unlike the rounded display total.
+    # Compare in the input units so 0.07 * 100 cannot round up to eight hundredths.
+    nearest=round(target*100)
+    return nearest+int(nearest/100<target)
+
+
+def meets_target(panels,target):
+    return target is not None and sum(round(p.annual_energy_kwh*100) for p in panels)>=target_cents(target)
+
+
 def select_for_target(req,candidates):
     # Equal unit prices: the highest-energy prefix uses the fewest panels.
     ordered=sorted(candidates,key=lambda p:(p.annual_energy_kwh,p.preserved),reverse=True)[:capacity(req)]
     selected=[];energy_cents=0
-    target_cents=math.ceil(req.config.target_energy_kwh_year*100-1e-7)
+    need=target_cents(req.config.target_energy_kwh_year)
     for p in ordered:
         selected.append(p);energy_cents+=round(p.annual_energy_kwh*100)
-        if energy_cents>=target_cents:return selected,True
+        if energy_cents>=need:return selected,True
     return selected,False
 
 

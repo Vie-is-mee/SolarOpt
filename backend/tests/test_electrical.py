@@ -1,4 +1,6 @@
+import pytest
 from fastapi.testclient import TestClient
+from pydantic import ValidationError
 
 from app.main import app
 from app.schemas import CandidatePanel, DesignMetrics, DesignResult, PanelSpec, ProjectConfig, RoofFace
@@ -143,3 +145,52 @@ def test_grid_connection_limit_caps_the_ac_capacity():
     assert any(c.id == "ac_limit" and c.status == "PASS" for c in r.checks)
     over = run(panels, config=ProjectConfig(roof_width_m=40, roof_height_m=30), inverter_id="sungrow-sg110cx", max_ac_kw=70)
     assert not over.valid and any(c.id == "ac_limit" and c.status == "FAIL" for c in over.checks)
+
+
+@pytest.mark.parametrize("field", ["voc_v", "vmp_v", "imp_a"])
+@pytest.mark.parametrize("value", [0, -1])
+def test_panel_electrical_values_are_positive(field, value):
+    with pytest.raises(ValidationError):
+        PanelSpec(**{field: value})
+
+
+def test_panel_working_voltage_is_below_open_circuit_voltage():
+    with pytest.raises(ValidationError):
+        PanelSpec(vmp_v=50, voc_v=50)
+
+
+def test_inverter_below_one_module_voltage_keeps_all_panels_unassigned():
+    inv = CATALOG[0].model_copy(update=dict(id="low", max_dc_voltage_v=50, mppt_min_v=20,
+                                           start_voltage_v=25, mppt_max_v=45))
+    panels = layout(1, 6)
+    r = run(panels, custom_inverter=inv)
+    assert not r.valid and r.string_max == 0 and not r.strings and not r.bom
+    assert sorted(r.unassigned_panel_ids) == sorted(p.id for p in panels)
+
+
+def test_short_circuit_limit_uses_unrounded_current():
+    r = run(layout(1, 6), inverter_id="huawei-3ktl-l1", isc_a=18.004)
+    assert not r.valid and next(c.status for c in r.checks if c.id == "isc") == "FAIL"
+
+
+def test_dc_limit_is_per_inverter_even_when_total_is_within_capacity():
+    # 15 modules x 580 W fits under 2 x 4500 W on paper. Eight on one unit would exceed its limit.
+    inv = CATALOG[0].model_copy(update=dict(id="limited", ac_rated_w=4000, max_dc_power_w=4500))
+    r = run(layout(3, 5), custom_inverter=inv)
+    assert r.valid and r.inverter_count == 3
+    for i in range(r.inverter_count):
+        n = sum(s.length for s in r.strings if s.inverter == i)
+        assert 0 < n * PANEL.power_w <= r.inverter.max_dc_power_w
+
+
+def test_inverter_count_must_not_hide_an_empty_unit():
+    inv = CATALOG[0].model_copy(update=dict(id="small", ac_rated_w=1500, max_dc_power_w=2200))
+    r = run(layout(1, 5), custom_inverter=inv)
+    assert not r.valid
+
+
+def test_grid_cap_allows_high_dc_ac_ratio_with_warning_within_ratings():
+    # 12 x 580 W / 5 kW = 1.392, above the preferred range but within the 7.5 kW DC rating.
+    r = run(layout(2, 6), inverter_id="huawei-5ktl-l1", max_ac_kw=5)
+    assert r.valid and r.inverter_count == 1
+    assert next(c.status for c in r.checks if c.id == "dc_ac") == "WARN"

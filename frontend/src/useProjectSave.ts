@@ -79,7 +79,11 @@ export function useProjectSave(cur:Save){
   queue.update(cur.state,!cur.ready||cur.dragging||cur.pending)
   if(cur.pending)cur.setSaveStatus('Đang chuẩn hóa ảnh…')
  },[cur.state,cur.ready,cur.dragging,cur.pending,queue])
- async function flushDraftNow(){if(!latest.current.pending){await queue.flush();await saveThumb(false)}}
+ async function flushDraftNow(){
+  if(latest.current.pending||!await queue.flush())return false
+  await saveThumb(false)
+  return !latest.current.pending&&queue.flush()
+ }
  useEffect(()=>{
   mounted.current=true
   const leave=()=>{void flushDraftNow()}

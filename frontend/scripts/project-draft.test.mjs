@@ -7,6 +7,7 @@ const {
   writeDraft,
   draftSummary,
   designKey,
+  electricalInputKey,
   draftFingerprint,
   MAX_DRAFT_JSON_BYTES,
 } = await loadTs('projectDraft')
@@ -142,7 +143,7 @@ function makeFullState() {
   const siteSurvey = {...emptySurvey(), roof_material: 'metal', wind_zone: 'II', site_visit: true}
   const electricalSettings = {...defaultElectricalSettings(), grid_phase: 'single', home_run_m: 22}
   const electrical = {
-    key: JSON.stringify({survey: siteSurvey, zero: true}),
+    key: electricalInputKey(siteSurvey, economics.sell_surplus, electricalSettings),
     result: {
       valid: true,
       inverter: {
@@ -204,6 +205,28 @@ function makeFullState() {
     },
   }
 }
+
+test('draft rejects outdated electrical results while keeping edited settings and the layout', () => {
+  const stored = writeDraft(makeFullState())
+  const {electricalSettings, electrical, siteSurvey} = stored.extras
+  const restore = changes => readDraft({...stored, extras: {...stored.extras, ...changes}}, DEFAULTS)
+  for (const patch of [{inverter_id: 'different'}, {home_run_m: 32}, {ac_run_m: 50}, {grid_phase: 'three'}, {max_ac_kw: 4}]) {
+    const edited = {...electricalSettings, ...patch}
+    const restored = restore({electricalSettings: edited})
+    assert.deepEqual(restored.extras.electricalSettings, edited)
+    assert.equal(restored.extras.electrical, null)
+    assert.ok(restored.designState)
+  }
+  assert.equal(restore({siteSurvey: null, electricalSettings: {...electricalSettings, grid_voltage_v: 230}}).extras.electrical, null)
+  assert.equal(restore({siteSurvey: {...siteSurvey, site_visit: false}}).extras.electrical, null)
+  assert.equal(restore({economics: {...stored.extras.economics, sell_surplus: true}}).extras.electrical, null)
+  const legacy = {...electrical, key: JSON.stringify({survey: siteSurvey, zero: true})}
+  assert.equal(restore({electrical: legacy}).extras.electrical, null)
+  const settings = {...electricalSettings, custom_inverter: electrical.result.inverter}
+  const key = electricalInputKey(siteSurvey, false, settings)
+  assert.equal(key, electricalInputKey(siteSurvey, false, Object.fromEntries(Object.entries(settings).reverse())))
+  assert.notEqual(key, electricalInputKey(siteSurvey, false, {...settings, custom_inverter: {...settings.custom_inverter, mppt_count: 3}}))
+})
 
 test('writeDraft -> JSON -> readDraft round-trip preserves content and keeps design fresh', () => {
   const state = makeFullState()
@@ -390,6 +413,13 @@ test('draftSummary omits missing fields (never writes 0) and describes the right
   assert.equal('kwp' in sZero, false)
   assert.equal('kwh_year' in sZero, false)
   assert.equal('cost_vnd' in sZero, false)
+})
+
+test('the project list never totals obsolete capacity or costs after a roof edit', () => {
+  const state = makeFullState()
+  const changed = {...state, config: {...state.config, budget_vnd: 12345678}}
+  const summary = draftSummary(changed, {total: 32000000, payback: 5})
+  assert.deepEqual(summary, {roof_m2: 112, step: 'Cần cập nhật phương án'})
 })
 
 test('computeThumbViewport fits roof with 12% margin and flips Y axis cleanly', () => {

@@ -515,19 +515,22 @@ export function createProjectStore(opts: ProjectStoreOptions = {}): ProjectStore
     id: string,
     key: string,
     sentContentKey: string,
-    seq: number,
     remote: Project,
   ): Promise<'stop' | 'done' | 'continue'> {
     return withItemLock(owner, id, async () => {
       const latest = await shelf.get(owner, id)
       if (!latest || deleting.has(key)) return 'stop'
-      const seqChanged = (editSeq.get(key) ?? 0) !== seq
-      const changed = seqChanged && projectContentKey(latest) !== sentContentKey
+      if (latest.revision > remote.revision || (latest.sync === 'synced' && latest.revision === remote.revision)) return 'stop'
+      // The shelf is shared between tabs, but each tab has its own edit counter.
+      const changed = projectContentKey(latest) !== sentContentKey
+      // A repeated POST returns the existing row, possibly from before an offline edit.
+      const replayed = latest.sync === 'local' && projectContentKey(remote) !== sentContentKey
       retryAttempts.delete(key)
       blocked4xxSeq.delete(key)
       cancelTimer(key)
-      if (changed) {
-        const next: Project = {...latest, revision: remote.revision, sync: 'dirty'}
+      if (changed || replayed) {
+        // Retry against the original revision so concurrent remote edits still trigger conflict handling.
+        const next: Project = {...latest, revision: replayed ? latest.revision : remote.revision, sync: 'dirty'}
         delete next.sync_error
         await shelf.put(owner, next)
         return 'continue'
@@ -660,7 +663,7 @@ export function createProjectStore(opts: ProjectStoreOptions = {}): ProjectStore
             }
             if (res.ok) {
               const remote = fromServer(await res.json() as ServerProject, 'synced')
-              const outcome = await applyServerResponse(owner, id, key, sentContentKey, seq, remote)
+              const outcome = await applyServerResponse(owner, id, key, sentContentKey, remote)
               if (outcome === 'stop') break
               emit(owner)
               if (outcome === 'continue' || recheck.has(key)) continue
@@ -703,7 +706,7 @@ export function createProjectStore(opts: ProjectStoreOptions = {}): ProjectStore
 
           if (res.ok) {
             const remote = fromServer(await res.json() as ServerProject, 'synced')
-            const outcome = await applyServerResponse(owner, id, key, sentContentKey, seq, remote)
+            const outcome = await applyServerResponse(owner, id, key, sentContentKey, remote)
             if (outcome === 'stop') break
             emit(owner)
             if (outcome === 'continue' || recheck.has(key)) continue
@@ -733,7 +736,7 @@ export function createProjectStore(opts: ProjectStoreOptions = {}): ProjectStore
             const remote = fromServer(await getRes.json() as ServerProject, 'synced')
             if (sameSentPayload(current, remote)) {
               // The previous PUT already landed on the server and only its response was lost; do not fork.
-              const outcome = await applyServerResponse(owner, id, key, sentContentKey, seq, remote)
+              const outcome = await applyServerResponse(owner, id, key, sentContentKey, remote)
               if (outcome === 'stop') break
               emit(owner)
               if (outcome === 'continue' || recheck.has(key)) continue
@@ -860,6 +863,13 @@ export function createProjectStore(opts: ProjectStoreOptions = {}): ProjectStore
   }
 
   async function openProject(id: string): Promise<Project | null> {
+    const project = await loadProject(id)
+    // A list row has no drawing. Editing it as a blank project would overwrite the server draft.
+    if (project && !project.draft) throw new Error('Bản vẽ chưa được tải về máy. Kiểm tra kết nối rồi mở lại dự án.')
+    return project
+  }
+
+  async function loadProject(id: string): Promise<Project | null> {
     const owner = identity()
     if (owner === 'guest') {
       return withItemLock(owner, id, () => shelf.get(owner, id))

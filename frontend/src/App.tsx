@@ -3,7 +3,7 @@ import {OutlineProgress} from './editor/OutlineProgress'
 import {clearness,type SkyMode} from './editor/skyLight'
 import {SunFrame,previewClock,previewScene} from './editor/SunFrame'
 import {sunAt,quickShadows} from './editor/sunTimeline'
-import {startOnce,limitPanels,type ProjectStart} from './projectActions'
+import {startOnce,limitPanels,evaluatePanelEdit,type PanelHistory,type ProjectStart} from './projectActions'
 import {StrengthPanel,strengthWord,type StrengthState} from './components/StrengthPanel'
 import {useRoofStrength} from './useRoofStrength'
 import {accountIdentity,draftKey} from './draftOwner'
@@ -12,7 +12,7 @@ import {flushSync} from 'react-dom'
 import {DEFAULT_CONFIG,DEFAULT_PANEL} from './defaults'
 import {calculateEconomics,type Economics} from './economics'
 import type {Project,ProjectPatch} from './projectStore'
-import {designKey,layoutKey,readRoof,type RoofInputs,hasRoofOf,migrateEconomics,readDraft,type DesignState,type DraftState,type Snapshot} from './projectDraft'
+import {designKey,electricalInputKey,layoutKey,readRoof,type RoofInputs,hasRoofOf,migrateEconomics,readDraft,type DesignState,type DraftState,type Snapshot} from './projectDraft'
 import {useProjectSave} from './useProjectSave'
 import {AssistantDrawer} from './components/AssistantDrawer'
 import type {AssistantAction,ChatMessage} from './assistantTypes'
@@ -174,7 +174,7 @@ export default function App({start,account,project,onSave,onExit}:AppProps={}){
  const [dragging,setDragging]=useState(false)
  // Hand edits of the panel layout keep their own history (a layout and its checks per step); Ctrl+Z undoes
  // whichever kind of edit came last. lastEdit is set by remember() for inputs and by panel edits for panels.
- const panelHistory=useRef<{past:{design:Design;verification:Verification|null;edits:number}[];future:{design:Design;verification:Verification|null;edits:number}[]}>({past:[],future:[]}),lastEdit=useRef<'input'|'panel'>('input'),panelSequence=useRef(0)
+ const panelHistory=useRef<PanelHistory>({past:[],future:[]}),lastEdit=useRef<'input'|'panel'>('input'),panelSequence=useRef(0)
  const [panelEdits,setPanelEdits]=useState(0)
  const inputSequence=useRef(0),editBackup=useRef<{config:Config;obstacles:Obstacle[]}|null>(null)
  const [layers,setLayers]=useState<Layers>(DEFAULT_LAYERS),[base,setBase]=useState<BaseLayer>('satellite'),[mapConfig,setMapConfig]=useState<MapConfig>(FALLBACK_MAP),[map,setMap]=useState<GeoMap|null>(null),[tilted,setTilted]=useState(false)
@@ -196,7 +196,7 @@ export default function App({start,account,project,onSave,onExit}:AppProps={}){
  // The electrical design belongs to one layout: a new or repaired layout hides it until it is redone.
  const [electricalSettings,setElectricalSettings]=useState(initial.extras.electricalSettings),[electricalRun,setElectricalRun]=useState<{design:Design;result:Electrical;key:string}|null>(()=>initial.designState&&initial.extras.electrical?{design:initial.designState.result,result:initial.extras.electrical.result,key:initial.extras.electrical.key}:null)
  // Site survey answers (project evidence) and the screening built on them; the electrical design follows the survey and the export choice.
- const [siteSurvey,setSiteSurvey]=useState<SiteSurvey|null>(initial.extras.siteSurvey),[siteReviewRun,setSiteReviewRun]=useState<{design:Design;survey:SiteSurvey|null;result:SiteReviewResult}|null>(null)
+ const [siteSurvey,setSiteSurvey]=useState<SiteSurvey|null>(initial.extras.siteSurvey),[siteReviewRun,setSiteReviewRun]=useState<{design:Design;key:string;result:SiteReviewResult}|null>(null)
  const [roof,setRoofInputs]=useState(initial.extras.roof)
  const [datum,setDatum]=useState<Datum>(initial.extras.datum)
  const [highlightedStress,setHighlightedStress]=useState<string|null>(null)
@@ -216,9 +216,16 @@ export default function App({start,account,project,onSave,onExit}:AppProps={}){
  // An outdated layout is drawn where its panels really are, even after the roof frame was moved or turned.
  const design=useMemo(()=>{if(!designState)return null;const from=designState.snapshot.config;return sameFrame(from,config)?designState.result:{...designState.result,panels:carryPanels(from,config,designState.result.panels)}},[designState,config])
  const robustAudit=robustAuditRun&&isAuditCurrent(robustAuditRun.key,inputKey)?robustAuditRun.result:null
- const siteReview=siteReviewRun&&design&&siteReviewRun.design===design&&siteReviewRun.survey===siteSurvey?siteReviewRun.result:null
- const electricalKey=useMemo(()=>JSON.stringify({survey:siteSurvey,zero:economics.sell_surplus===false}),[siteSurvey,economics.sell_surplus])
+ // A hand edit shows on the drawing at once; every figure waits for the server's answer.
+ const [pendingPanels,setPendingPanels]=useState<Design['panels']|null>(null),shownDesign=useMemo(()=>design&&pendingPanels?{...design,panels:pendingPanels}:design,[design,pendingPanels])
+ const [exitStuck,setExitStuck]=useState(false)
+ const liveDesign=useRef(designState);liveDesign.current=designState
+ const siteKey=useMemo(()=>inputFingerprint({survey:siteSurvey,zero:economics.sell_surplus===false}),[siteSurvey,economics.sell_surplus])
+ const electricalKey=useMemo(()=>electricalInputKey(siteSurvey,economics.sell_surplus,electricalSettings),[siteSurvey,economics.sell_surplus,electricalSettings])
+ const liveElectricalKey=useRef(electricalKey);liveElectricalKey.current=electricalKey
  const electrical=electricalRun&&electricalRun.design===design&&electricalRun.key===electricalKey&&!stale?electricalRun.result:null
+ const reviewKey=JSON.stringify([siteKey,economics.customer_type,kind,electrical?.ac_kw])
+ const siteReview=siteReviewRun&&siteReviewRun.design===design&&siteReviewRun.key===reviewKey&&!stale?siteReviewRun.result:null
  const confirmed=config.geometry_confirmed&&obstacles.every(o=>o.confirmed)
  const needsDesign=!design||stale
  const selectedObs=obstacles.find(o=>o.id===selected)
@@ -338,7 +345,11 @@ export default function App({start,account,project,onSave,onExit}:AppProps={}){
   log('Thêm vật thể',`${p.label}: kiểm tra vị trí và nhập chiều cao thực tế.`,'warn')}
  function confirmAll(value:boolean){const open=value?obstacles.filter(o=>!o.confirmed&&(o.height_assumed||o.position_assumed)):[];if(open.length){setSelected(open[0].id);setNotice(`Còn ${open.length} vật có chiều cao hoặc vị trí giả định. Xem từng vật ở cột bên phải, hoặc bấm “Giữ … chiều cao giả định”, rồi xác nhận.`);return}setConfig(c=>({...c,geometry_confirmed:value}));setObstacles(prev=>prev.map(o=>({...o,confirmed:value})));if(value)log('Kỹ sư xác nhận đầu vào','Đã xác nhận kích thước mái, hướng Bắc, vị trí và chiều cao tất cả vật cản.')}
  async function resetProject(){
-  if(onExit){await flushDraftNow();onExit();return}
+  if(onExit){
+   if(await flushDraftNow())onExit()
+   else setExitStuck(true)
+   return
+  }
   if(hasRoof&&!window.confirm('Bắt đầu dự án mới? Bản đang vẽ trên máy này sẽ bị xóa. Phiên bản đã lưu trên máy chủ vẫn còn.'))return
   cancelSave()
   const emptyDraft={config:{...clone(DEFAULT_CONFIG),project_name:'Dự án mới',measurement_image_width_px:null,measurement_image_height_px:null},panel:clone(DEFAULT_PANEL),obstacles:[],sample:false};
@@ -357,22 +368,28 @@ export default function App({start,account,project,onSave,onExit}:AppProps={}){
  // With a photo the next step is tracing it (only the long side is needed, and it can be typed in the tracer);
  // without one the two sides make a rectangular frame to draw on.
  async function confirmDimensionsAndTrace(){if(busy)return;if(!image){if(!inputDimensionsValid){focusActualMeasurements();return}if(!dimensionsReady&&!await applyMeasuredDimensions(Number(actualLong),actualShort.trim()?Number(actualShort):null))return;setStepUnsafe(1);return}setTraceVisible(true);traceSectionRef.current?.scrollIntoView({behavior:window.matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth',block:'start'});traceSectionRef.current?.focus({preventScroll:true})}
- // The optimiser's layout is a starting point: the engineer may shift or drop panels by hand. The new
- // layout is shown at once, then the server re-measures every panel (face, slope footprint, shading,
- // energy) and runs the checks, so collisions and overhangs are named on the drawing.
- async function commitPanels(next:Design['panels'],label:string){if(!designState||stale)return
-  const before={design:designState.result,verification,edits:panelEdits},m0=designState.result.metrics,each=m0.annual_energy_kwh/Math.max(1,m0.panel_count),kwh=next.reduce((t,p)=>t+(p.annual_energy_kwh||each),0)
-  // Count, power and panel cost are exact at once; energy is the known per-panel sum until the server has recomputed shading.
-  const optimistic={...designState.result,panels:next,metrics:{...m0,panel_count:next.length,peak_power_kwp:next.length*panel.power_w/1000,estimated_cost_vnd:next.length*panel.price_vnd,annual_energy_kwh:kwh,annual_energy_mwh:kwh/1000}}
-  panelHistory.current.past.push(before);if(panelHistory.current.past.length>60)panelHistory.current.past.shift();panelHistory.current.future=[];lastEdit.current='panel';setPanelEdits(v=>v+1)
-  setDesignState({...designState,result:optimistic});setStress(null);setApproved(null)
-  const sequence=++panelSequence.current
-  try{const r=await api.evaluateLayout(config,panel,obstacles,optimistic);if(sequence!==panelSequence.current)return
-   setDesignState(d=>d?{...d,result:r.design}:d);setVerification(r.verification)
+ // Keep the last evaluated layout and its checks together while the proposed edit is being measured.
+ async function commitPanels(next:Design['panels'],label:string){
+  if(!designState||stale||busy)return
+  const before={design:designState.result,verification,edits:panelEdits},sequence=++panelSequence.current
+  const isCurrent=()=>sequence===panelSequence.current&&liveDesign.current===designState&&liveInput.current===inputKey
+  await action('Tính lại bố trí sau khi chỉnh tấm',async()=>{
+   setNotice('');setPendingPanels(next)
+   const r=await evaluatePanelEdit(before,next,panelHistory.current,
+    proposal=>api.evaluateLayout(config,panel,obstacles,proposal),isCurrent).catch(error=>{
+     if(!isCurrent())return null
+     throw new Error('Chưa áp dụng chỉnh sửa tấm pin. '+(error instanceof Error?error.message:'Không tính lại được bố trí.'))
+    })
+   if(!r||!isCurrent())return
+   panelHistory.current=r.history;lastEdit.current='panel';setPanelEdits(r.edits)
+   setDesignState({...designState,result:r.design});setVerification(r.verification)
+   setStress(null);setHighlightedStress(null);setApproved(null);setRepair(null)
    const bad=r.verification.checks.filter(c=>c.status==='FAIL'&&c.id!=='solver')
    log('Chỉnh tay bố trí',`${label} · ${r.design.metrics.panel_count} tấm · ${number(r.design.metrics.annual_energy_kwh)} kWh/năm${bad.length?` · chưa đạt: ${bad.map(c=>c.label.toLowerCase()).join('; ')}`:' · đạt các kiểm tra hình học'}.`,bad.length?'warn':'ok')
    if(bad.length)setNotice(`Chưa đạt: ${bad.map(c=>c.label.toLowerCase()).join('; ')}. Dời lại các tấm viền đỏ, hoặc Ctrl+Z để hoàn tác.`)
-  }catch(e){if(sequence===panelSequence.current)setError(e instanceof Error?e.message:'Chưa tính lại được bố trí sau khi dời tấm.')}
+   else setNotice('Đã cập nhật bố trí. Ctrl+Z để hoàn tác.')
+  })
+  setPendingPanels(null)
  }
  const {result,busy:checking,error:strengthError,stale:strengthStale}=useRoofStrength({config,panel,design,survey:siteSurvey,...roof},dragging||stale||!hasRoof)
  function changeRoof(next:RoofInputs){remember();setRoofInputs(next);setApproved(null)}
@@ -384,7 +401,7 @@ export default function App({start,account,project,onSave,onExit}:AppProps={}){
    if(next!==design.panels)void commitPanels(next,`bớt còn ${next.length} tấm`)
   }}
  function movePanels(moves:{id:string;x:number;y:number}[]){if(!design)return;const at=new Map(moves.map(m=>[m.id,m]));void commitPanels(design.panels.map(p=>{const m=at.get(p.id);return m?{...p,x:m.x,y:m.y,preserved:false}:p}),moves.length===1?`dời ${panelLabel(design.panels.findIndex(p=>p.id===moves[0].id))}`:`dời ${moves.length} tấm`)}
- function deletePanels(ids:string[]){if(!design||!ids.length)return;void commitPanels(design.panels.filter(p=>!ids.includes(p.id)),`bỏ ${ids.length} tấm`);setNotice(`Đã bỏ ${ids.length} tấm. Ctrl+Z để hoàn tác.`)}
+ function deletePanels(ids:string[]){if(!design||!ids.length)return;void commitPanels(design.panels.filter(p=>!ids.includes(p.id)),`bỏ ${ids.length} tấm`)}
  function undoPanels(redo=false){const from=redo?panelHistory.current.future:panelHistory.current.past,to=redo?panelHistory.current.past:panelHistory.current.future,prev=from.pop()
   if(!prev||!designState){setNotice('Không còn thao tác chỉnh tấm để '+(redo?'làm lại.':'hoàn tác.'));return}
   panelSequence.current++;to.push({design:designState.result,verification,edits:panelEdits});setDesignState({...designState,result:prev.design});setVerification(prev.verification);setStress(null);setApproved(null);setPanelEdits(prev.edits);setNotice(redo?'Đã làm lại thao tác chỉnh tấm.':'Đã hoàn tác thao tác chỉnh tấm.')}
@@ -502,7 +519,7 @@ export default function App({start,account,project,onSave,onExit}:AppProps={}){
  const assistantSuggestions=demo&&design?['Vì sao mái này chỉ lắp được bấy nhiêu tấm?','Nếu bỏ bồn nước thì lắp thêm được mấy tấm?','Dời dàn nóng sang phải 1 m']:!design?['Mái này có những vật cản nào?','Tôi cần làm gì để có phương án?']:step===4?['Inverter nào được chọn, có lưu ý gì?','Hoàn vốn bao lâu?','Bóng che ảnh hưởng thế nào?']:['Vì sao chỉ có bấy nhiêu tấm?','Bóng che ảnh hưởng thế nào?','Nếu lùi mép 30 cm thì sao?']
  // The printed report is long: it exists only while it is being previewed or printed (Ctrl+P included).
  useEffect(()=>{const on=()=>flushSync(()=>setPrinting(true)),off=()=>setPrinting(false);window.addEventListener('beforeprint',on);window.addEventListener('afterprint',off);return()=>{window.removeEventListener('beforeprint',on);window.removeEventListener('afterprint',off)}},[])
- const reportView=<ProjectReport works={roof.works} strength={stale?null:strength.result} measured={strength.measured} photo={referenceImage||(groundPhoto&&sameFrame(groundPhoto.frame,config)?groundPhoto.url:null)} siteReview={stale?null:siteReview} siteSurvey={siteSurvey} electrical={electrical} config={config} panel={panel} obstacles={obstacles} design={stale?null:design} options={stale?{}:options} objective={objective} verification={stale?null:verification} stress={stale?null:stress} economics={economics} datum={datum} scene={scene} approved={approved} sample={sample} stale={stale} confirmed={confirmed} irradianceSource={irradianceSource} calibration={calibrationRecord}
+ const reportView=<ProjectReport works={roof.works} strength={stale||strengthStale?null:strength.result} measured={strength.measured} photo={referenceImage||(groundPhoto&&sameFrame(groundPhoto.frame,config)?groundPhoto.url:null)} siteReview={stale?null:siteReview} siteSurvey={siteSurvey} electrical={electrical} config={config} panel={panel} obstacles={obstacles} design={stale?null:design} options={stale?{}:options} objective={objective} verification={stale?null:verification} stress={stale?null:stress} economics={economics} datum={datum} scene={scene} approved={approved} sample={sample} stale={stale} confirmed={confirmed} irradianceSource={irradianceSource} calibration={calibrationRecord}
   aiNote={health?.ai.configured?`AI ${health.ai.model} hỗ trợ đọc ảnh mái; hình học, bố trí và sản lượng do bộ tính toán thực hiện, không do AI tạo ra.`:'Chưa cấu hình AI; dữ liệu do kỹ sư nhập hoặc dữ liệu mẫu.'}/>
 
  /* ---- Map: finding the house, outlining it, scanning around it ------------------------------------ */
@@ -881,8 +898,8 @@ export default function App({start,account,project,onSave,onExit}:AppProps={}){
  if(trimmedName)lastGoodName.current=trimmedName
  const draftStateForSave:DraftState=useMemo(()=>({
   config:trimmedName?config:{...config,project_name:lastGoodName.current},obstacles,panel,sample,objective,designState,
-  extras:{roof,economics,siteSurvey,datum,electricalSettings,electrical:electricalRun&&designState&&electricalRun.design===designState.result?{result:electricalRun.result,key:electricalRun.key}:null,sourceName,kind,calibration:calibrationRecord,approved,irradianceSource,sourceImage:image?.startsWith('data:')?image:null,referenceImage},
- }),[roof,config,trimmedName,obstacles,panel,sample,objective,designState,economics,siteSurvey,datum,electricalSettings,electricalRun,sourceName,kind,calibrationRecord,approved,irradianceSource,image,referenceImage])
+  extras:{roof,economics,siteSurvey,datum,electricalSettings,electrical:electrical?{result:electrical,key:electricalKey}:null,sourceName,kind,calibration:calibrationRecord,approved,irradianceSource,sourceImage:image?.startsWith('data:')?image:null,referenceImage},
+ }),[roof,config,trimmedName,obstacles,panel,sample,objective,designState,economics,siteSurvey,datum,electricalSettings,electrical,electricalKey,sourceName,kind,calibrationRecord,approved,irradianceSource,image,referenceImage])
  const {flushDraftNow,cancelSave}=useProjectSave({state:draftStateForSave,design,money1,placed,activeLayer,base,groundPhoto,hasRoof,evKey,onSave:managed?onSave:undefined,local:!hasProject,pending:!!image?.startsWith('blob:'),ready:evidenceReady,dragging,hydrated:hydratedEvidence.current&&!history.current.past.length&&!inputSequence.current,setSaveStatus})
  function matchesProject(v:Version):boolean{
   const vc=v.payload?.config
@@ -999,18 +1016,18 @@ export default function App({start,account,project,onSave,onExit}:AppProps={}){
  const sheetBody=sheet==='advisor'?<AdvisorPanel value={advisor} onChange={setAdvisor} config={config} panel={panel} obstacles={obstacles} confirmed={confirmed} disabled={!!busy||!health} onApply={applyAdvice} demo={demo} demoNote={demo?DEMO_NOTE:undefined}/>
   :sheet==='compare'?<><DesignOptions options={options} objective={objective} ready={optionsReady} busy={!!busy} weather={!!config.weather} onChoose={chooseObjective}/>{design&&<LayoutComparison design={design}/>}</>
   :sheet==='whatif'?<WhatIfPanel state={whatIf} config={config} obstacles={obstacles} customer={whatIfCustomer} inputKey={inputKey} confirmed={confirmed} disabled={!!busy||!health} onCustomer={p=>setAdvisor(a=>({...a,customer:{...whatIfCustomer,...p}}))} onStart={()=>void whatIf.start({request:{config,panel,obstacles,need:'max_energy',customer:whatIfCustomer},field_notes:whatIf.notes},inputKey)} onApply={applyWhatIf} onConfirm={confirmSite}/>
-  :!design?null:sheet==='electrical'?<ElectricalPanel config={config} panel={panel} design={design} obstacles={obstacles} stale={stale} result={electrical} onResult={r=>setElectricalRun(r?{design,result:r,key:electricalKey}:null)} survey={siteSurvey} siteKey={electricalKey} settings={electricalSettings} onSettings={setElectricalSettings} economics={economics} onEconomics={setEconomics} disabled={!!busy||!health}/>
-  :sheet==='finance'?<><EconomicsPanel value={economics} onChange={setEconomics} design={design} latitude={config.latitude} config={config} survey={siteSurvey} electrical={electrical} strength={stale?null:strength.result}/><details className="handover-more"><summary><Icon name="chart" size={16}/>Nên lắp bao nhiêu tấm thì lời nhất?</summary><SizingAdvisor latitude={config.latitude} economics={economics} onEconomics={setEconomics} design={design} options={options} panelPrice={panel.price_vnd} budget={config.budget_vnd} onBudget={v=>{updateConfig('budget_vnd',v);setNotice('Đã đặt ngân sách tấm pin theo gợi ý. Cập nhật phương án để áp dụng.')}}/></details></>
+  :!design?null:sheet==='electrical'?<ElectricalPanel config={config} panel={panel} design={design} obstacles={obstacles} stale={stale} result={electrical} onResult={r=>{if(liveDesign.current===designState&&liveElectricalKey.current===electricalKey)setElectricalRun(r?{design,result:r,key:electricalKey}:null)}} survey={siteSurvey} siteKey={siteKey} settings={electricalSettings} onSettings={setElectricalSettings} economics={economics} onEconomics={setEconomics} disabled={!!busy||!health}/>
+  :sheet==='finance'?<><EconomicsPanel value={economics} onChange={setEconomics} design={design} latitude={config.latitude} config={config} survey={siteSurvey} electrical={electrical} strength={stale||strengthStale?null:strength.result}/><details className="handover-more"><summary><Icon name="chart" size={16}/>Nên lắp bao nhiêu tấm thì lời nhất?</summary><SizingAdvisor latitude={config.latitude} economics={economics} onEconomics={setEconomics} design={design} options={options} panelPrice={panel.price_vnd} budget={config.budget_vnd} onBudget={v=>{updateConfig('budget_vnd',v);setNotice('Đã đặt ngân sách tấm pin theo gợi ý. Cập nhật phương án để áp dụng.')}}/></details></>
   :<><HandoverSummary design={design} economics={economics} electrical={electrical} verification={verification} stale={stale} latitude={config.latitude}/>
    <div className="ed-handover-actions"><button className="ed-btn" disabled={!!busy||stale||!health} onClick={check}><Icon name="shield" size={16}/>{busy==='Kiểm tra phương án'?'Đang kiểm tra…':'Chạy kiểm tra'}</button><button className="ed-btn primary" onClick={approve} disabled={!!busy||stale||!confirmed||!verification?.valid||!health}><Icon name="check" size={16}/>Lưu bản kỹ sư duyệt</button><button className="ed-btn" onClick={()=>setShowReport(true)} disabled={stale}><Icon name="file" size={16}/>Báo cáo PDF</button><button className="ed-btn" onClick={exportSvg} disabled={stale}><Icon name="download" size={16}/>Bản vẽ SVG</button>{approved&&<Badge><Icon name="check" size={12}/>Bản duyệt #{approved}</Badge>}</div>
    {!verification&&<p className="muted-note">Chạy kiểm tra trước, đạt rồi mới lưu được bản duyệt.</p>}
    {verification&&<Card title="Kiểm tra phương án" icon="shield"><div className="check-results">{verification.checks.map(c=><div key={c.id}><span className={`check-symbol ${c.status.toLowerCase()}`}><Icon name={c.status==='PASS'?'check':'alert'} size={14}/></span><div><strong>{c.label}</strong><p>{c.detail}</p></div><Badge tone={c.status==='PASS'?'green':c.status==='WARN'?'amber':'red'}>{c.status==='PASS'?'Đạt':c.status==='WARN'?'Lưu ý':'Chưa đạt'}</Badge></div>)}</div></Card>}
    {drawing}
    {repair&&<div ref={repairCardRef}><Card title="Thay đổi sau khi cập nhật" icon="history">{repairBaseline&&<div className="before-after"><div><span>Trước</span><strong>{repairBaseline.metrics.panel_count} tấm</strong><small>{number(repairBaseline.metrics.annual_energy_mwh)} MWh/năm · {money(repairBaseline.metrics.estimated_cost_vnd)}</small></div><Icon name="arrow" size={20}/><div><span>Sau</span><strong>{repair.design.metrics.panel_count} tấm</strong><small>{number(repair.design.metrics.annual_energy_mwh)} MWh/năm · {money(repair.design.metrics.estimated_cost_vnd)}</small></div></div>}<div className="repair-summary"><div><strong>{repair.design.metrics.preserved_panel_count}</strong><span>vị trí giữ lại</span></div><div><strong>{number(repair.design.metrics.layout_preservation_rate_pct)}%</strong><span>tỷ lệ giữ bố trí</span></div><div><strong>{number(repair.design.metrics.annual_energy_mwh)}</strong><span>MWh/năm sau sửa</span></div></div></Card></div>}
-   <SiteReview config={config} panel={panel} obstacles={obstacles} design={design} stale={stale} survey={siteSurvey} onSurvey={setSiteSurvey} economics={economics} onEconomics={setEconomics} electrical={electrical} inputKind={kind} review={siteReview} onReview={r=>setSiteReviewRun(r&&design?{design,survey:siteSurvey,result:r}:null)} disabled={!health} onConfig={(patch,note)=>{remember();setConfig(c=>({...c,...patch}));setSheet(null);setStepUnsafe(3);setNotice(note)}}/>
+   <SiteReview config={config} panel={panel} obstacles={obstacles} design={design} stale={stale} survey={siteSurvey} onSurvey={setSiteSurvey} economics={economics} onEconomics={setEconomics} electrical={electrical} inputKind={kind} review={siteReview} onReview={r=>setSiteReviewRun(r&&design?{design,key:reviewKey,result:r}:null)} disabled={!health} onConfig={(patch,note)=>{remember();setConfig(c=>({...c,...patch}));setSheet(null);setStepUnsafe(3);setNotice(note)}}/>
    <details className="handover-more"><summary><Icon name="compass" size={16}/>Định vị lắp đặt ngoài hiện trường</summary><InstallationGuide config={config} design={design} datum={datum} onDatum={setDatum}/></details>
    <details className="handover-more"><summary><Icon name="layers" size={16}/>Thử 8 tình huống sai số đo đạc</summary><Card title="Khả năng chịu sai số" sub="Thử trên bố trí hiện tại, không tự xếp lại" icon="layers" action={<button className="button secondary small" disabled={!!busy||stale||!health} onClick={checkStress}>Thử 8 tình huống</button>}>{stress?<StressResults stress={stress} reserve={suggestedReserve} onHighlight={setHighlightedStress} onReserve={()=>{updateConfig('layout_edge_reserve_m',Math.max(config.layout_edge_reserve_m||0,suggestedReserve));setSheet(null);setStepUnsafe(3);setNotice('Đã thêm dự phòng. Cập nhật phương án rồi thử lại.')}}/>:<p className="empty-note">Chưa chạy.</p>}</Card></details>
-   <details className="handover-more"><summary><Icon name="shield" size={16}/>Phân tích độ bền nâng cao (20 kịch bản)</summary><RobustAuditPanel audit={robustAudit} busy={busy} disabled={stale||!health} onRun={()=>{void runRobustAudit()}} onApplyPanels={panels=>{if(!design||stale||busy||!panels.length)return;void commitPanels(panels,'áp dụng bố trí Max-Min');setNotice(`Đã đưa bố trí ${panels.length} tấm lên bản vẽ và đang kiểm tra lại; Ctrl Z để hoàn tác.`)}}/></details>
+   <details className="handover-more"><summary><Icon name="shield" size={16}/>Phân tích độ bền nâng cao (20 kịch bản)</summary><RobustAuditPanel audit={robustAudit} busy={busy} disabled={stale||!health} onRun={()=>{void runRobustAudit()}} onApplyPanels={panels=>{if(!design||stale||busy||!panels.length)return;void commitPanels(panels,'áp dụng bố trí Max-Min')}}/></details>
    <details className="handover-more"><summary><Icon name="help" size={16}/>Chiều cao đo chưa chắc thì sao?</summary><select aria-label="Vật cản cần thử" value={selectedObs?.id||''} onChange={e=>setSelected(e.target.value||null)}><option value="">Chọn vật cản</option>{obstacles.map(o=><option key={o.id} value={o.id}>{o.label}</option>)}</select><button className="ed-btn full" disabled={!selectedObs||!!busy||stale} onClick={()=>action('Kiểm tra độ nhạy chiều cao',async()=>{if(!selectedObs)return;const r=await api.uncertainty(config,panel,obstacles,selectedObs.id,Math.max(0,selectedObs.height_m-.3),selectedObs.height_m+.3);setUncertainty(r.explanation);log('Độ nhạy chiều cao',r.explanation,r.action==='ASK_ENGINEER'?'warn':'ok')})}>Thử lệch ±0,3 m</button>{uncertainty&&<p className="muted-note">{uncertainty}</p>}</details>
    <p className="muted-note">Bản sơ bộ cho đánh giá thiết kế. Kỹ sư có chứng chỉ cần xác nhận kết cấu, gió bão, phòng cháy và thủ tục tại chỗ trước khi thi công.</p></>
 
@@ -1044,8 +1061,8 @@ export default function App({start,account,project,onSave,onExit}:AppProps={}){
      const time=value??steady(now),liveScene=tilted?scene??previewScene(time,config,previous):previous
      const quick=!tilted&&!exploring&&hasRoof&&!scene&&layers.shadows?quickShadows(config,obstacles,sunAt(time,config.latitude,config.longitude),previous?.obstacle_elevations):null
      return <>
-     {hasRoof&&(warm||tilted)&&<Suspense fallback={null}><Stage3D active={tilted} clear={value?clearness(sky,config.weather,Number(value.date.slice(5,7)),value.hour,liveScene?.sun.altitude_deg??0):null} dragging={dragging} around={wantsAround&&aroundPhoto&&sameFrame(aroundPhoto.frame,config)?aroundPhoto:null} map={m} editable={!sheet&&!busy} heat={heat} grab={grab} probe={probe} onEditStart={beginCanvasEdit} onPatch={(id,p)=>updateObs(id,p,false)} onEditEnd={()=>void endCanvasEdit()} config={config} obstacles={obstacles} scene={liveScene} design={design} photo={referenceImage||(groundPhoto&&sameFrame(groundPhoto.frame,config)?groundPhoto.url:null)} layers={layers} date={tilted?time.date:date} selected={selected} hasRoof={hasRoof} onSelect={setSelected} onSnapshot={fn=>{snapshot3d.current=fn;setCanSnap(!!fn)}}/></Suspense>}
-      <Activity mode={tilted||exploring?'hidden':'visible'}><StageEditor active={!tilted&&!exploring} quick={quick} map={m} config={config} obstacles={obstacles} scene={scene} design={design} stale={stale} selected={selected} tool={tool} layers={layers} hasRoof={hasRoof} heat={heat?.url??null} editable={editable} panelsEditable={!!design&&!stale&&!busy} photo={referenceImage} buildings={shownBuildings} pin={pin} slots={slots} highlight={highlight} clock={time} findings={findings??undefined} scanRegion={scanRegion}
+     {hasRoof&&(warm||tilted)&&<Suspense fallback={null}><Stage3D active={tilted} clear={value?clearness(sky,config.weather,Number(value.date.slice(5,7)),value.hour,liveScene?.sun.altitude_deg??0):null} dragging={dragging} around={wantsAround&&aroundPhoto&&sameFrame(aroundPhoto.frame,config)?aroundPhoto:null} map={m} editable={!sheet&&!busy} heat={heat} grab={grab} probe={probe} onEditStart={beginCanvasEdit} onPatch={(id,p)=>updateObs(id,p,false)} onEditEnd={()=>void endCanvasEdit()} config={config} obstacles={obstacles} scene={liveScene} design={shownDesign} photo={referenceImage||(groundPhoto&&sameFrame(groundPhoto.frame,config)?groundPhoto.url:null)} layers={layers} date={tilted?time.date:date} selected={selected} hasRoof={hasRoof} onSelect={setSelected} onSnapshot={fn=>{snapshot3d.current=fn;setCanSnap(!!fn)}}/></Suspense>}
+      <Activity mode={tilted||exploring?'hidden':'visible'}><StageEditor active={!tilted&&!exploring} quick={quick} map={m} config={config} obstacles={obstacles} scene={scene} design={shownDesign} stale={stale} selected={selected} tool={tool} layers={layers} hasRoof={hasRoof} heat={heat?.url??null} editable={editable} panelsEditable={!!design&&!stale&&!busy} photo={referenceImage} buildings={shownBuildings} pin={pin} slots={slots} highlight={highlight} clock={time} findings={findings??undefined} scanRegion={scanRegion}
        onSelect={setSelected} onTool={setToolState} onNotice={setNotice} onBuilding={useBuilding} onBox={b=>void outlineInBox(b)} onPick={p=>void(tool==='pick-add'||tool==='pick-cut'?refineOutline(p,tool==='pick-add'):outlineAtPoint(p))} onDetect={r=>void detectIn(r)} onToggleFinding={toggleFinding} editFinding={editFinding} onFindingRing={(id,ring)=>setFindingRing(id,ring)} unsure={findings?findings.find(f=>f.id===editFinding)?.unsure:weakSides} onDropRoof={removeRoof} onDropShape={w=>void removeShape(w)} onRoof={p=>void setRoof(p)} onEdge={(i,length)=>{const r=setEdgeLength(outerRoof(config),i,1,length,{width:1e4,height:1e4});if(r.ok)void setRoof(r.ring);else setNotice(r.reason)}} onGeometry={p=>void patchGeometry(p)} onAddPolygon={p=>void addPolygon(p)} onPlace={placePreset} onPatch={(id,p)=>updateObs(id,p,false)} onMoveMany={moveMany} onDeleteMany={deleteMany} onPaste={pasteCopies} onEditStart={beginCanvasEdit} onEditEnd={()=>void endCanvasEdit()} onPanelsMove={movePanels} onPanelsDelete={deletePanels} onAddPanel={addPanel} onMoveHouse={moveHouse}/></Activity></>}}</SunFrame>}</MapStage>
 
    {!exploring&&<>
@@ -1076,6 +1093,7 @@ export default function App({start,account,project,onSave,onExit}:AppProps={}){
     {backendError&&<div><Icon name="info" size={16}/><span>Chưa kết nối máy chủ tính toán. Vẫn xem bản đồ và khoanh mái được; phần tính sẽ chạy khi máy chủ phản hồi.</span></div>}
     {stale&&!busy&&<div><Icon name="history" size={16}/><span>Mặt bằng đã đổi, phương án đang hiện là bản cũ.</span>{!confirmed?<button className="act" onClick={confirmSite}>Xác nhận mặt bằng</button>:<button className="act" disabled={!health} onClick={()=>void repairDesign()}>Cập nhật, giữ tấm cũ</button>}</div>}
     {tool!=='select'&&!busy&&<div className="hint"><span>{tool.startsWith('place:')?`Bấm lên bản đồ để đặt ${PRESETS.find(p=>'place:'+p.kind===tool)?.label.replace('Nhà 1 tầng','nhà').toLowerCase()}. Kéo để chọn cỡ, Esc khi xong.`:TOOL_HINTS[tool]}</span><button className="act" onClick={()=>setToolState('select')}>Xong</button></div>}
+    {exitStuck&&onExit&&<div role="alert" className="bad"><Icon name="alert" size={16}/><span>Dự án chưa lưu xong. Thoát lúc này có thể mất phần vừa sửa.</span><button className="act" onClick={()=>{setExitStuck(false);void resetProject()}}>Lưu lại rồi thoát</button><button className="act" onClick={onExit}>Vẫn thoát</button></div>}
     {notice&&<div role="status"><span>{notice}</span><button onClick={()=>setNotice('')} aria-label="Đóng"><Icon name="close" size={14}/></button></div>}
     {busy&&<div role="status"><span className="spinner"/><span>{busy}…<OutlineProgress/></span></div>}
    </div>

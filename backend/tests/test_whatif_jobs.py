@@ -12,7 +12,7 @@ from app import compute, database, main
 from app.schemas import DesignMetrics, DesignResult, PanelSpec, Point, ProjectConfig, RectObstacle, RoofFace
 from app.services.advisor.models import AdvisorRequest, Customer
 from app.services.whatif import engine, jobs, sol
-from app.services.whatif.models import Change, Idea, Outcome, Tested
+from app.services.whatif.models import Change, Idea, Outcome, Tested as IdeaResult
 
 PASSWORD = "correct-horse-battery"
 
@@ -135,8 +135,8 @@ def ok_tested(
     net_high: float = 22_000_000,
     moved_to: dict[str, tuple[float, float]] | None = None,
     reason: str = "",
-) -> Tested:
-    return Tested(
+) -> IdeaResult:
+    return IdeaResult(
         idea_id=idea_id,
         status="ok",
         reason=reason,

@@ -272,17 +272,20 @@ def _wire(req: ElectricalRequest, inv: InverterSpec, count: int, groups, lo: int
     voc_cold, vmp_hot, vmp_cold = volts
     isc = req.isc_a or req.panel.imp_a * 1.05
     plan = _Plan()
+    if hi < lo:
+        plan.unassigned = [p.id for _, _, members in groups for p in members]
+        return plan
     # Groups too small for a string of their own join the largest group (a mismatch loss, flagged).
     big = [g for g in groups if len(g[2]) >= lo]
     # No face holds a string on its own (a small hip roof): wire every face together and flag the mismatch.
-    if not big and lo <= hi and sum(len(g[2]) for g in groups) >= lo:
+    if not big and sum(len(g[2]) for g in groups) >= lo:
         first = groups[0]
         merged = (first[0], "nhiều hướng mái", [p for g in groups for p in g[2]])
         plan.mixed += [g[1] for g in groups]
         groups, big = [merged], [merged]
     for key, label, members in groups:
         if len(members) < lo:
-            if big and lo <= hi:
+            if big:
                 max(big, key=lambda g: len(g[2]))[2].extend(members)
                 plan.mixed.append(label)
             else:
@@ -293,7 +296,7 @@ def _wire(req: ElectricalRequest, inv: InverterSpec, count: int, groups, lo: int
         ordered, _ = _serpentine(members)
         m = len(ordered)
         least, most = math.ceil(m / hi), m // lo
-        if lo > hi or least > most:
+        if least > most:
             plan.unassigned += [p.id for p in ordered]
             continue
         work.append([ordered, label, least, most])
@@ -406,23 +409,36 @@ def _checks(req, inv, count, plan: _Plan, lo, hi, dc_w, t_min, total_panels) -> 
                                    detail=f"Cần {lo}–{hi} tấm mỗi chuỗi cho {inv.model}; bố trí hiện tại không chia được." if lo <= hi
                                    else f"Một tấm đã vượt cửa sổ điện áp của {inv.model}."))
         return out
-    worst_voc = max(s.voc_cold_v for s in plan.strings)
+    # The plan rounds for display. Compare limits against the actual calculated values.
+    voc_cold, vmp_hot, vmp_cold = _voltages(req, t_min)
+    longest = max(s.length for s in plan.strings)
+    worst_voc = longest * voc_cold
     out.append(ElectricalCheck(id="voc_cold", label="Điện áp hở mạch lúc lạnh nhất ≤ giới hạn DC", status="PASS" if worst_voc <= inv.max_dc_voltage_v else "FAIL",
                                detail=f"Chuỗi dài nhất {vn(worst_voc)} V so với giới hạn {vn(inv.max_dc_voltage_v, 0)} V (tính ở {vn(t_min)} °C)."))
-    low_vmp = min(s.vmp_hot_v for s in plan.strings)
+    low_vmp = min(s.length for s in plan.strings) * vmp_hot
     floor_v = max(inv.mppt_min_v, inv.start_voltage_v)
     out.append(ElectricalCheck(id="vmp_hot", label="Điện áp làm việc lúc nóng nhất ≥ ngưỡng MPPT", status="PASS" if low_vmp >= floor_v else "FAIL",
                                detail=f"Chuỗi ngắn nhất {vn(low_vmp)} V ở tấm {vn(req.max_ambient_c + req.cell_rise_c, 0)} °C; ngưỡng khởi động/MPPT {vn(floor_v, 0)} V."))
-    high_vmp = max(s.vmp_cold_v for s in plan.strings)
+    high_vmp = longest * vmp_cold
     out.append(ElectricalCheck(id="vmp_cold", label="Điện áp làm việc lúc lạnh nằm trong dải MPPT", status="PASS" if high_vmp <= inv.mppt_max_v else "WARN",
                                detail=f"{vn(high_vmp)} V so với đỉnh dải MPPT {vn(inv.mppt_max_v, 0)} V."))
-    worst_i = max(m.current_a for m in plan.mppts)
-    worst_isc = max(m.short_circuit_a for m in plan.mppts)
+    parallel = max(len(m.strings) for m in plan.mppts)
+    worst_i = parallel * req.panel.imp_a
+    worst_isc = parallel * (req.isc_a or req.panel.imp_a * 1.05)
     clip = max(0.0, worst_i / inv.max_current_per_mppt_a - 1) * 100
     out.append(ElectricalCheck(id="current", label="Dòng làm việc mỗi MPPT", status="PASS" if clip == 0 else "WARN",
                                detail=f"{vn(worst_i, 2)} A so với {vn(inv.max_current_per_mppt_a)} A." + (f" Inverter giới hạn dòng, mất tối đa khoảng {vn(clip)}% công suất lúc nắng gắt nhất." if clip else "")))
     out.append(ElectricalCheck(id="isc", label="Dòng ngắn mạch mỗi MPPT ≤ giới hạn", status="PASS" if worst_isc <= inv.max_short_circuit_per_mppt_a else "FAIL",
-                               detail=f"{vn(worst_isc, 2)} A so với {vn(inv.max_short_circuit_per_mppt_a)} A" + ("" if req.isc_a else " (Isc ước tính bằng Imp × 1,05; nhập Isc từ datasheet để chắc chắn).")))
+                               detail=f"{vn(worst_isc, 4)} A so với {vn(inv.max_short_circuit_per_mppt_a, 4)} A" + ("" if req.isc_a else " (Isc ước tính bằng Imp × 1,05; nhập Isc từ datasheet để chắc chắn).")))
+    modules = [0] * count
+    for string in plan.strings:
+        modules[string.inverter] += string.length
+    for i, n in enumerate(modules, 1):
+        watts = n * req.panel.power_w
+        if not n or watts > inv.max_dc_power_w:
+            out.append(ElectricalCheck(id=f"inverter_dc_{i}", label=f"Công suất DC của inverter {i}", status="FAIL",
+                                       detail=f"{n} tấm, {vn(watts)} W vượt giới hạn {vn(inv.max_dc_power_w)} W."
+                                       if n else "Không có chuỗi nào đấu vào inverter này."))
     ratio = dc_w / (inv.ac_rated_w * count)
     status = "FAIL" if dc_w > inv.max_dc_power_w * count else "PASS" if 0.85 <= ratio <= 1.35 else "WARN"
     out.append(ElectricalCheck(id="dc_ac", label="Tỷ lệ công suất DC/AC", status=status,
@@ -581,12 +597,13 @@ def design_electrical(req: ElectricalRequest) -> ElectricalResult:
     fixed = bool(req.custom_inverter or req.inverter_id)
 
     def tries(inv: InverterSpec):
-        """Counts of one model, smallest first, until one passes every check (or three were tried)."""
+        """Try the preferred DC/AC range first. A high ratio can still meet all hard limits."""
         out = []
-        first = max(1, math.ceil(dc_w / (inv.ac_rated_w * 1.35)))
-        if first > 30:
+        minimum = max(1, math.ceil(dc_w / inv.max_dc_power_w))
+        if minimum > 30:
             return out          # far too small for this system: thirty boxes on a wall is not a design
-        for count in range(first, first + 3):
+        first = min(30, max(minimum, math.ceil(dc_w / (inv.ac_rated_w * 1.35))))
+        for count in [*range(first, min(31, first + 3)), *range(first - 1, minimum - 1, -1)]:
             plan, lo, hi, checks = _evaluate(req, inv, count, t_min)
             ac_kw = inv.ac_rated_w * count / 1000
             if req.max_ac_kw:

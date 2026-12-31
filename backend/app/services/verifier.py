@@ -7,6 +7,7 @@ from shapely.strtree import STRtree
 from app.schemas import CheckResult, VerifyRequest, VerifyResult
 from app.services.geometry import build_context, panel_shape, overlap_ratio, installable_regions, footprint_dims
 from app.services.energy import EnergyContext, summarize
+from app.services.design_policy import meets_target
 
 
 def verify_design(req: VerifyRequest, *, energy_context=None) -> VerifyResult:
@@ -87,7 +88,7 @@ def verify_design(req: VerifyRequest, *, energy_context=None) -> VerifyResult:
     if req.design.objective=='min_cost':
         target=req.config.target_energy_kwh_year
         actual=actual_energy
-        met=target is not None and actual+1e-7>=target
+        met=meets_target(recalculated,target)
         checks.append(CheckResult(id='energy_target',label='Đáp ứng điện năng mục tiêu',status='PASS' if met else 'FAIL',detail=f'{actual:,.2f} / {target:,.2f} kWh/năm' if target is not None else 'Chưa nhập điện năng mục tiêu.'))
     valid = all(c.status != "FAIL" for c in checks)
     return VerifyResult(valid=valid, checks=checks)

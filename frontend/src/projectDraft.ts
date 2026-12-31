@@ -127,6 +127,10 @@ export function designKey(config: Config, obstacles: Obstacle[], panel: Panel, o
   return objective+'|'+layoutKey(config,obstacles,panel)
 }
 
+export function electricalInputKey(survey: SiteSurvey | null, sellSurplus: Economics['sell_surplus'], settings: ElectricalSettings) {
+  return inputFingerprint({survey, zero: sellSurplus === false, settings})
+}
+
 export function draftFingerprint(draft: StoredDraft): string {
   return inputFingerprint(draft)
 }
@@ -634,6 +638,10 @@ export function readDraft(stored: unknown, defaults: DraftDefaults): DraftState 
     referenceImage: dataImage(rawEvidence.reference_image ?? rawExtras.referenceImage),
   }
 
+  // Older results did not record inverter or cable settings. Recalculate them on the next visit.
+  if (!designState || extras.electrical?.key !== electricalInputKey(extras.siteSurvey, extras.economics.sell_surplus, extras.electricalSettings)) {
+    extras.electrical = null
+  }
   return {config, obstacles, panel, sample, objective, designState, extras}
 }
 
@@ -706,7 +714,7 @@ export function draftSummary(
   const confirmed = config.geometry_confirmed && obstacles.every(o => o.confirmed)
   const approved = state.approved ?? state.extras?.approved ?? null
 
-  if (design) {
+  if (design && !stale) {
     const m = design.metrics
     if (isFiniteNum(m.panel_count) && m.panel_count > 0) summary.panels = Math.round(m.panel_count)
     if (isFiniteNum(m.peak_power_kwp) && m.peak_power_kwp > 0) summary.kwp = Math.round(m.peak_power_kwp * 100) / 100
@@ -723,7 +731,7 @@ export function draftSummary(
         const sPayback = isFiniteNum(saving.payback) ? saving.payback : isFiniteNum(saving.payback_years) ? saving.payback_years : null
         if (sPayback !== null && sPayback > 0) payback = sPayback
       }
-    } else if (!stale && state.extras?.economics) {
+    } else if (state.extras?.economics) {
       const econ = calculateEconomics(
         state.extras.economics,
         m.estimated_cost_vnd,

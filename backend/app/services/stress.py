@@ -3,12 +3,12 @@ from __future__ import annotations
 from copy import deepcopy
 from app.services.stress_advice import recommendations
 
-from app.schemas import ReviewQuestion, StressRequest, StressResult, StressScenarioResult, VerifyRequest
+from app.schemas import DesignResult, ReviewQuestion, StressRequest, StressResult, StressScenarioResult, VerifyRequest
 from app.services.verifier import verify_design
 from app.services.energy import recalculate_panels, summarize
 
 
-def _run(name: str, sid: str, req: StressRequest, cfg, obstacles, panel, detail: str) -> StressScenarioResult:
+def _run(name: str, sid: str, req: StressRequest, cfg, obstacles, panel, detail: str) -> tuple[StressScenarioResult, DesignResult]:
     # Test the ORIGINAL layout; do not optimize a different design and call it robust.
     design = req.design.model_copy(deep=True)
     for p in design.panels:
@@ -32,7 +32,7 @@ def _run(name: str, sid: str, req: StressRequest, cfg, obstacles, panel, detail:
         panel_count=design.metrics.panel_count,
         annual_energy_kwh=design.metrics.annual_energy_kwh,
         detail=detail + "; giữ vị trí/góc của bố trí gốc, tính lại bóng đại diện và điện năng. " + "; ".join(c.label for c in relevant),
-    )
+    ), design
 
 
 SCENARIOS = {
@@ -136,7 +136,7 @@ def _evaluate_stress_review_gate(req: StressRequest, scenarios: list[StressScena
 def run_stress_tests(req: StressRequest) -> StressResult:
     # Scenarios that leave the shadows alone run first and share one raster; the order of the report does not change.
     order=sorted(SCENARIOS,key=lambda sid:sid in NEW_SHADOWS)
-    done={sid:_run(SCENARIOS[sid],sid,req,*scenario_inputs(req,sid),SCENARIOS[sid]) for sid in order}
+    done={sid:_run(SCENARIOS[sid],sid,req,*scenario_inputs(req,sid),SCENARIOS[sid])[0] for sid in order}
     scenarios=[done[sid] for sid in SCENARIOS]
     gate, triggers, ranked, worst_e, swing_pct = _evaluate_stress_review_gate(req, scenarios)
     return StressResult(passed=sum(s.status=='PASS' for s in scenarios),
@@ -152,10 +152,11 @@ def preview_stress(req):
     cfg,obstacles,panel=scenario_inputs(req,req.scenario_id)
     scene=simulate_scene(SceneRequest(config=cfg,obstacles=obstacles,date=req.date,hour_local=req.hour_local))
     current=req.model_copy(update={'sun':SunPosition(**scene['sun'])})
-    result=_run(SCENARIOS[req.scenario_id],req.scenario_id,current,cfg,obstacles,panel,SCENARIOS[req.scenario_id])
-    design=req.design.model_copy(deep=True)
-    for p in design.panels:p.width_m=panel.width_m;p.height_m=panel.height_m
-    context,_=recalculate_panels(cfg,panel,obstacles,design.panels)
-    design.metrics=summarize(cfg,panel,design.panels,context.geometry.roof.area)
+    # Show the exact projected footprints and production used by the scenario checks.
+    result,design=_run(SCENARIOS[req.scenario_id],req.scenario_id,current,cfg,obstacles,panel,SCENARIOS[req.scenario_id])
+    from app.services.optimizer import describe_production
+    describe_production(cfg,obstacles,design)
+    design.layout_trials=[]
+    design.robustness_checks=[]
     base_scene=simulate_scene(SceneRequest(config=req.config,obstacles=req.obstacles,date=req.date,hour_local=req.hour_local))
     return {'base_scene':base_scene,'config':cfg,'obstacles':obstacles,'panel':panel,'design':design,'scene':scene,'result':result}

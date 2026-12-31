@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import {loadTs} from './tsload.mjs'
 
 const {saveQueue}=await loadTs('saveQueue')
-const {limitPanels,startOnce}=await loadTs('projectActions')
+const {limitPanels,startOnce,evaluatePanelEdit}=await loadTs('projectActions')
 const {designKey,readDraft,writeDraft,readRoof}=await loadTs('projectDraft')
 const {DEFAULT_CONFIG:config,DEFAULT_PANEL:panel}=await loadTs('defaults')
 const settle=()=>new Promise(resolve=>setImmediate(resolve))
@@ -39,6 +39,24 @@ test('failure keeps reason and retries after 15 seconds',async t=>{
  queue.update(1);await tick(800);assert.match(status.at(-1),/Hết dung lượng/)
  await tick(14999);assert.deepEqual(calls,[1]);await tick(1);assert.deepEqual(calls,[1,1])
 })
+test('exit reports a failed local write and keeps the change available to retry',async t=>{
+ const {queue,calls}=setup(t,1)
+ queue.update(1)
+ assert.equal(await queue.flush(),false)
+ assert.equal(await queue.flush(),true)
+ assert.deepEqual(calls,[1,1])
+})
+test('exit also waits for edits that arrive during its own write',async t=>{
+ t.mock.timers.enable({apis:['setTimeout']})
+ let release
+ const calls=[],pending=new Promise(resolve=>{release=resolve})
+ const queue=saveQueue(0,async value=>{calls.push(value);if(value===1)await pending},()=>{})
+ queue.update(1)
+ const leaving=queue.flush()
+ queue.update(2);release()
+ assert.equal(await leaving,true)
+ assert.deepEqual(calls,[1,2])
+})
 test('editing retries sooner and cancels old retry',async t=>{
  const {queue,calls,tick}=setup(t,1)
  queue.update(1);await tick(800);queue.update(2);await tick(800);await tick(15000)
@@ -53,6 +71,25 @@ test('200 obstacle moves with five hourly series',t=>{
  t.diagnostic(ms.toFixed(2)+' ms');assert.ok(ms<100)
  assert.equal(key(0),designKey(structuredClone(c),[{x:0}],panel,'balanced'))
 })
+test('a failed or superseded panel edit cannot publish provisional metrics or alter undo history',async()=>{
+ const before={design:{panels:[{id:'a',x:1}],metrics:{panel_count:1,annual_energy_kwh:360}},verification:{valid:true,checks:[]},edits:0}
+ const history={past:[],future:[before]},saved=structuredClone({before,history}),panels=[{id:'a',x:5}]
+ const response={design:{panels,metrics:{panel_count:1,annual_energy_kwh:300}},verification:{valid:false,checks:[{id:'edge',status:'FAIL'}]}}
+ let reject
+ const pending=evaluatePanelEdit(before,panels,history,proposal=>{
+  assert.deepEqual(proposal.panels,panels)
+  return new Promise((_,fail)=>{reject=fail})
+ },()=>true)
+ assert.deepEqual({before,history},saved)
+ reject(Error('offline'))
+ await assert.rejects(pending,/offline/)
+ await assert.rejects(evaluatePanelEdit(before,panels,history,async()=>({...response,verification:null}),()=>true),/chưa trả đủ/)
+ assert.equal(await evaluatePanelEdit(before,panels,history,async()=>response,()=>false),null)
+ assert.deepEqual({before,history},saved)
+ const edited=await evaluatePanelEdit(before,panels,history,async()=>response,()=>true)
+ assert.deepEqual(edited,{...response,edits:1,history:{past:[before],future:[]}})
+})
+
 test('limit removes highest risk first, lowest yield on ties, preserving order',()=>{
  const panels=[80,100,60,20].map((annual_energy_kwh,id)=>({id,annual_energy_kwh}))
  const risks=[.3,.9,.3,.1].map((ratio,id)=>({id,ratio}))

@@ -42,7 +42,11 @@ function StringMap({config,design,obstacles,result}:{config:Config;design:Design
 export function ElectricalPanel({config,panel,design,obstacles,stale,result,onResult,settings,onSettings,economics,onEconomics,disabled,survey=null,siteKey=''}:{config:Config;panel:Panel;design:Design;obstacles:Obstacle[];stale:boolean;result:Electrical|null;onResult:(r:Electrical|null)=>void;settings:ElectricalSettings;onSettings:(s:ElectricalSettings)=>void;economics:Economics;onEconomics:(e:Economics)=>void;disabled:boolean;survey?:SiteSurvey|null;siteKey?:string}){
  const [catalog,setCatalog]=useState<Inverter[]>([]),[busy,setBusy]=useState(false),[error,setError]=useState(''),[pushed,setPushed]=useState(''),[rerun,setRerun]=useState(false)
  useEffect(()=>{api.inverters().then(setCatalog).catch(()=>setCatalog([]))},[])
- const set=(patch:Partial<ElectricalSettings>)=>onSettings({...settings,...patch})
+ const set=(patch:Partial<ElectricalSettings>)=>{
+  // Even a restored result counts as a previous attempt. Editing a field waits for an explicit run.
+  attempted.current={design,siteKey}
+  setError('');setPushed('');onSettings({...settings,...patch})
+ }
  // The layout and site inputs of the last automatic attempt: retry only when they change, never in a loop on errors.
  const attempted=useRef<{design:Design;siteKey:string}|null>(null)
  async function run(){
@@ -95,6 +99,7 @@ export function ElectricalPanel({config,panel,design,obstacles,stale,result,onRe
    {INVERTER_FIELDS.map(([k,label,unit])=><label className="field" key={k}><span>{label}</span><div className="input-wrap"><input aria-label={label} type="number" min="0" value={settings.custom_inverter![k] as number} onChange={e=>e.target.value!==''&&set({custom_inverter:{...settings.custom_inverter!,[k]:Number(e.target.value)}})}/>{unit&&<small>{unit}</small>}</div></label>)}
   </div></div>}
   {error&&<p className="tracer-error" role="alert">{error}</p>}
+  {!result&&!stale&&!busy&&!error&&design.panels.length>0&&<p className="muted-note">Bấm “Thiết kế điện” để tính theo thông số hiện tại.</p>}
   {result&&<div className="electrical-result">
    <p className={'electrical-summary '+(result.valid?'ok':'fail')}><Icon name={result.valid?'check':'alert'} size={15}/>{result.summary}</p>
    <div className="advisor-kpis">

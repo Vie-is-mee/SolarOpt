@@ -11,6 +11,7 @@ import math
 from app.schemas import DesignRequest
 from app.services.advisor.models import REPLACEMENT_PER_KWP, AdvisorRequest, ApplyPlan, Consumption, Scenario, ScenarioParams
 from app.services.advisor.tariff import TARIFF_SOURCE, marginal_price, monthly_saving, residential_kwh
+from app.services.design_policy import meets_target
 from app.services.geometry import build_context
 from app.services.optimizer import area_upper_bound, generate_design
 from app.services.selfuse import nearest_profile, scale_profile, self_consumption
@@ -150,6 +151,14 @@ class ScenarioBook:
     def investment(self, kwp: float) -> float:
         return self.per_kwp(kwp) * 1e6 * kwp if kwp > 0 else 0.0
 
+    def array_kwp(self, count: int) -> float:
+        """Use nameplate watts before rounding for display, including at price breaks."""
+        return count * self.req.panel.power_w / 1000
+
+    def affordable_count(self, bound: int, cap: float) -> int:
+        # All-in prices can drop at volume thresholds, so affordability is not monotone.
+        return next(n for n in range(bound, -1, -1) if self.investment(self.array_kwp(n)) <= cap + 1e-6)
+
     def demand(self, extra_daytime: float) -> Consumption:
         """Consumption with extra daytime load (e.g. an EV charged at home); it shifts the bill into higher tiers too."""
         if not extra_daytime:
@@ -166,27 +175,39 @@ class ScenarioBook:
         req, panel = self.req, self.req.panel
         cap = params.max_investment_vnd or req.customer.budget_vnd
         cons = self.demand(params.extra_daytime_kwh_year)
-        panel_kwp = panel.power_w / 1000
-        # The optimizer caps panels by panel price; translate an all-in cap into that panel count
-        # (the price per kWp steps down with size, so count down from the roof's limit).
-        max_panels = next((n for n in range(self.area_bound, -1, -1) if self.investment(n * panel_kwp) <= cap + 1e-6), 0) if cap else self.area_bound
+        max_panels = self.affordable_count(self.area_bound, cap) if cap else self.area_bound
         target = params.target_energy_kwh_year if params.objective == "min_cost" else None
         if params.objective == "min_cost" and target is None:
             target = cons.annual_kwh or None
             if target is None:
                 raise ValueError("Phương án giảm chi phí cần điện năng mục tiêu; chưa có hóa đơn hay số kWh.")
         config = req.config.model_copy(update={
-            "budget_vnd": max(1, max_panels) * panel.price_vnd if max_panels else 0,
+            "budget_vnd": max_panels * panel.price_vnd,
             "target_energy_kwh_year": target,
             "layout_edge_reserve_m": max(req.config.layout_edge_reserve_m, params.edge_reserve_m),
             "geometry_confirmed": True,
         })
-        result = generate_design(DesignRequest(config=config, panel=panel, obstacles=req.obstacles, objective=params.objective))
+        design = DesignRequest(config=config, panel=panel, obstacles=req.obstacles, objective=params.objective)
+        result = generate_design(design)
+        # Fewer panels can lose a volume discount and exceed the cap. Try the full affordable
+        # count before dropping a price tier, and save exactly the request that produced it.
+        while cap and self.investment(self.array_kwp(result.metrics.panel_count)) > cap + 1e-6:
+            n = result.metrics.panel_count
+            if design.objective == "min_cost" and n < max_panels:
+                design = design.model_copy(update={"objective": "max_energy"})
+            else:
+                max_panels = self.affordable_count(n - 1, cap)
+                config = config.model_copy(update={"budget_vnd": max_panels * panel.price_vnd})
+                design = design.model_copy(update={"config": config, "objective": params.objective})
+            result = generate_design(design)
         m = result.metrics
-        kwp, energy = m.peak_power_kwp, m.annual_energy_kwh
+        kwp, energy = self.array_kwp(m.panel_count), m.annual_energy_kwh
         investment = self.investment(kwp) if m.panel_count else 0.0
         saving, self_use, payback, npv = cash_flow(req, cons, kwp, energy, investment, result.month_hour_kwh, params.extra_daytime_kwh_year)
         notes = [w for w in result.warnings if w.startswith(("Chưa đáp ứng", "Dự phòng", "Đã đạt giới hạn")) or "trên nóc vật cản" in w]
+        if design.objective != params.objective:
+            notes.insert(0, "Dùng phương án tối đa sản lượng trong trần vốn để hưởng đơn giá thấp hơn theo quy mô.")
+            result.target_met = meets_target(result.panels, target)
         item = Scenario(
             id=f"S{len(self.items) + 1}", label=label[:80] or params.objective, intent=intent[:400], params=params,
             panel_count=m.panel_count, peak_power_kwp=round(kwp, 2), annual_energy_kwh=round(energy),
@@ -197,7 +218,7 @@ class ScenarioBook:
             target_met=result.target_met, warnings=notes[:4],
         )
         self.items.append(item)
-        self.applied[item.id] = ApplyPlan(objective=params.objective, budget_vnd=config.budget_vnd, target_energy_kwh_year=target, layout_edge_reserve_m=config.layout_edge_reserve_m)
+        self.applied[item.id] = ApplyPlan(objective=design.objective, budget_vnd=config.budget_vnd, target_energy_kwh_year=target, layout_edge_reserve_m=config.layout_edge_reserve_m)
         return item
 
     def drop_if_duplicate(self) -> bool:

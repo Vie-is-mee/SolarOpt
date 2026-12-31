@@ -49,7 +49,7 @@ def _price(book, metrics, profile):
     """Interpolate the same layout at adjacent load profiles, including the two
     daytime-demand limits. The bill and total kWh stay fixed at every knot."""
     req, cons = book.req, book.cons
-    kwp, energy = metrics.peak_power_kwp, metrics.annual_energy_kwh
+    kwp, energy = book.array_kwp(metrics.panel_count), metrics.annual_energy_kwh
     investment = book.investment(kwp)
     if not cons.annual_kwh:
         return cash_flow(req, cons, kwp, energy, investment, profile)
@@ -88,10 +88,8 @@ def _check(deadline):
 def best_outcome(req: AdvisorRequest, base_req=None, *, _deadline=inf) -> Outcome:
     """Compare actual max-energy layouts under all-in caps, including doing nothing."""
     book = ScenarioBook(req)
-    unit = req.panel.power_w / 1000
     cap = req.customer.budget_vnd or inf
-    affordable = next(n for n in range(book.area_bound, -1, -1)
-                      if book.investment(n * unit) <= cap + 1e-6)
+    affordable = book.affordable_count(book.area_bound, cap)
     best = _zero()
     if not affordable:
         return best
@@ -110,9 +108,8 @@ def best_outcome(req: AdvisorRequest, base_req=None, *, _deadline=inf) -> Outcom
         if count == affordable and m.panel_count:
             counts.extend(max(1, round(m.panel_count * f)) for f in (.35, .6, .8))
             if base_req and base_req.customer.budget_vnd and base_req.customer.budget_vnd < cap:
-                counts.append(next(n for n in range(affordable, -1, -1)
-                                   if book.investment(n * unit) <= base_req.customer.budget_vnd + 1e-6))
-        investment = book.investment(m.peak_power_kwp)
+                counts.append(book.affordable_count(affordable, base_req.customer.budget_vnd))
+        investment = book.investment(book.array_kwp(m.panel_count))
         if not m.panel_count or investment > cap + 1e-6:
             continue
         saving, _, payback, npv = _price(book, m, profile)

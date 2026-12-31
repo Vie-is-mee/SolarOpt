@@ -65,9 +65,11 @@ export default function Stage3D(props:{active?:boolean;/** Share of sunlight not
   // While 3D is hidden, one frame nobody sees after each change: textures and shaders are ready before the click on 3D.
   let warming=0
   const warm=()=>{if(enabled||!compiled||dead)return;clearTimeout(warming);warming=window.setTimeout(()=>{if(enabled||dead)return
-   void renderer.compileAsync(s,camera).then(()=>{if(enabled||dead)return
+   try{
     camera.near=1;camera.far=2000;camera.position.set(0,260,1);camera.up.set(0,1,0);camera.lookAt(0,0,0);camera.updateProjectionMatrix();camera.updateMatrixWorld()
-    renderer.shadowMap.needsUpdate=true;fitShadow();renderer.render(s,camera);renderer.shadowMap.needsUpdate=true}).catch(()=>{})},350)}
+    renderer.shadowMap.needsUpdate=true;fitShadow();renderer.render(s,camera);renderer.shadowMap.needsUpdate=true
+   }catch{if(!dead)setError('Không thể chuẩn bị vật liệu 3D. Vui lòng thử lại.')}
+  },350)}
   // Fit in light space, including the feet of the walls and moving obstacles.
   const fitShadow=()=>{
    house.updateMatrixWorld(true)
@@ -157,13 +159,16 @@ export default function Stage3D(props:{active?:boolean;/** Share of sunlight not
    if(compiling)return
    compiling=true
    cancel=idle(()=>{
-    const done=()=>{if(dead)return;compiled=true;stats.create_ms=performance.now()-started;draw();warm()}
-    renderer.compileAsync(s,camera).then(done,()=>{if(!dead)setError('Không thể chuẩn bị vật liệu 3D. Vui lòng thử lại.')})
+    if(dead)return
+    // compileAsync polls material programs even after a model change or renderer disposal.
+    // Start compilation in this idle slot and let the next render finish the current scene.
+    try{renderer.compile(s,camera)}catch{setError('Không thể chuẩn bị vật liệu 3D. Vui lòng thử lại.');return}
+    compiled=true;stats.create_ms=performance.now()-started;draw();warm()
    })
   }
   world.current={renderer,scene:s,camera,house,model,decor,mark,sun,sky,ground,assets,photo:null,heat:null,around:null,box:null,handle:null,draw,activate,invalidate,compile}
   release=()=>{
-   activate(false);renderer.domElement.removeEventListener('webglcontextlost',lost)
+   clearTimeout(warming);activate(false);renderer.domElement.removeEventListener('webglcontextlost',lost)
    const w=world.current!;empty(model,false);empty(s);sun.shadow.dispose()
    w.photo?.tex.dispose();w.heat?.tex.dispose();w.around?.tex.dispose();world.current=null
   }
