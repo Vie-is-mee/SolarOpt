@@ -3,7 +3,7 @@ from __future__ import annotations
 import math
 import numpy as np
 from shapely import set_precision
-from shapely.geometry import LineString, Polygon, box
+from shapely.geometry import LineString, Point, Polygon, box
 from shapely.geometry.polygon import orient
 from shapely.ops import polygonize, unary_union
 
@@ -134,7 +134,11 @@ def folds_to_faces(outline, lines, slopes=None, tilt_deg=None):
         try: segment=LineString([_xy(p) for p in line])
         except (TypeError,ValueError): raise ValueError('Đường nóc cần hai tọa độ phẳng hợp lệ.') from None
         if not segment.is_valid or segment.length<.05: raise ValueError('Đường nóc quá ngắn hoặc không hợp lệ.')
-        segments.append(segment.intersection(poly))
+        # An end a hand's width from the eave is meant to touch it: push it through, the outline cuts it.
+        a,b=map(np.asarray,segment.coords); out=(b-a)/segment.length*.3
+        if poly.exterior.distance(Point(a))<.15: a=a-out
+        if poly.exterior.distance(Point(b))<.15: b=b+out
+        segments.append(LineString([a,b]).intersection(poly))
     if not segments: return fit_shape(outline,'flat')
     cells=[p for p in polygonize(unary_union([poly.boundary,*segments])) if poly.covers(p.representative_point())]
     if len(cells)<2: raise ValueError('Đường nóc phải chia biên mái thành ít nhất hai mặt; hãy kéo hai đầu chạm biên mái.')
@@ -146,11 +150,60 @@ def folds_to_faces(outline, lines, slopes=None, tilt_deg=None):
         gradients=[_xy(s) for s in slopes]
         if not all(math.isfinite(v) for g in gradients for v in g): raise ValueError('Độ dốc đo không hợp lệ.')
     else:
-        if len(segments)!=1: raise ValueError('Nhiều đường gấp cần độ dốc đo để bảo đảm các mặt gặp nhau liên tục.')
-        a,b=map(np.asarray,[_xy(p) for p in lines[0]]); d=b-a; normal=np.array([-d[1],d[0]])/np.linalg.norm(d)
-        for cell in cells:
-            side=1 if (np.array(cell.representative_point().coords[0])-a)@normal>=0 else -1
-            gradients.append(tuple(-side*normal*math.tan(math.radians(tilt))))
+        pitch=math.tan(math.radians(tilt))
+        edges=list(poly.exterior.coords); candidates=[]; shared_edges=[]
+        for i,cell in enumerate(cells):
+            choices=[]; eaves=[]; folds=[]
+            for p,q in zip(edges,edges[1:]):
+                edge=LineString([p,q]); length=cell.boundary.intersection(edge).length
+                if length>1e-6:
+                    dx,dy=q[0]-p[0],q[1]-p[1]; n=np.array([-dy,dx])/math.hypot(dx,dy)
+                    eaves.append((n,length));choices.append(n)
+            for j,other in enumerate(cells):
+                if i==j: continue
+                shared=cell.boundary.intersection(other.boundary)
+                if shared.length<1e-6: continue
+                for part in getattr(shared,'geoms',[shared]):
+                    if not hasattr(part,'coords') or part.length<1e-6: continue
+                    p,q=np.asarray(part.coords[0]),np.asarray(part.coords[-1]);d=q-p
+                    if np.linalg.norm(d)<1e-8: continue
+                    normal=np.array([-d[1],d[0]])/np.linalg.norm(d)
+                    toward=np.asarray(part.interpolate(.5,normalized=True).coords[0])-np.asarray(cell.representative_point().coords[0])
+                    if normal@toward<0: normal=-normal
+                    folds.append((normal,part.length));choices.extend([normal,-normal])
+                    if j<i: shared_edges.append((i,j,p,q))
+            unique=[]
+            for n in choices:
+                if not any(np.linalg.norm(n-v)<1e-7 for v in unique): unique.append(n)
+            # Eaves give downhill direction; folds without an eave alternate across a ridge or valley.
+            unique.sort(key=lambda n:sum(float(n@v)*length*4 for v,length in eaves)+sum(float(n@v)*length for v,length in folds),reverse=True)
+            candidates.append([n*pitch for n in unique] or [np.zeros(2)])
+        neighbours={i:[] for i in range(len(cells))}
+        for i,j,p,q in shared_edges:
+            neighbours[i].append((j,p,q));neighbours[j].append((i,p,q))
+        chosen={}; solution=None
+        def search():
+            nonlocal solution
+            if len(chosen)==len(cells):
+                rows=[];values=[]
+                for i,j,p,q in shared_edges:
+                    for point in (p,q):
+                        row=np.zeros(len(cells));row[i]=1;row[j]=-1
+                        rows.append(row);values.append((chosen[j]-chosen[i])@point)
+                rows.append(np.eye(len(cells))[0]);values.append(0.)
+                seats=np.linalg.lstsq(rows,values,rcond=None)[0]
+                if np.max(np.abs(np.asarray(rows)@seats-values))<=1e-6:
+                    solution=[tuple(chosen[i]) for i in range(len(cells))];return True
+                return False
+            index=max((i for i in range(len(cells)) if i not in chosen),key=lambda i:(sum(j in chosen for j,_,_ in neighbours[i]),-len(candidates[i])))
+            for gradient in candidates[index]:
+                if any(abs(float((gradient-chosen[j])@(q-p)))>1e-6*max(1.,np.linalg.norm(q-p)) or pitch>0 and np.linalg.norm(gradient-chosen[j])<1e-7 for j,p,q in neighbours[index] if j in chosen): continue
+                chosen[index]=gradient
+                if search(): return True
+                del chosen[index]
+            return False
+        if not search(): raise ValueError('Các đường gấp chưa tạo được mái liên tục với một độ dốc; hãy nối các đầu đường, sửa hướng đường gấp hoặc đo độ dốc từng mặt.')
+        gradients=solution
     equations=[]; targets=[]
     for i,p in enumerate(cells):
         for j in range(i):

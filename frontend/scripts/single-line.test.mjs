@@ -108,3 +108,7 @@ test('all A3 and DXF labels have physical height at least 2.5 mm',()=>{
  const e=electrical(4,6),d=singleLine(e,{project:'Chữ đọc được',date:'31/12/2026'})
  for(const page of d.pages){for(const s of page.filter(s=>s.kind==='text'))assert(s.height>=2.5,s.text);checkDxf(page,d.width,d.height)}
 })
+
+test('large DC material list gets continuation pages with legible devices',()=>{
+ const e=electrical();e.bom=Array.from({length:100},(_,i)=>bom('dc','Bảo vệ DC '+(i+1),'40 A'));const d=singleLine(e,{project:'A',date:'01/01/2027'});checkDrawing(d,e);assert(d.pages.length>1);for(let i=1;i<=100;i++)assert(d.pages.some(p=>p.some(s=>s.kind==='text'&&s.text==='D'+i)));for(const p of d.pages)for(const s of p)if(s.kind==='text')assert(s.height>=2.5)
+})

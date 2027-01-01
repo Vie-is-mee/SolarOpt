@@ -182,9 +182,9 @@ assert log['export']['max_abs_error'] <= 1e-3 and log['export']['bytes'] <= 14_0
 assert log['steps'] >= log['best_step'] > 0 and log['batch'] == 16
 assert len(log['train_areas']) == sum(s == 'train' for s, _, _ in ready) >= minimum
 assert len(log['photos']) == 2 * len(log['train_areas'])
-assert set(log['validation']) == {'real_labels', 'pasted_objects'}
+assert set(log['validation']) == {'real_labels', 'pasted_objects', 'streets'}
 for table, values in log['validation'].items():
-    assert values['pictures'] == log['args']['validation'] and values['object_area_m2'] > 0
+    assert values['pictures'] == (256 if table == 'streets' else log['args']['validation']) and values['object_area_m2'] > 0
     print(table, json.dumps(values))
 print('Required outputs:', len(required), 'of', len(required))
 os.chdir(results)

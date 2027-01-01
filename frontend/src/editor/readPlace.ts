@@ -59,7 +59,7 @@ export const pctToLngLat=(f:FrameRef,side:number,p:Point):LngLat=>fromEN(centreO
 export const lngLatToPct=(f:FrameRef,side:number,p:LngLat):Point=>toPct(f,side)(enToFrame(f,toEN(centreOf(f),p)))
 
 export function readFaces(r:Reading,f:FrameRef,side:number,eave:number):RoofFace[]{const at=fromPct(f,side),clamp=(v:number,m:number)=>round(Math.max(0,Math.min(m,v)))
- return r.faces.map((v,i)=>({id:crypto.randomUUID(),label:`Mặt mái ${i+1}`,elevation_m:round(eave+v.height_above_eave_m,100),tilt_deg:Math.min(60,v.tilt_deg),azimuth_deg:round(((v.downhill_deg+f.north_rotation_deg)%360+360)%360,10),installable:true,
+ return r.faces.map((v,i)=>({id:'detected:'+crypto.randomUUID(),label:`Mặt mái ${i+1}`,elevation_m:round(eave+v.height_above_eave_m,100),tilt_deg:Math.min(60,v.tilt_deg),azimuth_deg:round(((v.downhill_deg+f.north_rotation_deg)%360+360)%360,10),installable:true,
   polygon:v.polygon.map(at).map(p=>({x:clamp(p.x,f.roof_width_m),y:clamp(p.y,f.roof_height_m)}))}))}
 
 const guess={source:'manual' as const,confirmed:false,height_assumed:true}

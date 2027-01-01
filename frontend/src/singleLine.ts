@@ -53,7 +53,8 @@ export function singleLine(e:Electrical,info:{project:string;address?:string;dat
  legend.push(...wrap(`Inverter: ${e.inverter.manufacturer} ${e.inverter.model}`,106,2.5))
  legend.push('Vật tư theo thiết kế điện')
  tagged.forEach(({item,code})=>{legend.push(...wrap(`${code} · ${item.name}`,106,2.5),...wrap(item.spec||'Chưa có thông số',106,2.5))})
- const legendCapacity=55,pageCount=Math.max(1,Math.ceil(blocks.length/4),Math.ceil(legend.length/legendCapacity)),pages:Shape[][]=[]
+ const dcColumns=Math.max(1,Math.min(6,Math.floor(54/(Math.max(3,...dc.map(v=>v.code.length))*1.5+3)))),dcCapacity=dcColumns*4
+ const legendCapacity=Math.floor((220-46)/3.8),pageCount=Math.max(1,Math.ceil(blocks.length/4),Math.ceil(legend.length/legendCapacity),Math.ceil(dc.length/dcCapacity)),pages:Shape[][]=[]
  for(let page=0;page<pageCount;page++){
   const shapes:Shape[]=[],line=(x1:number,y1:number,x2:number,y2:number,layer:DrawingLayer)=>shapes.push({kind:'line',x1,y1,x2,y2,layer})
   const text=(x:number,y:number,value:string,height=2.5,width=390)=>shapes.push({kind:'text',x,y,height:Math.max(2.5,height),text:fit(value,width,Math.max(2.5,height)),layer:'CHU'})
@@ -66,7 +67,7 @@ export function singleLine(e:Electrical,info:{project:string;address?:string;dat
   if(!e.valid)text(12,38,'Thiết kế còn mục chưa đạt — xem các mục bên phải',2,280)
   const legendPart=legend.length<=legendCapacity?legend:legend.slice(page*legendCapacity,(page+1)*legendCapacity)
   legendPart.forEach((s,i)=>text(300,46+i*3.8,s,2.5,106))
-  const pageBlocks=blocks.slice(page*4,(page+1)*4)
+  const pageBlocks=blocks.slice(page*4,(page+1)*4),pageDc=dc.slice(page*dcCapacity,(page+1)*dcCapacity)
   pageBlocks.forEach((b,row)=>{
    const y=46+row*42
    let stringRow=0
@@ -76,15 +77,15 @@ export function singleLine(e:Electrical,info:{project:string;address?:string;dat
     line(109,y+3+firstRow*4.5,114,y+3+firstRow*4.5,'DC');line(114,y+3+firstRow*4.5,114,y+33,'DC')
    })
    if(!b.groups.length)text(12,y+8,'Chưa chia được chuỗi',1.8,95)
-   if(dc.length){
+   if(pageDc.length){
     text(120,y+4,'Cáp, bảo vệ DC',1.7,58)
-    const columns=Math.min(6,dc.length),step=54/columns,rows=Math.ceil(dc.length/columns),rowStep=27/rows
-    dc.forEach((v,i)=>{const x=120+i%columns*step,top=y+8+Math.floor(i/columns)*rowStep;
-     text(x,top,v.code,Math.min(1.5,rowStep*.3),step-1);rect(x,top+rowStep*.2,step-2,rowStep*.4);line(i%columns?x-2:114,top+rowStep*.4,x,top+rowStep*.4,'DC')
+    const columns=Math.min(dcColumns,pageDc.length),step=54/columns,rows=Math.ceil(pageDc.length/columns),rowStep=27/rows
+    pageDc.forEach((v,i)=>{const x=120+i%columns*step,top=y+8+Math.floor(i/columns)*rowStep;
+     text(x,top,v.code,Math.min(1.5,rowStep*.3),step-1);rect(x,top+Math.max(1,rowStep*.2),step-2,Math.min(rowStep*.4,rowStep-4));line(i%columns?x-2:114,top+rowStep*.4,x,top+rowStep*.4,'DC')
     })
     line(172,y+33,205,y+33,'DC')
    }
-   else{text(120,y+26,'Chưa có vật tư DC',1.7,58);line(114,y+33,205,y+33,'DC')}
+   else{text(120,y+26,dc.length?'Vật tư DC ở trang trước':'Chưa có vật tư DC',1.7,58);line(114,y+33,205,y+33,'DC')}
    text(182,y+5,`Inverter ${b.inverter+1}${b.continued?' (tiếp)':''} · ${number(e.inverter.ac_rated_w/1000)} kW`,2,104)
    const model=wrap(`${e.inverter.manufacturer} ${e.inverter.model}`,104,2.5)
    model.slice(0,2).forEach((s,i)=>text(182,y+10+i*3,s,1.8,104))
@@ -96,14 +97,18 @@ export function singleLine(e:Electrical,info:{project:string;address?:string;dat
    line(252,y+33,286,y+33,'AC')
    if(earth.length){line(230,y+36,230,y+38,'TIEP_DIA');line(230,y+38,294,y+38,'TIEP_DIA');line(294,y+38,294,260,'TIEP_DIA')}
   })
+  if(!pageBlocks.length&&pageDc.length){
+   text(12,50,'Vật tư DC (tiếp)',2.5,270)
+   pageDc.forEach((v,i)=>{const x=12+i%dcColumns*44,y=58+Math.floor(i/dcColumns)*12;text(x,y,v.code,2.5,40);rect(x,y+2,40,5)})
+  }
   if(pageBlocks.length){
    line(286,79,286,220,'AC');shapes.push({kind:'polyline',points:[{x:286,y:220},{x:10,y:220},{x:10,y:240}],layer:'AC'})
    const ac=tagged.filter(v=>v.item.group==='ac'),rank=(item:BomItem)=>/^CB AC/i.test(item.name)?0:/Chống sét AC/i.test(item.name)?1:/^Cáp AC/i.test(item.name)?2:/chống phát ngược/i.test(item.name)?3:/Giám sát/i.test(item.name)?4:/Tủ điện AC/i.test(item.name)?6:5
    const stages:{label:string;ref:string;meter?:boolean}[]=ac.sort((a,b)=>rank(a.item)-rank(b.item)).map(v=>({label:/chống phát ngược/i.test(v.item.name)?'Chống phát ngược':/Giám sát/i.test(v.item.name)?'Giám sát':/Ngắt khẩn cấp/i.test(v.item.name)?'Ngắt khẩn cấp':v.item.name,ref:v.code}))
    stages.push({label:'Điện kế',ref:'theo hồ sơ điện lực',meter:true},{label:`Lưới ${e.phase==='three'?'3':'1'} pha`,ref:'theo hồ sơ điện lực'})
-   const step=390/stages.length
+   const widths=stages.map(s=>Math.max(24,Math.min(90,Math.max(s.label.length,s.ref.length)*1.5+4))),total=widths.reduce((sum,w)=>sum+w,0),step=390/stages.length
    stages.forEach((s,i)=>{
-    const x=12+i*step,w=step-4
+    const x=12+(total<=390?widths.slice(0,i).reduce((sum,w)=>sum+w,0):i*step),w=(total<=390?widths[i]:step)-4
     wrap(s.label,w,2.5).slice(0,3).forEach((t,j)=>text(x,226+j*3,t,1.8,w))
     if(s.meter)shapes.push({kind:'circle',x:x+w/2,y:240,radius:3,layer:'THIET_BI'});else rect(x,237,w,6)
     line(i===0?10:x-4,240,s.meter?x+w/2-3:x,240,'AC')

@@ -209,11 +209,44 @@ def prepare_photos(areas, cache, smoke):
     return photos
 
 
+def street_bank(folder, count, seed, workers):
+    """Drawing a scene costs more than reading one, so draw them all once before training."""
+    import multiprocessing
+    from concurrent.futures import ProcessPoolExecutor
+    from ml.roofdetail.streets import row_of
+    folder = Path(folder); folder.mkdir(parents=True, exist_ok=True)
+    arrays = {}
+    with ProcessPoolExecutor(workers, multiprocessing.get_context('spawn')) as pool:
+        for i, row in enumerate(pool.map(row_of, range(seed, seed + count), chunksize=8)):
+            for k, v in row.items():
+                if k not in arrays:
+                    arrays[k] = np.lib.format.open_memmap(folder / f'{k}.npy', 'w+', v.dtype, (count, *v.shape))
+                arrays[k][i] = v
+    for v in arrays.values():
+        v.flush()
+    return folder
+
+
+def turned(crop, rng):
+    """One of the eight exact symmetries; the slope vector (x right, y down) turns along."""
+    k, mirror = int(rng.integers(4)), bool(rng.integers(2))
+    crop = {name: np.rot90(v, k) for name, v in crop.items()}
+    x, y = crop['slope'][..., 0], crop['slope'][..., 1]
+    x, y = [(x, y), (y, -x), (-x, -y), (-y, x)][k]
+    if mirror:
+        crop, x, y = {name: v[:, ::-1] for name, v in crop.items()}, -x[:, ::-1], y[:, ::-1]
+    crop['slope'] = np.stack((x, y), -1)
+    return {name: np.ascontiguousarray(v) for name, v in crop.items()}
+
+
+BANK = ('image', 'flags', 'known', 'slope')
+
+
 class Crops(Dataset):
     """No materialized crop bank. Validation uses matching sites on both passes."""
-    def __init__(self, photos, count, seed, mode='train', streets=.35):
+    def __init__(self, photos, count, seed, mode='train', streets=.35, bank=None):
         self.photos, self.count, self.seed, self.mode = photos, count, seed, mode
-        self.streets = streets
+        self.streets, self.bank, self.scenes = streets, bank, None
         self.path = self.data = None
 
     def __len__(self):
@@ -224,11 +257,19 @@ class Crops(Dataset):
         seed = int(torch.randint(2**31, ()).item()) if self.mode == 'train' else self.seed + i
         rng = np.random.default_rng(seed)
         if self.mode == 'streets' or (train and rng.random() < self.streets):
-            from ml.roofdetail.streets import scene
-            crop = scene(rng)
+            if self.bank:
+                if self.scenes is None:
+                    self.scenes = {k: np.load(Path(self.bank) / f'{k}.npy', mmap_mode='r') for k in BANK}
+                j = int(rng.integers(len(self.scenes['image']))) if train else i
+                crop = {k: v[j] for k, v in self.scenes.items()}
+                if train:
+                    crop = turned(crop, rng)
+            else:
+                from ml.roofdetail.streets import scene
+                crop = scene(rng)
             if train:
                 crop['image'] = degrade(crop['image'], rng)
-            return tuple(np.ascontiguousarray(crop[k]) for k in ('image', 'flags', 'known', 'slope'))
+            return tuple(np.ascontiguousarray(crop[k]) for k in BANK)
         _, path = self.photos[int(rng.integers(len(self.photos))) if train else i % len(self.photos)]
         if self.path != path:
             self.data = {k: np.load(path / f'{k}.npy', mmap_mode='r') for k in LABELS}
@@ -401,7 +442,7 @@ def preflight(batch=16):
     raise RuntimeError('The GPU cannot run one training step')
 
 
-def train(args, out, photos, dev, started):
+def train(args, out, photos, dev, started, bank_folder=None):
     device = 'cuda' if torch.cuda.is_available() and not args.smoke else 'cpu'
     gpu = device == 'cuda'
     if gpu:
@@ -412,10 +453,12 @@ def train(args, out, photos, dev, started):
     steps = min(8, args.steps) if args.smoke else args.steps
     epochs = 1 if args.smoke else args.epochs
     validation_seed = args.seed + 1_000_003
-    loader = DataLoader(Crops(photos, batch if args.smoke else steps * batch, args.seed, 'smoke' if args.smoke else 'train',args.streets),
+    bank = None if args.smoke or not args.bank or not args.streets else street_bank(Path(bank_folder) / 'train', args.bank, args.seed + 7_000_000, max(1, workers))
+    bank_dev = bank and street_bank(Path(bank_folder) / 'dev', 256, validation_seed, max(1, workers))
+    loader = DataLoader(Crops(photos, batch if args.smoke else steps * batch, args.seed, 'smoke' if args.smoke else 'train', args.streets, bank),
                         batch_size=batch, num_workers=workers, persistent_workers=workers > 0, pin_memory=gpu,
                         prefetch_factor=1 if workers else None)
-    checks = {mode: DataLoader(Crops(dev, (2 if args.smoke else 256) if mode == 'streets' else (2 if args.smoke else args.validation), validation_seed, mode),
+    checks = {mode: DataLoader(Crops(dev, (2 if args.smoke else 256) if mode == 'streets' else (2 if args.smoke else args.validation), validation_seed, mode, bank=bank_dev if mode == 'streets' else None),
                               batch_size=min(8, batch), num_workers=min(workers, 2), pin_memory=gpu)
               for mode in ('real_labels', 'pasted_objects', 'streets')}
     model = RoofNet(pretrained=not args.smoke, download=args.download_weights).to(device)
@@ -552,6 +595,7 @@ def main(argv=None):
     ap.add_argument('--batch', type=int, default=16); ap.add_argument('--workers', type=int)
     ap.add_argument('--validation', type=int, default=384, help='fixed dev crops per table')
     ap.add_argument('--streets', type=float, default=.35, help='share of drawn street training crops; synthetic validation never selects weights')
+    ap.add_argument('--bank', type=int, default=4000, help='street scenes drawn once before training, 1.6 MB each; 0 draws every sample anew')
     ap.add_argument('--lr', type=float, default=.0015); ap.add_argument('--seed', type=int, default=6107)
     ap.add_argument('--smoke', action='store_true'); ap.add_argument('--download-weights', action='store_true')
     ap.add_argument('--dev'); ap.add_argument('--test'); ap.add_argument('--threads', type=int, default=2)
@@ -572,7 +616,8 @@ def main(argv=None):
     with tempfile.TemporaryDirectory(prefix='roofdetail-labels-', dir=out) as cache:
         train_photos = prepare_photos(areas, Path(cache), args.smoke)
         dev_photos = prepare_photos(dev, Path(cache), args.smoke)
-        train(args, out, train_photos, dev_photos, started)
+        with tempfile.TemporaryDirectory(prefix='street-bank-') as bank:  # the output disk of Kaggle is small
+            train(args, out, train_photos, dev_photos, started, bank)
 
 
 if __name__ == '__main__':

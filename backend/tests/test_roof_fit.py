@@ -74,3 +74,30 @@ def test_invalid_folds_are_refused(lines):
 
 def test_incompatible_measured_gradients_are_refused():
     with pytest.raises(ValueError,match='liên tục'): folds_to_faces(RECT,[[(-1,6),(9,6)]],slopes=[(1,0),(0,0)])
+
+@pytest.mark.parametrize('line',[[(.1,5),(7.9,7)],[(-.1,6),(8,6)],[(0,1e-9),(8,12-1e-9)]])
+def test_hand_drawn_ends_near_the_eave_still_split_the_roof(line):
+    faces=folds_to_faces(RECT,[line],tilt_deg=20)
+    check_surface(RECT,faces)
+    assert len(faces)==2
+
+@pytest.mark.parametrize('outline,kind,params',[(RECT,'hip',{}),(CONCAVE,'gable',{}),(RECT,'sawtooth',{'count':2})])
+def test_multiple_assumed_folds_rebuild_the_original_surface(outline,kind,params):
+    original=fit_shape(outline,kind,tilt_deg=23,params=params)
+    polygons=[Polygon([(p['x'],p['y']) for p in face['polygon']]) for face in original]
+    lines=[]
+    for i,poly in enumerate(polygons):
+        for other in polygons[:i]:
+            shared=poly.boundary.intersection(other.boundary)
+            for part in getattr(shared,'geoms',[shared]):
+                if hasattr(part,'coords') and part.length>1e-5:
+                    lines.append([part.coords[0],part.coords[-1]])
+    rebuilt=folds_to_faces(outline,lines,tilt_deg=23)
+    check_surface(outline,rebuilt)
+    assert len(rebuilt)==len(original)
+    assert all(abs(f['tilt_deg']-23)<=1 for f in rebuilt)
+    for face,poly in zip(original,polygons):
+        match=max(rebuilt,key=lambda f:poly.intersection(Polygon([(p['x'],p['y']) for p in f['polygon']])).area)
+        assert Polygon([(p['x'],p['y']) for p in match['polygon']]).symmetric_difference(poly).area<=poly.area*.001
+        error=abs((match['downhill_deg']-face['downhill_deg']+180)%360-180)
+        assert error<=1

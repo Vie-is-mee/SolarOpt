@@ -158,7 +158,7 @@ def _sun(image, roof, rng):
     return np.array([math.cos(a), math.sin(a)]), float(rng.uniform(math.radians(30), math.radians(65)))
 
 
-def paste(image, flags, known, slope, plane, rng, gsd, *, sun=None, names=None, max_objects=None):
+def paste(image, flags, known, slope, plane, rng, gsd, *, sun=None, names=None, max_objects=None, max_planes=8):
     """Return independent arrays. Shadows are clipped at the roof and never become objects."""
     if not np.isfinite(gsd) or gsd <= 0:
         raise ValueError('gsd must be positive')
@@ -174,8 +174,8 @@ def paste(image, flags, known, slope, plane, rng, gsd, *, sun=None, names=None, 
     ids = plane.astype(np.float32)
     free = roof & ~blocked & (cv2.erode(ids, kernel) == cv2.dilate(ids, kernel))
     planes, sizes = np.unique(plane[free], return_counts=True)
-    if len(planes) > 8:
-        planes = rng.choice(planes, 8, replace=False, p=sizes / sizes.sum())
+    if len(planes) > max_planes:
+        planes = rng.choice(planes, max_planes, replace=False, p=sizes / sizes.sum())
     for pid in planes:
         region = (plane == pid) & roof
         ys, xs = np.nonzero(region & free)

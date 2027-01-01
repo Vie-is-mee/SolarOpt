@@ -87,3 +87,18 @@ def test_streets_validation_does_not_select_weights():
     validation={'real_labels':real,'pasted_objects':real,'streets':{'iou':{'roof':1.}}}
     before=score(validation); validation['streets']={'nonsense':'ignored'}
     assert score(validation)==before
+
+
+def test_scene_bank_holds_the_scenes_and_turns_keep_the_slopes(tmp_path):
+    from ml.roofdetail.train import BANK, street_bank, turned
+    folder=street_bank(tmp_path/'bank',2,40,1)
+    bank={k:np.load(folder/f'{k}.npy') for k in BANK}
+    fresh=streets.scene(np.random.default_rng(41))
+    for k in BANK: assert np.array_equal(bank[k][1],fresh[k].astype(bank[k].dtype))
+    # A surface z(x, y) with known gradients: turning the picture must turn the vectors with it.
+    y,x=np.mgrid[:32,:32].astype(np.float32); z=.3*x+.02*x*y-.1*y*y/9
+    gy,gx=np.gradient(z)
+    crop=dict(image=np.repeat(z[...,None],3,2),flags=x,known=y,slope=np.stack((gx,gy),-1))
+    for seed in range(40):
+        out=turned(crop,np.random.default_rng(seed)); ty,tx=np.gradient(out['image'][...,0])
+        assert np.allclose(out['slope'][2:-2,2:-2],np.stack((tx,ty),-1)[2:-2,2:-2],atol=1e-4)
