@@ -1,5 +1,7 @@
 import {SunBar} from './editor/SunBar'
 import {OutlineProgress} from './editor/OutlineProgress'
+import {detectProgressively} from './editor/detectFlow'
+import {outlineGPU,preloadOutline} from './editor/localOutline'
 import {clearness,type SkyMode} from './editor/skyLight'
 import {SunFrame,previewClock,previewScene} from './editor/SunFrame'
 import {sunAt,quickShadows} from './editor/sunTimeline'
@@ -527,7 +529,8 @@ export default function App({start,account,project,onSave,onExit}:AppProps={}){
  // The free server sleeps: one missed answer must not leave the whole visit without its roof reader.
  const mapAsked=useRef<Promise<MapConfig|null>|null>(null)
  function loadMapConfig():Promise<MapConfig|null>{return mapAsked.current??=loadWithRetry(()=>mapApi.config()).then(c=>{if(!c?.layers.length){mapAsked.current=null;return null}setMapConfig(c);if(c.layers[0].id==='custom')setBase('custom');return c})}
- useEffect(()=>{void loadMapConfig()},[])
+ useEffect(()=>{void outlineGPU();void loadMapConfig()},[])
+ useEffect(()=>{if(!map||!mapConfig.outliner)return;const preload=()=>{void preloadOutline()};map.on('idle',preload);if(map.loaded()&&!map.isMoving())preload();return()=>{map.off('idle',preload)}},[map,mapConfig.outliner])
  useEffect(()=>{if(!map)return;const move=()=>setTilted(map.getPitch()>TILT_3D);map.on('move',move);move();return()=>{map.off('move',move)}},[map])
  useEffect(()=>{if(!map)return;const look=()=>{const z=map.getZoom();setCloseUp(v=>z>=HOUSE_ZOOM||v&&z>=HOUSE_ZOOM-1)},hand=()=>setTouched(true);map.on('zoom',look);map.on('dragstart',hand);map.on('wheel',hand);look();return()=>{map.off('zoom',look);map.off('dragstart',hand);map.off('wheel',hand)}},[map])
  // Sunlight on the roof: the live picture follows the clock, the yearly one is asked once per roof and set of objects.
@@ -614,6 +617,8 @@ export default function App({start,account,project,onSave,onExit}:AppProps={}){
   setNotice(`Mái ${number(ringArea(polygon))} m². Kéo góc để chỉnh, bấm số đo để nhập chiều dài thật.`)
   log('Khoanh mái trên bản đồ',`${source} · ${polygon.length} góc · ${number(frame.roof_width_m)} × ${number(frame.roof_height_m)} m. Tỷ lệ theo ảnh vệ tinh, cần đối chiếu số đo thật.`,'warn')
   flyTo(centreOf(frame),frame);return next}
+ const scanSequence=useRef(0),scanStop=useRef<AbortController|null>(null)
+ useEffect(()=>()=>{scanStop.current?.abort()},[])
  const findingLive=useRef(findings),fitRevision=useRef(0),fitPending=useRef(false);findingLive.current=findings
  function setFindings(list:Finding[]|null){if(!list){setDrawingFold(false);setAddingObject(false);addingObjectLive.current=false;}fitRevision.current++;fitPending.current=false;findingLive.current=list;setFindingsState(list)}
  const findingSteps=useRef<{past:Finding[][];future:Finding[][]}>({past:[],future:[]}),[editFinding,setEditFinding]=useState<string|null>(null),[drawingFold,setDrawingFold]=useState(false)
@@ -775,41 +780,73 @@ export default function App({start,account,project,onSave,onExit}:AppProps={}){
  function readAgain(what:'roof'|'objects'){setFly(null);remember();void action('Đọc ảnh vệ tinh',()=>readInto(config,obstacles,what,buildings,what!=='roof'))}
  /** Reads roof, rooftop objects, trees and neighbouring houses inside a user-drawn region without editing the drawing yet. */
  async function detectIn(ring:LngLat[],wanted:Wanted={roof:true,objects:true,trees:true,houses:true}){
+  const sequence=++scanSequence.current;scanStop.current?.abort();const stop=new AbortController();scanStop.current=stop
+  let review:Finding[]|null=null,revision=fitRevision.current+1
+  const live=()=>!stop.signal.aborted&&sequence===scanSequence.current&&findingLive.current===review&&fitRevision.current===revision
   setToolState('select');setFly(null);setSelected(null);setFindings(null);setScanRegion(ring)
   const {centre,width_m:W,height_m:H,side_m:side}=regionBounds(ring)
   try{
    await action('Nhận diện trong vùng đã chọn',async()=>{
     const served=await Promise.race([loadMapConfig(),new Promise<null>(done=>setTimeout(()=>done(null),45_000))])??mapConfig
     const d=askedAt.current?toEN(askedAt.current,centre):{x:999,y:0}
-    const known=buildings.length&&Math.hypot(d.x,d.y)<60?buildings:await loadBuildings(centre)
+    const knownTask=buildings.length&&Math.hypot(d.x,d.y)<60?Promise.resolve(buildings):loadBuildings(centre)
     const currentRoof=hasRoof&&ringContains(ring,centreOf(config))
-    const matched=wanted.roof&&served.outliner&&(currentRoof
-     ?await snapRing(activeLayer,outerRoof(config).map(p=>frameToLngLat(config,p)))
-     :await outlineAt(activeLayer,pin&&ringContains(ring,pin)?pin:centre))
-    // Tracing every neighbour took 35 s on the server and held up the reader, which moves them onto their roofs itself.
-    const aligned=known
+    const matchedTask=wanted.roof&&served.outliner?(currentRoof
+     ?snapRing(activeLayer,outerRoof(config).map(p=>frameToLngLat(config,p)),[],[],stop.signal)
+     :outlineAt(activeLayer,pin&&ringContains(ring,pin)?pin:centre,[],[],stop.signal)).catch(()=>null):Promise.resolve(null)
+    const groundTask=served.reader?captureGround(activeLayer,centre,side,side,0,Math.round(side/.15)):null
+    void groundTask?.catch(()=>{})
+    const known=await knownTask,aligned=known
+    if(!live())return
     if(served.reader){
-     const f=squareFrame(centre,side),ground=await captureGround(activeLayer,centre,side,side,0,Math.round(side/.15))
-     const roofIn=currentRoof
-     const r=await mapApi.read({image_data_url:ground.dataUrl,width_m:side,houses:housesInPicture(f,side,known),...(roofIn?{roof:outerRoof(config).map(p=>lngLatToPct(f,side,frameToLngLat(config,p)))}:{at:{x:50,y:50}})})
-     if(matched){r.outline=matched.ring.map(p=>lngLatToPct(f,side,p));r.outline_edges=matched.edges;r.roof_seen=matched.score;log('Nhận diện mái',matched.source==='sam'?edgeSource:'Giữ hình gợi ý theo bản đồ')}
-     // A house seen by the reader takes the finer outline of the same house, by its id or by where it stands.
-     const fine=aligned.filter(b=>b.fit).map(b=>({id:b.id,ring:b.ring.map(p=>lngLatToPct(f,side,p))})),mid=(q:Point[])=>({x:q.reduce((s,p)=>s+p.x,0)/q.length,y:q.reduce((s,p)=>s+p.y,0)/q.length}),used=new Set<string>()
-     r.houses=[...r.houses].sort((a,b)=>Number(!!b.id)-Number(!!a.id)).filter(h=>{const m=fine.find(b=>b.id===h.id)??fine.find(b=>{const p=mid(h.ring),q=mid(b.ring);return insideRing(b.ring,p)&&(insideRing(h.ring,q)||Math.hypot(p.x-q.x,p.y-q.y)<.45*Math.sqrt(ringArea(b.ring)))});if(!m)return true;if(used.has(m.id))return false;used.add(m.id);h.ring=m.ring;h.id=m.id;return true})
-     let things:RoofThing[]=[],thingsFrame:{centre:LngLat;side_m:number}|undefined
-     if(wanted.objects){
-      let roofLL:LngLat[]|null=r.outline&&r.outline.length>=3?r.outline.map(p=>pctToLngLat(f,side,p)):null
-      if(!roofLL&&roofIn)roofLL=outerRoof(config).map(p=>frameToLngLat(config,p))
-      if(!roofLL){const inReg=r.houses.map(h=>h.ring.map(p=>pctToLngLat(f,side,p))).filter(q=>q.length>=3&&ringContains(ring,centreOfRing(q)));if(inReg.length)roofLL=inReg.sort((a,b)=>ringArea(b.map(p=>toEN(centre,p)))-ringArea(a.map(p=>toEN(centre,p))))[0]}
-      const target=roofLL??ring,tb=regionBounds(target),objSide=Math.min(112,Math.max(10,Math.ceil(Math.max(tb.width_m,tb.height_m)+4))),objPx=Math.min(1600,Math.max(256,Math.round(objSide/.07))),of=squareFrame(tb.centre,objSide)
-      thingsFrame={centre:tb.centre,side_m:objSide}
-      try{const og=await captureGround(activeLayer,tb.centre,objSide,objSide,0,objPx);const res=await mapApi.objects({image_data_url:og.dataUrl,width_m:objSide,roof:target.map(p=>lngLatToPct(of,objSide,p)),latitude:tb.centre[1],longitude:tb.centre[0]});things=res.objects||[]}
-      catch(e){const st=(e as Error&{status?:number})?.status;if(st!==404&&st!==503)log('Chưa đọc được vật nhỏ trên mái',e instanceof Error?e.message:'','warn')}
-     }
-     const list=findingsFrom(r,things,{centre,side_m:side},ring,wanted,{thingsFrame,buildings:known})
-     showFindings(list);setNotice(list.length?`Nhận diện được ${list.length} mục. Chọn mục muốn đưa vào bản vẽ ở cột bên phải.${!currentRoof&&matched&&matched.sure===false?' Viền mái chưa chắc đúng.':''}`:'Không thấy mục nào trong vùng. Thử khoanh nhỏ lại quanh đúng mái.')
-     log('Nhận diện theo vùng',`${list.length} mục chờ duyệt; bản vẽ chưa thay đổi.`,'ok');return
+     const f=squareFrame(centre,side),roofIn=currentRoof
+     let first:{reading:Reading;things:RoofThing[];thingsFrame?:{centre:LngLat;side_m:number}}|null=null
+     const flow=detectProgressively({
+      outline:()=>matchedTask,live,status:setNotice,
+      read:async()=>{
+       const ground=await groundTask!,roof=roofIn?outerRoof(config).map(p=>lngLatToPct(f,side,frameToLngLat(config,p))):undefined
+       const reading=await mapApi.read({image_data_url:ground.dataUrl,width_m:side,houses:housesInPicture(f,side,known),...(roof?{roof}:{at:{x:50,y:50}})})
+       if(roof&&!reading.outline?.length)reading.outline=roof
+       return reading
+      },
+      objects:async(r:Reading)=>{
+       // A house seen by the reader takes the finer outline of the same house, by its id or by where it stands.
+       const fine=aligned.filter(b=>b.fit).map(b=>({id:b.id,ring:b.ring.map(p=>lngLatToPct(f,side,p))})),mid=(q:Point[])=>({x:q.reduce((s,p)=>s+p.x,0)/q.length,y:q.reduce((s,p)=>s+p.y,0)/q.length}),used=new Set<string>()
+       r.houses=[...r.houses].sort((a,b)=>Number(!!b.id)-Number(!!a.id)).filter(h=>{const m=fine.find(b=>b.id===h.id)??fine.find(b=>{const p=mid(h.ring),q=mid(b.ring);return insideRing(b.ring,p)&&(insideRing(h.ring,q)||Math.hypot(p.x-q.x,p.y-q.y)<.45*Math.sqrt(ringArea(b.ring)))});if(!m)return true;if(used.has(m.id))return false;used.add(m.id);h.ring=m.ring;h.id=m.id;return true})
+       let things:RoofThing[]=[],thingsFrame:{centre:LngLat;side_m:number}|undefined
+       if(wanted.objects){
+        let roofLL:LngLat[]|null=r.outline&&r.outline.length>=3?r.outline.map(p=>pctToLngLat(f,side,p)):null
+        if(!roofLL&&roofIn)roofLL=outerRoof(config).map(p=>frameToLngLat(config,p))
+        if(!roofLL){const inReg=r.houses.map(h=>h.ring.map(p=>pctToLngLat(f,side,p))).filter(q=>q.length>=3&&ringContains(ring,centreOfRing(q)));if(inReg.length)roofLL=inReg.sort((a,b)=>ringArea(b.map(p=>toEN(centre,p)))-ringArea(a.map(p=>toEN(centre,p))))[0]}
+        const target=roofLL??ring,tb=regionBounds(target),objSide=Math.min(112,Math.max(10,Math.ceil(Math.max(tb.width_m,tb.height_m)+4))),objPx=Math.min(1600,Math.max(256,Math.round(objSide/.07))),of=squareFrame(tb.centre,objSide)
+        thingsFrame={centre:tb.centre,side_m:objSide}
+        try{const og=await captureGround(activeLayer,tb.centre,objSide,objSide,0,objPx);const res=await mapApi.objects({image_data_url:og.dataUrl,width_m:objSide,roof:target.map(p=>lngLatToPct(of,objSide,p)),latitude:tb.centre[1],longitude:tb.centre[0]});things=res.objects||[]}
+        catch(e){const st=(e as Error&{status?:number})?.status;if(st!==404&&st!==503)log('Chưa đọc được vật nhỏ trên mái',e instanceof Error?e.message:'','warn')}
+       }
+       return {things,thingsFrame}
+      },
+      show:(r,{things,thingsFrame})=>{
+       first={reading:r,things,thingsFrame}
+       const list=findingsFrom(r,things,{centre,side_m:side},ring,wanted,{thingsFrame,buildings:known})
+       showFindings(list);review=findingLive.current;revision=fitRevision.current
+       setNotice(list.length?`Nhận diện được ${list.length} mục. Chọn mục muốn đưa vào bản vẽ ở cột bên phải.`:'Không thấy mục nào trong vùng. Thử khoanh nhỏ lại quanh đúng mái.')
+       log('Nhận diện theo vùng',`${list.length} mục chờ duyệt; bản vẽ chưa thay đổi.`,'ok')
+      },
+      // Folds read on the coarse outline often belong to the neighbour: read the roof again on its fine outline.
+      refine:async matched=>{
+       if(!first||!live())return
+       setNotice('Đang làm nét viền mái…')
+       const outline=matched.ring.map(p=>lngLatToPct(f,side,p)),again=await mapApi.read({image_data_url:(await groundTask!).dataUrl,width_m:side,houses:housesInPicture(f,side,known),roof:outline})
+       if(!live())return
+       const list=findingsFrom({...again,houses:first.reading.houses,trees:first.reading.trees,outline,outline_edges:matched.edges,roof_seen:matched.score},first.things,{centre,side_m:side},ring,wanted,{thingsFrame:first.thingsFrame,buildings:known})
+       if(list.some(f=>f.kind==='roof')&&replaceFindings(list.map(f=>f.kind==='roof'?{...f,fit_lines:findingFolds(list)}:f)))setNotice(`Đã làm nét viền mái và đọc lại các mặt mái. Có thể hoàn tác một bước.${!currentRoof&&matched.sure===false?' Viền mái chưa chắc đúng.':''}`)
+      },
+     })
+     void flow.settled.catch(e=>{if(live()){setNotice('Đang giữ kết quả đọc mái; chưa làm nét được viền mái.');log('Chưa làm nét được viền mái',e instanceof Error?e.message:'','warn')}})
+     await flow.first;return
     }
+    const matched=await matchedTask
+    if(!live())return
     // Fallback without server satellite reader: trace roof + trees + OSM footprints as reviewable Findings.
     const list:Finding[]=[],pad=1.4,toLL=(x:number,y:number):LngLat=>{const m=metresPerDegree(centre[1]);return [centre[0]+x/m.lon,centre[1]+y/m.lat]}
     let chosenRoof:LngLat[]|null=null,chosenOsmId:string|null=null
@@ -841,7 +878,7 @@ export default function App({start,account,project,onSave,onExit}:AppProps={}){
     }
     showFindings(list);setNotice(list.length?`Nhận diện được ${list.length} mục. Máy chủ đọc mái chưa sẵn sàng, viền và dạng mái cần kiểm tra kỹ hoặc nhận diện lại sau ít phút.${!currentRoof&&matched&&matched.sure===false?' Viền mái chưa chắc đúng.':''}`:'Không thấy mục nào trong vùng. Thử khoanh nhỏ lại quanh đúng mái.')
    })
-  }finally{setScanRegion(null)}
+  }finally{if(sequence===scanSequence.current)setScanRegion(null)}
  }
  // Results under review have their own undo: nothing here has touched the drawing yet.
  function showFindings(list:Finding[]){setAddingObject(false);addingObjectLive.current=false;list=list.map(f=>f.kind==='roof'?{...f,fit_lines:f.fit_lines??findingFolds(list)}:f);findingSteps.current={past:[],future:[]};setFindings(list);setEditFinding(list.find(f=>f.kind==='roof')?.id??null)}
@@ -878,7 +915,7 @@ export default function App({start,account,project,onSave,onExit}:AppProps={}){
   const roof=current.find(f=>f.kind==='roof')?.ring??outerRoof(config).map(q=>frameToLngLat(config,q)),object=placeholderFinding(point,roof)
   if(replaceFindings([...current,object])){setEditFinding(object.id);setNotice('Đã đặt khung tạm 1 × 1 m. Kéo để khớp vật và nhập chiều cao nếu biết.')}
  }
- function dropFindings(){setFindings(null);setScanRegion(null)}
+ function dropFindings(){scanSequence.current++;scanStop.current?.abort();setFindings(null);setScanRegion(null)}
  async function acceptFindings(){if(fitPending.current){setNotice('Đang dựng lại mặt mái, hãy chờ kết quả.');return}if(!findings)return
   const pickedRoof=findings.some(f=>f.picked&&f.kind==='roof'&&f.ring.length>=3)
   let res=applyFindings(config,obstacles,findings)

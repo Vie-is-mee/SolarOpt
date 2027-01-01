@@ -75,7 +75,24 @@ def score_planes(truth, predicted):
                 direction.append(math.degrees(math.acos(np.clip(np.dot(da, db), -1, 1))) if db is not None else 180.)
     return dict(_ratios(len(matches), len(a), len(b)), true=len(a), predicted=len(b), tp=len(matches),
                 true_area=area, right_area=right, area_right_pct=100 * right / area if area else 100.,
-                pitch_errors=pitch, direction_errors=direction, exact_count=int(len(a) == len(b)), houses=1)
+                pitch_errors=pitch, direction_errors=direction, exact_count=int(len(a) == len(b)), houses=1,
+                fold_distances_m=_fold_distances(a, b))
+
+
+def _fold_lines(faces):
+    edges = [p.boundary.intersection(q.boundary) for i, p in enumerate(faces) for q in faces[:i]]
+    return [line for edge in edges for line in getattr(edge, 'geoms', [edge]) if line.geom_type == 'LineString' and line.length > .15]
+
+
+def _fold_distances(truth, predicted):
+    wanted, found = _fold_lines(truth), _fold_lines(predicted)
+    if not wanted and not found: return []
+    extent = unary_union(truth or predicted).bounds
+    missing = math.hypot(extent[2]-extent[0],extent[3]-extent[1])
+    if not wanted or not found: return [missing]
+    target = unary_union(wanted)
+    return [line.interpolate((i+.5)/count,normalized=True).distance(target)
+            for line in found for count in [max(1,math.ceil(line.length/.2))] for i in range(count)]
 
 
 def score_objects(truth, predicted, roof_area, known=None):
@@ -132,6 +149,8 @@ def _sum(rows, objects=False):
         for kind in ('pitch', 'direction'):
             errors = [e for row in rows for e in row[kind + '_errors']]
             out['median_' + kind + '_error_deg'] = float(np.median(errors)) if errors else None
+        folds = [e for row in rows for e in row.get('fold_distances_m', [])]
+        out['median_fold_distance_m'] = float(np.median(folds)) if folds else None
     return out
 
 
