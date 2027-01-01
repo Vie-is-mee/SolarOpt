@@ -26,15 +26,17 @@ export function LaborAdders({value,onChange,config,design,survey,electrical,stre
    <label className="field"><span>Ngưỡng mái dốc (°)</span><input aria-label="Ngưỡng mái dốc" type="number" min="0" max="90" value={preferences.thresholds.steepRoofDeg} onChange={e=>threshold('steepRoofDeg',e.target.value)}/></label>
    <label className="field"><span>Ngưỡng đường dây DC dài (m/chuỗi)</span><input aria-label="Ngưỡng đường dây DC dài" type="number" min="0" max="1000000000" value={preferences.thresholds.longDcRunM} onChange={e=>threshold('longDcRunM',e.target.value)}/></label>
   </div>
-  <div className="table-scroll"><table className="data-table"><thead><tr><th>Chọn</th><th>Phụ phí và lý do</th><th>Khối lượng</th><th>Đơn giá</th><th>Thành tiền</th></tr></thead><tbody>
-   {selections.map(s=><tr key={s.id}>
-    <td><input type="checkbox" aria-label={'Chọn '+s.name} checked={s.selected} onChange={e=>edit(s.id,{selected:e.target.checked})}/></td>
-    <td><b>{s.name}</b><p className="muted-note">{s.applies==='maybe'?'Cần xác nhận: ':''}{s.reason}</p></td>
-    <td><label className="field"><span>{s.unit}</span><input aria-label={'Khối lượng '+s.name} type="number" min="0" max="1000000000000" step="any" value={s.quantity??''} placeholder="Chưa xác nhận" onChange={e=>quantity(s.id,e.target.value)}/></label></td>
-    <td><label className="field"><span>Đơn giá (đ/{s.unit})</span><div className="input-wrap"><input aria-label={'Đơn giá '+s.name} type="number" min="0" max="1000000000000" step="any" value={s.unitPrice??''} placeholder="Chưa nhập" onChange={e=>price(s.id,e.target.value===''?null:Number(e.target.value))}/><small>đ/{s.unit}</small></div></label></td>
-    <td>{adderAmount(s.quantity,s.unitPrice)==null?'Chưa đủ số liệu':grouped(adderAmount(s.quantity,s.unitPrice)!)+' đ'}</td>
-   </tr>)}
-  </tbody><tfoot><tr><th colSpan={4}>Tổng phụ phí đã chọn có đủ số liệu</th><th>{grouped(total)} đ</th></tr></tfoot></table></div>
+  {/* Stacked, not a table: the side panel is too narrow for five columns and hid the names. */}
+  {selections.map(s=>{const amount=adderAmount(s.quantity,s.unitPrice);return <div key={s.id} role="group" aria-label={s.name} style={{display:'grid',gap:8,padding:'12px 0',borderTop:'1px solid var(--line,#d9ddd6)'}}>
+    <label className="check-line"><input type="checkbox" aria-label={'Chọn '+s.name} checked={s.selected} onChange={e=>edit(s.id,{selected:e.target.checked})}/><span style={{minWidth:0}}><b>{s.name}</b></span></label>
+    <p className="muted-note" style={{margin:0}}>{s.applies==='maybe'&&!s.reason.startsWith('Cần')?'Cần xác nhận: ':''}{s.reason}</p>
+    <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(130px,1fr))',gap:8}}>
+     <label className="field"><span>Khối lượng ({s.unit})</span><input aria-label={'Khối lượng '+s.name} type="number" min="0" max="1000000000000" step="any" value={s.quantity??''} placeholder="Chưa xác nhận" onChange={e=>quantity(s.id,e.target.value)}/></label>
+     <label className="field"><span>Đơn giá (đ/{s.unit})</span><input aria-label={'Đơn giá '+s.name} type="number" min="0" max="1000000000000" step="any" value={s.unitPrice??''} placeholder="Chưa nhập" onChange={e=>price(s.id,e.target.value===''?null:Number(e.target.value))}/></label>
+    </div>
+    {s.selected&&<div style={{display:'flex',justifyContent:'space-between',gap:8}}><span>Thành tiền</span><b>{amount==null?'Chưa đủ số liệu':grouped(amount)+' đ'}</b></div>}
+   </div>})}
+  <div style={{display:'flex',justifyContent:'space-between',gap:8,padding:'12px 0',borderTop:'1px solid var(--line,#d9ddd6)'}}><b>Tổng phụ phí đã chọn có đủ số liệu</b><b style={{whiteSpace:'nowrap'}}>{grouped(total)} đ</b></div>
   {pending>0&&<p className="muted-note">Còn {pending} phụ phí đã chọn chưa nhập đơn giá.</p>}
   {perKwp&&<p className="muted-note">Giá trọn gói theo kWp đã gồm nhân công; chuyển sang dự toán chi tiết để thêm phụ phí.</p>}
   {messages.length>0&&<p className="muted-note" role="alert">{messages.join(' ')}</p>}
