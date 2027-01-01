@@ -67,8 +67,8 @@ import {LayersMenu,Menu,MenuItem,SearchBox,Sheet,SunLegend,ViewControls,type Fou
 import {HOUSE_ZOOM,MapStage,TILT_3D,tilt,useMapMoves,type BaseLayer,type GeoMap,type Grab} from './editor/MapStage'
 import {StageEditor} from './editor/StageEditor'
 import {DEFAULT_LAYERS,TOOL_HINTS,type Layers,type Tool} from './editor/tools'
-import {FALLBACK_MAP,captureGround,dataUrlToFile,imageryInfo,mapApi,type Building,type ImageryInfo,type MapConfig,type RoofThing} from './editor/mapImagery'
-import {sampleRing as SAMPLE_RING,outlineAt,outlineBox,snapRing,squareRing,snapBuildings,edgeSource,reframeRoof} from './editor/roofOutline'
+import {FALLBACK_MAP,loadWithRetry,captureGround,dataUrlToFile,imageryInfo,mapApi,type Building,type ImageryInfo,type MapConfig,type RoofThing} from './editor/mapImagery'
+import {sampleRing as SAMPLE_RING,outlineAt,outlineBox,snapRing,squareRing,edgeSource,reframeRoof} from './editor/roofOutline'
 import {findingObjectAt,placeholderFinding,findingHeight,applyFindings,fittedFindings,findingFolds,followFindingOutline,looseFoldEnds,circleRing,findingsFrom,regionBounds,type Finding,type FindingKind,type Wanted} from './editor/detect'
 import {FindingsPanel} from './editor/FindingsPanel'
 import {fitRoof,type RoofFitOptions,besideRoof,unsureSides,gapTo,housesInPicture,lngLatToPct,nearest,pctToLngLat,pictureSide,readFaces,readHouses,readObjects,readTrees,squareFrame,toPct,type Reading} from './editor/readPlace'
@@ -524,7 +524,10 @@ export default function App({start,account,project,onSave,onExit}:AppProps={}){
 
  /* ---- Map: finding the house, outlining it, scanning around it ------------------------------------ */
  const activeLayer=mapConfig.layers.find(l=>l.id===base&&l.id!=='street')||mapConfig.layers.find(l=>l.id!=='street')||FALLBACK_MAP.layers[0]
- useEffect(()=>{let on=true;mapApi.config().then(c=>{if(!on||!c.layers.length)return;setMapConfig(c);if(c.layers[0].id==='custom')setBase('custom')}).catch(()=>{});return()=>{on=false}},[])
+ // The free server sleeps: one missed answer must not leave the whole visit without its roof reader.
+ const mapAsked=useRef<Promise<MapConfig|null>|null>(null)
+ function loadMapConfig():Promise<MapConfig|null>{return mapAsked.current??=loadWithRetry(()=>mapApi.config()).then(c=>{if(!c?.layers.length){mapAsked.current=null;return null}setMapConfig(c);if(c.layers[0].id==='custom')setBase('custom');return c})}
+ useEffect(()=>{void loadMapConfig()},[])
  useEffect(()=>{if(!map)return;const move=()=>setTilted(map.getPitch()>TILT_3D);map.on('move',move);move();return()=>{map.off('move',move)}},[map])
  useEffect(()=>{if(!map)return;const look=()=>{const z=map.getZoom();setCloseUp(v=>z>=HOUSE_ZOOM||v&&z>=HOUSE_ZOOM-1)},hand=()=>setTouched(true);map.on('zoom',look);map.on('dragstart',hand);map.on('wheel',hand);look();return()=>{map.off('zoom',look);map.off('dragstart',hand);map.off('wheel',hand)}},[map])
  // Sunlight on the roof: the live picture follows the clock, the yearly one is asked once per roof and set of objects.
@@ -715,8 +718,6 @@ export default function App({start,account,project,onSave,onExit}:AppProps={}){
   if(!list.length)return list
   const request=askedAt.current
   const publish=(next:Building[])=>{if(askedAt.current===request)setBuildings(next);return next}
-  const rings=mapConfig.outliner&&await snapBuildings(activeLayer,at,list)
-  if(rings){const next=list.map(b=>{const ring=rings.get(b.id);return ring?{...b,ring,fit:true as const,contains:ringContains(ring,at)}:b});return publish(next)}
   if(!mapConfig.reader)return list
   try{const side=112,f=squareFrame(at,side),ground=await captureGround(activeLayer,at,side,side,0,Math.round(side/.15)),r=await mapApi.read({image_data_url:ground.dataUrl,width_m:side,houses:housesInPicture(f,side,list)})
    const moved=new Map(r.houses.filter(h=>h.id&&h.seen>.45).map(h=>[h.id,h.ring.map(p=>pctToLngLat(f,side,p))])),next=list.map(b=>{const ring=moved.get(b.id);return ring?{...b,ring,fit:true as const,contains:ringContains(ring,at)}:b});return publish(next)}catch{return list}}
@@ -778,14 +779,16 @@ export default function App({start,account,project,onSave,onExit}:AppProps={}){
   const {centre,width_m:W,height_m:H,side_m:side}=regionBounds(ring)
   try{
    await action('Nhận diện trong vùng đã chọn',async()=>{
+    const served=await Promise.race([loadMapConfig(),new Promise<null>(done=>setTimeout(()=>done(null),45_000))])??mapConfig
     const d=askedAt.current?toEN(askedAt.current,centre):{x:999,y:0}
     const known=buildings.length&&Math.hypot(d.x,d.y)<60?buildings:await loadBuildings(centre)
     const currentRoof=hasRoof&&ringContains(ring,centreOf(config))
-    const matched=wanted.roof&&mapConfig.outliner&&(currentRoof
+    const matched=wanted.roof&&served.outliner&&(currentRoof
      ?await snapRing(activeLayer,outerRoof(config).map(p=>frameToLngLat(config,p)))
      :await outlineAt(activeLayer,pin&&ringContains(ring,pin)?pin:centre))
-    const aligned=wanted.houses&&mapConfig.outliner?await alignBuildings(centre,known):known
-    if(mapConfig.reader){
+    // Tracing every neighbour took 35 s on the server and held up the reader, which moves them onto their roofs itself.
+    const aligned=known
+    if(served.reader){
      const f=squareFrame(centre,side),ground=await captureGround(activeLayer,centre,side,side,0,Math.round(side/.15))
      const roofIn=currentRoof
      const r=await mapApi.read({image_data_url:ground.dataUrl,width_m:side,houses:housesInPicture(f,side,known),...(roofIn?{roof:outerRoof(config).map(p=>lngLatToPct(f,side,frameToLngLat(config,p)))}:{at:{x:50,y:50}})})
@@ -816,7 +819,7 @@ export default function App({start,account,project,onSave,onExit}:AppProps={}){
       const ground=await captureGround(activeLayer,centre,W*pad,H*pad,0,1000),edge=(1-1/pad)*50
       const tr=await api.trace({image_data_url:ground.dataUrl,method:'grabcut',rect:[edge,edge,100/pad,100/pad],regularize:'orthogonal',detail:.006,straighten:false})
       const pts=tr.polygon_image_pct.map(p=>({x:(p.x/100-.5)*W*pad,y:(.5-p.y/100)*H*pad})),share=ringArea(pts)/(W*H)
-      if(pts.length>=3&&pts.length<=40&&share>.35&&share<1.05){chosenRoof=pts.map(p=>toLL(p.x,p.y));list.push({id:'roof-0',kind:'roof',label:'Mái nhà',ring:chosenRoof,height_m:null,height_from:'guess',score:.72,picked:true})}
+      if(pts.length>=3&&pts.length<=40&&share>.35&&share<1.05){chosenRoof=pts.map(p=>toLL(p.x,p.y));list.push({id:'roof-0',kind:'roof',label:'Mái nhà',ring:chosenRoof,height_m:null,height_from:'guess',score:.45,picked:true})}
      }catch{}
      if(!chosenRoof){
       const inReg=known.filter(b=>ringContains(ring,centreOfRing(b.ring))).sort((a,b)=>b.area_m2-a.area_m2)
@@ -836,7 +839,7 @@ export default function App({start,account,project,onSave,onExit}:AppProps={}){
       if(!ringContains(ring,c)||(chosenRoof&&ringContains(chosenRoof,c))||(hasRoof&&ringContains(b.ring,centreOf(config))))continue
       hi++;list.push({id:`house-${b.id}`,kind:'house',label:(b.name||`Nhà bên ${hi}`).slice(0,60),ring:b.ring,height_m:b.height_m??6.6,height_from:b.height_m!=null?'map':'guess',score:.65,picked:true})}
     }
-    showFindings(list);setNotice(list.length?`Nhận diện được ${list.length} mục. Chọn mục muốn đưa vào bản vẽ ở cột bên phải.${!currentRoof&&matched&&matched.sure===false?' Viền mái chưa chắc đúng.':''}`:'Không thấy mục nào trong vùng. Thử khoanh nhỏ lại quanh đúng mái.')
+    showFindings(list);setNotice(list.length?`Nhận diện được ${list.length} mục. Máy chủ đọc mái chưa sẵn sàng, viền và dạng mái cần kiểm tra kỹ hoặc nhận diện lại sau ít phút.${!currentRoof&&matched&&matched.sure===false?' Viền mái chưa chắc đúng.':''}`:'Không thấy mục nào trong vùng. Thử khoanh nhỏ lại quanh đúng mái.')
    })
   }finally{setScanRegion(null)}
  }

@@ -89,15 +89,3 @@ function crossed(r:XY[]){const side=(a:XY,b:XY,c:XY)=>Math.sign((b.x-a.x)*(c.y-a
 export const outlineAt=(layer:MapLayer,p:LngLat,plus:LngLat[]=[],minus:LngLat[]=[])=>request(layer,[p],'at',plus,minus)
 export const outlineBox=(layer:MapLayer,box:LngLat[])=>request(layer,box,'box')
 export const snapRing=(layer:MapLayer,ring:LngLat[],plus:LngLat[]=[],minus:LngLat[]=[])=>request(layer,ring,'hint',plus,minus)
-
-export async function snapBuildings(layer:MapLayer,at:LngLat,list:Building[]){
- try{
-  const side=112,f=squareFrame(at,side),houses=housesInPicture(f,side,list).slice(0,24)
-  if(!houses.length)return null
-  const ground=await captureGround(layer,at,side,side,0,side*10)
-  const results=await mapApi.outlines({image_data_url:ground.dataUrl,width_m:side,houses})
-  const rings=new Map<string,LngLat[]>()
-  for(const r of results)if(r.ring&&r.source==='sam')rings.set(r.id,r.ring.map(p=>pctToLngLat(f,side,p)))
-  return rings.size?rings:null
- }catch{return null}
-}
