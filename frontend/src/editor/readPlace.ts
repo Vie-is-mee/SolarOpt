@@ -11,7 +11,7 @@ export type RoofKind={id:string;label:string;sure:boolean;alternatives?:string[]
 export type RoofFitKind='flat'|'shed'|'gable'|'hip'|'l_or_t'|'thai'|'sawtooth'|'vault'|'pyramid'
 export type RoofFitOptions={kind:RoofFitKind;ridge_deg?:number;tilt_deg?:number;params?:{count?:number;ends?:'hip'|'gable'};lines?:Point[][]}
 export type FittedFace={polygon:Point[];tilt_deg:number;downhill_deg:number;height_above_eave_m:number;tilt_from:'assumed'|'measured';plane:number[]}
-export async function fitRoof(outline:Point[],options:RoofFitOptions):Promise<{faces:FittedFace[];tilt_from:'assumed'|'measured';notes:string[]}>{
+export async function fitRoof(outline:Point[],options:RoofFitOptions):Promise<{faces:FittedFace[];lines?:Point[][];tilt_from:'assumed'|'measured';notes:string[]}>{
  const response=await fetch((import.meta.env?.VITE_API_BASE||'')+'/api/map/roof-fit',{method:'POST',credentials:'include',headers:{'Content-Type':'application/json','X-SolarOpt-Request':'1'},body:JSON.stringify({outline,...options})})
  const result=await response.json();if(!response.ok)throw new Error(typeof result.detail==='string'?result.detail:'Chưa dựng được dạng mái này.');return result
 }

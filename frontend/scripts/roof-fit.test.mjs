@@ -179,3 +179,35 @@ test('fold snapping reaches ends and segments while a shared dragged end avoids 
  const move=new Function('map','live','toEN',definition('snappedFold')+definition('movedFolds')+';return movedFolds')(map,live,metric)
  const moved=move(roof.fit_lines,[4,4],[7,4.5]);assert.deepEqual(moved[0][0],[7,4.5]);assert.deepEqual(moved[1][0],[7,4.5])
 })
+
+
+test('corrected server folds replace the drawing and survive later edits with undo',async()=>{
+ const original=globalThis.fetch,corrected=[[{x:0,y:4.1},{x:12,y:4.1}]],bodies=[]
+ globalThis.fetch=async(_url,body)=>{bodies.push(JSON.parse(body.body));return {ok:true,json:async()=>({...answer,lines:corrected,notes:['Đã nắn nhẹ các nếp để các mặt khớp nhau']})}}
+ try{const h=harness();await h.run({kind:'gable',tilt_deg:20,lines:[[{x:0,y:4},{x:12,y:4}]]},'Nếp');const roof=h.state.current[0],origin=roof.ring[0]
+ const actual=roof.fit_lines.map(line=>line.map(p=>toEN(origin,p)));for(let i=0;i<2;i++)assert(Math.abs(actual[0][i].y-4.1)<1e-6)
+ await h.run({kind:'gable',tilt_deg:25},'Độ dốc',{keepFolds:true});assert(Math.abs(bodies[1].lines[0][0].y-4.1)<1e-6);assert.equal(h.findingSteps.current.past.length,2)
+ }finally{globalThis.fetch=original}
+})
+
+
+test('L and T end buttons send both choices and pitch changes preserve the stored choice',()=>{
+ const tree=ts.createSourceFile('FindingsPanel.tsx',findings,ts.ScriptTarget.Latest,true,ts.ScriptKind.TSX);let choose,pitch
+ function visit(n){if(ts.isJsxAttribute(n)&&n.name.getText(tree)==='onClick'&&n.initializer?.expression?.getText(tree).includes('ends:end.id'))choose=n.initializer.expression
+ if(ts.isJsxSelfClosingElement(n)&&n.tagName.getText(tree)==='input'&&n.attributes.properties.some(a=>ts.isJsxAttribute(a)&&a.name.getText(tree)==='aria-label'&&a.initializer?.text==='Độ dốc mái'))pitch=n.attributes.properties.find(a=>ts.isJsxAttribute(a)&&a.name.getText(tree)==='onChange').initializer.expression
+ ts.forEachChild(n,visit)}visit(tree);assert(choose);assert(pitch)
+ const calls=[],kinds=[{id:'l_or_t',label:'Mái chữ L hoặc T'}],compile=n=>ts.transpileModule('const handle='+n.getText(tree),{compilerOptions:{target:ts.ScriptTarget.ES2022}}).outputText
+ for(const id of ['hip','gable'])new Function('end','onFit','kind','tilt','ridge','count','ROOF_KINDS',compile(choose)+';handle()')({id},v=>calls.push(v),'l_or_t','23',90,4,kinds)
+ assert.deepEqual(calls.map(v=>v.params.ends),['hip','gable']);assert(calls.every(v=>v.kind==='l_or_t'&&v.tilt_deg===23))
+ new Function('setTilt','onFit','kind','ridge','count','ROOF_KINDS','ends',compile(pitch)+';handle({target:{value:"26"}})')(()=>{},v=>calls.push(v),'l_or_t',90,4,kinds,'gable')
+ assert.equal(calls.at(-1).params.ends,'gable');assert.equal(calls.at(-1).tilt_deg,26)
+ assert(findings.includes('Đầu bốn dốc'));assert(findings.includes('Đầu hồi'));assert(findings.includes('aria-pressed={ends===end.id}'))
+})
+
+test('the selected gable ends survive outline rebuilding and undo',async()=>{
+ const original=globalThis.fetch,bodies=[];globalThis.fetch=async(_url,body)=>{bodies.push(JSON.parse(body.body));return {ok:true,json:async()=>answer}}
+ try{const h=harness();await h.run({kind:'l_or_t',tilt_deg:23,params:{ends:'gable'}},'L/T');const before=h.state.current,ring=before[0].ring.map((p,i)=>i===1?fromEN(p,{x:1,y:0}):p)
+ await h.setRing('roof',ring);assert.equal(bodies.at(-1).params.ends,'gable');assert.equal(h.state.current[0].fit_options.params.ends,'gable')
+ h.setFindings(h.findingSteps.current.past.pop());assert.equal(h.state.current,before);assert.equal(h.state.current[0].fit_options.params.ends,'gable')
+ }finally{globalThis.fetch=original}
+})

@@ -304,6 +304,9 @@ def _split(method, outline, points, vectors, extra):
             planes=choose_roof(part,points[keep],vectors[keep],extra.get('roof',np.ones(len(points)))[keep],extra.get('height',np.full(len(points),np.nan))[keep])['faces']
         elif 'roof' in extra:
             planes = split_sense(part, points[keep], vectors[keep], extra['roof'][keep], extra['height'][keep])
+            if method == 'tidy':
+                from app.services.roof_planes import tidy_sense
+                planes = tidy_sense(part,planes,points[keep],vectors[keep],extra['roof'][keep])
         else:
             kwargs = {k: a[keep] for k, a in extra.items() if method != 'no_height' or k != 'height'}
             planes = split_roof(part, points[keep], vectors[keep], **kwargs)
@@ -682,7 +685,7 @@ def main():
     parser.add_argument('--review-labels', default='var/review/labels.json')
     parser.add_argument('--profile-roof')
     parser.add_argument('--object-model', default='var/model/roofdetail.onnx')
-    parser.add_argument('--planes', choices=('old', 'new', 'choice'), default='new')
+    parser.add_argument('--planes', choices=('old', 'new', 'choice', 'tidy'), default='new')
     parser.add_argument('--slopes', default='laser')
     parser.add_argument('--objects', default='contrast')
     parser.add_argument('--data', default='lab/dev')

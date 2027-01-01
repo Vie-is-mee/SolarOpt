@@ -44,8 +44,11 @@ class RoofFitRequest(StrictModel):
 @router.post('/roof-fit')
 def fit_roof(req: RoofFitRequest):
     try:
-        faces = roof_fit.folds_to_faces(req.outline, req.lines, req.slopes, req.tilt_deg) if req.lines is not None else roof_fit.fit_shape(req.outline, req.kind, req.ridge_deg, req.tilt_deg, req.params)
-        return {'faces': faces, 'tilt_from': 'measured' if req.lines is not None and req.slopes is not None else 'assumed', 'notes': [] if req.lines is not None and req.slopes is not None else ['Độ dốc là giả định có thể sửa; cần đo tại hiện trường.']}
+        result = roof_fit.folds_to_faces(req.outline, req.lines, req.slopes, req.tilt_deg, details=True) if req.lines is not None else dict(faces=roof_fit.fit_shape(req.outline, req.kind, req.ridge_deg, req.tilt_deg, req.params))
+        measured = req.lines is not None and req.slopes is not None
+        notes = [] if measured else ['Độ dốc là giả định có thể sửa; cần đo tại hiện trường.']
+        if result.pop('adjusted', False): notes.append('Đã nắn nhẹ các nếp để các mặt khớp nhau')
+        return {**result, 'tilt_from': 'measured' if measured else 'assumed', 'notes': notes}
     except (ValueError, TypeError) as exc:
         raise HTTPException(422, str(exc)) from exc
 

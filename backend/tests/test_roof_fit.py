@@ -5,6 +5,7 @@ import pytest
 from shapely import contains_xy
 from shapely.geometry import MultiPoint, Polygon, box
 from shapely.ops import unary_union
+from app.services import roof_fit
 from app.services.roof_fit import KINDS, fit_shape, folds_to_faces
 
 RECT=[(0,0),(8,0),(8,12),(0,12)]
@@ -219,3 +220,141 @@ def test_multiple_assumed_folds_rebuild_the_original_surface(outline,kind,params
         assert Polygon([(p['x'],p['y']) for p in match['polygon']]).symmetric_difference(poly).area<=poly.area*.001
         error=abs((match['downhill_deg']-face['downhill_deg']+180)%360-180)
         assert error<=1
+
+
+def fold_fixture(outline, faces):
+    from app.services.roof_fit import _shared_lines
+    shapes = [Polygon([(p['x'],p['y']) for p in face['polygon']]) for face in faces]
+    return _shared_lines(shapes)
+
+
+def unequal_hip(outline, keep=(0,1,2,3)):
+    from app.services.roof_fit import _clip, _faces, _outline, _parts
+    poly = _outline(outline); points = list(poly.exterior.coords); planes = []
+    for (p,q), factor in zip(zip(points,points[1:]), [1.16,.94,1.09,1.01]):
+        d = np.subtract(q,p); n = np.array([-d[1],d[0]])/np.linalg.norm(d)*.46*factor
+        planes.append((*n,-n@p))
+    pieces = []
+    planes = [p for i,p in enumerate(planes) if i in keep]
+    for i,(a,b,c) in enumerate(planes):
+        region = poly
+        for j,(u,v,w) in enumerate(planes):
+            if i != j: region = _clip(region,a-u,b-v,c-w)
+        pieces.extend((p,a,b,c) for p in _parts(region))
+    return _faces(pieces,'assumed',precision=1e-9)
+
+
+def shake_lines(lines, seed):
+    rng = random.Random(41003+seed); moved = {}
+    for line in lines:
+        for point in line:
+            key = tuple(round(v,7) for v in point)
+            if key not in moved:
+                angle = rng.uniform(0,2*math.pi); radius = rng.uniform(0,.3)
+                moved[key] = (point[0]+radius*math.cos(angle),point[1]+radius*math.sin(angle))
+    return [[moved[tuple(round(v,7) for v in p)] for p in line] for line in lines]
+
+
+@pytest.mark.parametrize('shape',['hip_rect','hip_quad','gable_rect','gable_quad','half_hip','half_quad','valley'])
+def test_300_hand_drawn_roofs_from_known_planes(shape):
+    rect = [(0,0),(18,0),(18,23),(0,23)]
+    quad = [(0,0),(18,1.5),(16,23),(-1,21)]
+    outline = quad if shape.endswith('quad') else CONCAVE if shape == 'valley' else rect
+    if shape.startswith('hip'): truth = unequal_hip(outline)
+    elif shape.startswith('half'): truth = unequal_hip(outline, (1,2,3))
+    elif shape.startswith('gable'): truth = unequal_hip(outline, (1,3))
+    else: truth=fit_shape(outline,'l_or_t',tilt_deg=23,params={'ends':'gable'})
+    check_surface(outline,truth); lines=fold_fixture(outline,truth)
+    weights=[Polygon([(p['x'],p['y']) for p in f['polygon']]).area for f in truth]
+    tilt=float(np.average([f['tilt_deg'] for f in truth],weights=weights)); accepted=0; errors=[]; pitch_errors=[]; fall_errors=[]
+    for seed in range(300):
+        try: result=folds_to_faces(outline,shake_lines(lines,seed),tilt_deg=tilt,details=True)
+        except ValueError as error: errors.append((seed,str(error))); continue
+        faces=result['faces']; check_surface(outline,faces); assert len(faces)==len(truth), (shape,seed)
+        for original in truth:
+            poly=Polygon([(p['x'],p['y']) for p in original['polygon']])
+            match=max(faces,key=lambda f:poly.intersection(Polygon([(p['x'],p['y']) for p in f['polygon']])).area)
+            pitch_errors.append((abs(match['tilt_deg']-original['tilt_deg']),seed))
+            fall_errors.append((abs((match['downhill_deg']-original['downhill_deg']+180)%360-180),seed))
+        mean=np.average([f['tilt_deg'] for f in faces],weights=[Polygon([(p['x'],p['y']) for p in f['polygon']]).area for f in faces])
+        assert abs(mean-tilt)<1e-6
+        accepted+=1
+    print(shape,'accepted',accepted,'/ 300; first refusals',errors[:4])
+    print('max pitch / fall errors',max(pitch_errors,default=(0,0)),max(fall_errors,default=(0,0)))
+    assert accepted>=285, errors[:10]
+    assert max(pitch_errors)[0]<=4
+    assert max(fall_errors)[0]<=3
+
+
+def test_reviewers_hand_drawn_hip_returns_corrected_lines_and_note():
+    from app.geo import RoofFitRequest, fit_roof
+    outline=[(0,0),(17.85,0),(17.85,-18.63),(0,-18.63)]
+    top,bottom=(8.92,-8.02),(8.92,-10.61)
+    lines=[[outline[0],top],[outline[1],top],[outline[2],bottom],[outline[3],bottom],[top,bottom]]
+    result=fit_roof(RoofFitRequest(outline=[dict(x=x,y=y) for x,y in outline],lines=[[dict(x=x,y=y) for x,y in line] for line in lines],tilt_deg=20))
+    check_surface(outline,result['faces']); assert len(result['faces'])==4 and len(result['lines'])==5
+    assert 'Đã nắn nhẹ các nếp để các mặt khớp nhau' in result['notes']
+
+
+@pytest.mark.parametrize('lines',[[[(0,0),(4,6)],[(8,0),(4,6)],[(8,12),(4,6)],[(0,12),(4,6)],[(4,0),(4,6)]], [[(0,6),(8,6)],[(4,0),(4,12)]]])
+def test_nonsense_fold_stars_and_crossings_still_refused(lines):
+    with pytest.raises(ValueError): folds_to_faces(RECT,lines,tilt_deg=20)
+
+
+def test_nearby_fold_ends_join_corners_other_ends_and_segments():
+    lines=[[(.1,.1),(4.05,4.1)],[(7.9,.1),(4.1,4.05)],[(.1,11.9),(4,8)],[(7.9,11.9),(4,8)],[(4,4),(4,8)]]
+    check_surface(RECT,folds_to_faces(RECT,lines,tilt_deg=23))
+    from app.services.roof_fit import _snap_folds
+    snapped,cells=_snap_folds(Polygon(RECT),[[(0,6),(8,6)],[(4,0),(4,5.8)]])
+    assert snapped[1][1]==(4,6) and len(cells)==3
+
+
+def test_twelve_face_hand_drawn_solve_under_50ms():
+    import time
+    outline=BENT[3]; truth=fit_shape(outline,'hip',tilt_deg=23); lines=fold_fixture(outline,truth)
+    durations=[]
+    for seed in range(20):
+        start=time.perf_counter(); faces=folds_to_faces(outline,shake_lines(lines,seed),tilt_deg=23); durations.append(time.perf_counter()-start)
+        check_surface(outline,faces); assert len(faces)==12
+    print('12-face seconds median / max',np.median(durations),max(durations))
+    if max(durations)>=.05:
+        print('12-face samples',durations)
+        import cProfile, pstats
+        profile=cProfile.Profile(); profile.runcall(folds_to_faces,outline,shake_lines(lines,int(np.argmax(durations))),tilt_deg=23)
+        pstats.Stats(profile).sort_stats('cumulative').print_stats(20)
+    assert np.median(durations)<.05
+
+
+def test_excessive_junction_correction_names_the_fold():
+    outline=[(0,0),(18,0),(18,23),(0,23)]; a,b=(3,6),(15,17)
+    lines=[[outline[0],a],[outline[1],a],[outline[2],b],[outline[3],b],[a,b]]
+    with pytest.raises(ValueError,match='Nếp số'): folds_to_faces(outline,lines,tilt_deg=23)
+
+
+@pytest.mark.parametrize('tilt',[float('nan'),float('inf'),-1,61])
+def test_fold_pitch_is_validated_before_intersection(tilt):
+    with pytest.raises(ValueError,match='Độ dốc'): folds_to_faces(RECT,[[(0,6),(8,6)]],tilt_deg=tilt)
+
+
+def test_mid_edge_star_has_no_level_eaves():
+    centre=(4,6); lines=[[point,centre] for point in [(4,0),(8,6),(4,12),(0,6)]]
+    with pytest.raises(ValueError): folds_to_faces(RECT,lines,tilt_deg=23)
+
+
+@pytest.mark.parametrize('ring,accepted', [
+    ([(0,0),(14,0),(14,6),(6.5,6),(6.5,12),(0,12)], 19),
+    ([(0,0),(16,0),(16,6),(11,6),(11,12),(5.5,12),(5.5,6),(0,6)], 17),
+    ([(0,0),(18,0),(18,12),(12,12),(12,6),(6.5,6),(6.5,12),(0,12)], 19)])
+def test_short_hand_drawn_folds_survive_joining_on_winged_hips(ring, accepted):
+    import random
+    outline = [dict(x=x, y=y) for x, y in ring]
+    true = roof_fit.fit_shape(outline, 'l_or_t', None, 25, {'ends': 'hip'})
+    lines = roof_fit._shared_lines([Polygon([(p['x'], p['y']) for p in f['polygon']]) for f in true])
+    good = 0
+    for seed in range(20):
+        rng = random.Random(seed)
+        drawn = [[dict(x=p[0]+rng.uniform(-.1, .1), y=p[1]+rng.uniform(-.1, .1)) for p in line] for line in lines]
+        try: faces = roof_fit.folds_to_faces(outline, drawn, None, 25)
+        except ValueError: continue
+        good += len(faces) == len(true) and max(abs(f['tilt_deg']-25) for f in faces) < 3
+    assert good >= accepted
