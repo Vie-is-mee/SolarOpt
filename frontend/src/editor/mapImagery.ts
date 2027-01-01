@@ -28,6 +28,10 @@ async function get<T>(path:string,init?:RequestInit):Promise<T>{
  const r=await fetch(base+'/api/map/'+path,{credentials:'include',...init,headers:{'X-SolarOpt-Request':'1','Content-Type':'application/json'},signal:init?.signal??AbortSignal.timeout(30_000)}).catch(e=>{throw e instanceof TypeError?new Error(OFFLINE):e?.name==='TimeoutError'?new Error('Dịch vụ bản đồ trả lời quá lâu. Thử lại sau ít phút.'):e})
  if(!r.ok){let detail='';try{const d=await r.json();if(typeof d.detail==='string')detail=d.detail}catch{}const err=new Error(detail||`Dịch vụ bản đồ chưa phản hồi (${r.status}).`) as Error&{status?:number};err.status=r.status;throw err}
  return r.json()}
+/** Asks again while a sleeping server wakes up; null once every try has failed. */
+export async function loadWithRetry<T>(ask:()=>Promise<T>,waits:number[]=[2000,5000,10000],pause=(ms:number)=>new Promise<void>(done=>setTimeout(done,ms))):Promise<T|null>{
+ for(let i=0;;i++)try{return await ask()}catch{if(i>=waits.length)return null;await pause(waits[i])}
+}
 /** Works before the calculation server answers: the free satellite layer needs no key. */
 export const FALLBACK_MAP:MapConfig={keyed:false,geocoder:'photon',layers:[{id:'satellite',label:'Ảnh vệ tinh Esri',tiles:'https://services.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}?blankTile=false',maxzoom:19,attribution:'Esri, Maxar, Earthstar Geographics',dated:true}]}
 export const mapApi={
