@@ -1,5 +1,6 @@
 // Pure conversion between region-detection outputs (mapApi.read / mapApi.objects) and reviewable findings.
 // Nothing touches the drawing until the engineer accepts picked findings through applyFindings().
+import {PRESETS} from '../assets'
 import {footprint,polygonObstacle} from '../editorGeometry'
 import {insideRing,ringArea} from '../roofEdit'
 import type {Config,Obstacle,Point,RoofFace} from '../studioTypes'
@@ -10,7 +11,7 @@ import {besideRoof,lngLatToPct,pctToLngLat,readObjects,squareFrame,treeTop,unsur
 import type {Reading,FittedFace,RoofFitKind,RoofFitOptions} from './readPlace'
 
 export type FindingKind='roof'|'face'|'object'|'tree'|'house'
-export type Finding={fit_incomplete?:string;fit_options?:RoofFitOptions;fit_manual?:boolean;fit_lines?:LngLat[][];fit_tilt?:number;user_made?:boolean;roof_kind?:Reading['roof_kind'];face_count?:number;id:string;kind:FindingKind;label:string;ring:LngLat[];height_m:number|null;height_from:'model'|'shadow'|'map'|'guess';score:number;picked:boolean;tilt_deg?:number;downhill_deg?:number;diameter_m?:number;kind_guess?:string;/** Sides the picture shows poorly, as pairs of corners. */unsure?:[LngLat,LngLat][]}
+export type Finding={fit_incomplete?:string;fit_options?:RoofFitOptions;fit_manual?:boolean;fit_lines?:LngLat[][];fit_tilt?:number;user_made?:boolean;roof_kind?:Reading['roof_kind'];face_count?:number;id:string;kind:FindingKind;label:string;ring:LngLat[];height_m:number|null;height_from:'model'|'shadow'|'map'|'guess'|'user';shape_edited?:boolean;placeholder?:boolean;score:number;picked:boolean;tilt_deg?:number;downhill_deg?:number;diameter_m?:number;kind_guess?:string;/** Sides the picture shows poorly, as pairs of corners. */unsure?:[LngLat,LngLat][]}
 export type Wanted={roof:boolean;objects:boolean;trees:boolean;houses:boolean}
 
 const r1=(v:number)=>Math.round(v*10)/10
@@ -21,7 +22,15 @@ const score01=(v:number)=>Number.isFinite(v)?r2(clamp(v,0,1)):0
 
 const THING_LABELS:Record<string,string>={tank:'Bồn nước',ac:'Cục nóng máy lạnh',stair:'Tum thang',skylight:'Giếng trời',solar_heater:'Máy nước nóng mặt trời',box:'Vật trên mái',unknown:'Vật trên mái'}
 const THING_HEIGHTS:Record<string,number>={tank:1.5,ac:.7,stair:2.7,skylight:.4,solar_heater:1.4,box:1,unknown:1}
-const VALID_KINDS=new Set(['tank','tank_flat','ac','stair','skylight','solar_heater','hatch','parapet','vent_turbine','chimney','dish','lightning','cooling','sign','drying'])
+const VALID_KINDS=new Set<string>(PRESETS.filter(p=>p.group==='roof').map(p=>p.kind))
+
+export function findingHeight(raw:string):number|null{
+ if(!raw.trim())return null
+ const value=Number(raw.trim().replace(',','.'))
+ if(!Number.isFinite(value)||value<=0||value>20)throw new Error('Chiều cao phải lớn hơn 0 và không quá 20 m; để trống nếu chưa biết.')
+ return value
+}
+
 
 /** Approximates a circular crown on the ground as a closed LngLat ring. */
 export function circleRing(centre:LngLat,diameter_m:number,steps=16):LngLat[]{
@@ -292,7 +301,7 @@ export function applyFindings(config:Config,obstacles:Obstacle[],findings:Findin
   if(f.kind==='object'&&f.ring.length>=3){
    const pts=f.ring.map(p=>lngLatToFrame(nextConfig,p))
    const kind=f.kind_guess&&VALID_KINDS.has(f.kind_guess)?f.kind_guess:null
-   const h=f.height_m!=null&&f.height_m>0?r1(f.height_m):(THING_HEIGHTS[f.kind_guess||'']??1)
+   const h=f.height_m!=null&&f.height_m>0?(f.height_from==='user'?f.height_m:r1(f.height_m)):(THING_HEIGHTS[f.kind_guess||'']??1)
    const poly=polygonObstacle(pts)
    const roundTank=kind==='tank'&&poly.width_m!=null&&poly.depth_m!=null&&Math.abs(poly.width_m-poly.depth_m)/Math.max(poly.width_m,poly.depth_m)<.35
    const obs:Obstacle={
@@ -304,9 +313,9 @@ export function applyFindings(config:Config,obstacles:Obstacle[],findings:Findin
     source:'manual',
     confidence:score01(f.score),
     confirmed:false,
-    height_assumed:true,
+    height_assumed:f.height_from!=='user'||f.height_m==null,
     ...poly,
-    ...(roundTank?{shape:'ellipse' as const,points:[]}:{}),
+    ...(roundTank&&!f.shape_edited?{shape:'ellipse' as const,points:[]}:{}),
    } as Obstacle
    if(!nextObs.some(e=>sameObstacle(e,obs))){nextObs.push(obs);added++}
   }else if(f.kind==='tree'&&f.ring.length>=3){
@@ -334,4 +343,23 @@ export function fittedFindings(list:Finding[],roof:Finding,faces:FittedFace[],ki
  const origin=roof.ring[0],kindInfo={id:kind,label,sure:true},folds:LngLat[][]=[]
  for(let i=0;i<faces.length;i++)for(let j=0;j<i;j++)for(let k=0;k<faces[i].polygon.length;k++){const a=faces[i].polygon[k],b=faces[i].polygon[(k+1)%faces[i].polygon.length],near=(p:Point,q:Point)=>Math.hypot(p.x-q.x,p.y-q.y)<1e-5;if(faces[j].polygon.some((p,n)=>near(p,b)&&near(faces[j].polygon[(n+1)%faces[j].polygon.length],a)))folds.push([fromEN(origin,a),fromEN(origin,b)])}
  return [...list.filter(f=>f.kind!=='face').map(f=>f.id===roof.id?{...f,roof_kind:kindInfo,face_count:faces.length,fit_lines:folds}:f),...faces.map((f,i)=>({id:'fit-'+i,kind:'face' as const,label:'Mặt mái '+(i+1),ring:f.polygon.map(p=>fromEN(origin,p)),height_m:(roof.height_m??0)+f.height_above_eave_m,height_from:'guess' as const,score:1,picked:true,tilt_deg:f.tilt_deg,downhill_deg:f.downhill_deg,user_made:true}))]
+}
+
+/** Dragging one corner of a right-angled box resizes it about the opposite corner; null for any other shape. */
+export function stretchedBox(ring:Point[],index:number,to:Point):Point[]|null{
+ if(ring.length!==4)return null
+ const at=(i:number)=>ring[(index+i)%4],far=at(2),axis=(q:Point)=>{const l=Math.hypot(q.x-far.x,q.y-far.y);return {x:(q.x-far.x)/l,y:(q.y-far.y)/l}},u=axis(at(1)),v=axis(at(3))
+ if(!(Math.abs(u.x*v.x+u.y*v.y)<.02)||Math.hypot(at(0).x+far.x-at(1).x-at(3).x,at(0).y+far.y-at(1).y-at(3).y)>.02)return null
+ const reach=(w:Point)=>Math.max(.1,(to.x-far.x)*w.x+(to.y-far.y)*w.y),a=reach(u),b=reach(v),out=[...ring]
+ out[index]={x:far.x+u.x*a+v.x*b,y:far.y+u.y*a+v.y*b};out[(index+1)%4]={x:far.x+u.x*a,y:far.y+u.y*a};out[(index+3)%4]={x:far.x+v.x*b,y:far.y+v.y*b}
+ return out
+}
+
+export function findingObjectAt(list:Finding[],point:LngLat):Finding|undefined{return list.find(f=>f.kind==='object'&&ringContains(f.ring,point))}
+
+export function placeholderFinding(point:LngLat,roof:LngLat[]):Finding{
+ let angle=0,longest=0
+ roof.forEach((p,i)=>{const q=toEN(p,roof[(i+1)%roof.length]),length=Math.hypot(q.x,q.y);if(length>longest){longest=length;angle=Math.atan2(q.y,q.x)}})
+ const c=Math.cos(angle),s=Math.sin(angle),ring=([[-.5,-.5],[.5,-.5],[.5,.5],[-.5,.5]] as const).map(([x,y])=>fromEN(point,{x:x*c-y*s,y:x*s+y*c}))
+ return {id:'missed-'+crypto.randomUUID(),kind:'object',label:'Vật cần chỉnh',ring,height_m:null,height_from:'guess',score:0,picked:true,placeholder:true,shape_edited:true}
 }

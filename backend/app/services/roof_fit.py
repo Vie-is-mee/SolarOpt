@@ -186,49 +186,79 @@ def _hip(poly, slope):
 
 
 def _crossed_gable(poly, slope):
+    from itertools import combinations
     from shapely.affinity import rotate
+    error = 'Mái giao chữ A cần biên chữ L hoặc T gồm hai hình chữ nhật. Chưa ghép được 3–4 nhánh: '
     coords = list(poly.exterior.coords)
     p,q = max(zip(coords, coords[1:]), key=lambda pq: math.dist(*pq))
     angle = math.degrees(math.atan2(q[1]-p[1], q[0]-p[0]))
     local = rotate(poly, -angle, origin=(0,0))
-    xs = sorted({round(x,7) for x,y in local.exterior.coords}); ys = sorted({round(y,7) for x,y in local.exterior.coords})
-    if len(xs)>4 or len(ys)>4: raise ValueError('Mái giao chữ A cần biên chữ L hoặc T gồm hai hình chữ nhật.')
+    points = np.asarray(local.exterior.coords)
+    edges = np.diff(points, axis=0)
+    if np.any(np.min(np.abs(edges),axis=1) > np.linalg.norm(edges,axis=1)*math.sin(math.radians(3))+1e-8):
+        raise ValueError(error+'có cạnh lệch quá 3 độ so với hai hướng vuông góc.')
+    xs = sorted({round(x,7) for x,y in points}); ys = sorted({round(y,7) for x,y in points})
     rectangles = []
     for i,x in enumerate(xs):
         for xx in xs[i+1:]:
             for j,y in enumerate(ys):
                 for yy in ys[j+1:]:
                     rect = box(x,y,xx,yy)
-                    if rect.difference(local).area < poly.area*1e-8: rectangles.append(rect)
-    pairs = [(a,b) for i,a in enumerate(rectangles) for b in rectangles[:i] if a.union(b).symmetric_difference(local).area < poly.area*1e-7]
-    if not pairs: raise ValueError('Mái giao chữ A cần biên chữ L hoặc T gồm hai hình chữ nhật.')
-    a,b = max(pairs, key=lambda pair: pair[0].area+pair[1].area)
-    if a.covers(b) or b.covers(a): raise ValueError('Mái giao chữ A cần hai nhánh mái chữ L hoặc T.')
-    a,b = sorted((a,b), key=lambda r: (min(r.bounds[2]-r.bounds[0],r.bounds[3]-r.bounds[1]),r.area), reverse=True)
-    x0,y0,x1,y1=b.bounds; ax0,ay0,ax1,ay1=a.bounds
-    # The narrower branch ends at the main ridge, where its gable is covered.
-    if x1-x0>y1-y0:
-        if x1>ax1+1e-6: x0=max(x0,(ax0+ax1)/2)
-        elif x0<ax0-1e-6: x1=min(x1,(ax0+ax1)/2)
-    else:
-        if y1>ay1+1e-6: y0=max(y0,(ay0+ay1)/2)
-        elif y0<ay0-1e-6: y1=min(y1,(ay0+ay1)/2)
-    b=box(x0,y0,x1,y1)
-    roofs = []
-    for rect in (a,b):
-        x0,y0,x1,y1=rect.bounds
-        planes=[(0.,slope,-y0*slope),(0.,-slope,y1*slope)] if x1-x0>y1-y0 else [(slope,0.,-x0*slope),(-slope,0.,x1*slope)]
-        roofs.append([(_clip(rect,a-u,b-v,c-w),a,b,c) for (a,b,c),(u,v,w) in [planes,planes[::-1]]])
+                    if rect.area > .01 and rect.difference(local).area < poly.area*1e-8:
+                        rectangles.append(rect)
+    # Maximal rectangles describe wings; grid cells would invent short ridges at every step.
+    maximal = []
+    for rect in sorted(rectangles,key=lambda r:-r.area):
+        x0,y0,x1,y1 = rect.bounds
+        if not any(a<=x0+1e-7 and b<=y0+1e-7 and c>=x1-1e-7 and d>=y1-1e-7 for a,b,c,d in (r.bounds for r in maximal)):
+            maximal.append(rect)
+    selected = None
+    for count in range(2,5):
+        covers = [group for group in combinations(maximal,count) if unary_union(group).symmetric_difference(local).area < poly.area*1e-7]
+        if covers:
+            selected = max(covers,key=lambda group:sum(r.area for r in group)); break
+    if selected is None:
+        raise ValueError(error+'biên không tách được thành 2–4 hình chữ nhật, hoặc các cạnh chưa thẳng hàng.')
+    ordered = sorted(selected,key=lambda r:(min(r.bounds[2]-r.bounds[0],r.bounds[3]-r.bounds[1]),r.area,r.bounds),reverse=True)
+    domains = []
+    for i,rect in enumerate(ordered):
+        x0,y0,x1,y1 = rect.bounds
+        horizontal = x1-x0 > y1-y0
+        for main in ordered[:i]:
+            ax0,ay0,ax1,ay1 = main.bounds
+            if horizontal == (ax1-ax0 > ay1-ay0) or rect.intersection(main).area < 1e-8:
+                continue
+            # A smaller wing stops at the main ridge; it cannot open a new gable across the far eave.
+            if horizontal:
+                if x1>ax1+1e-6 and x0>=ax0-1e-6: x0=max(x0,(ax0+ax1)/2)
+                elif x0<ax0-1e-6 and x1<=ax1+1e-6: x1=min(x1,(ax0+ax1)/2)
+            else:
+                if y1>ay1+1e-6 and y0>=ay0-1e-6: y0=max(y0,(ay0+ay1)/2)
+                elif y0<ay0-1e-6 and y1<=ay1+1e-6: y1=min(y1,(ay0+ay1)/2)
+        if x1<=x0 or y1<=y0:
+            raise ValueError(error+'một nhánh bị hai nóc chính chặn hết.')
+        region = box(x0,y0,x1,y1)
+        planes = [(0.,slope,-y0*slope),(0.,-slope,y1*slope)] if horizontal else [(slope,0.,-x0*slope),(-slope,0.,x1*slope)]
+        for (a,b,c),(u,v,w) in (planes,planes[::-1]):
+            domains.append((_clip(region,a-u,b-v,c-w),a,b,c))
+    grouped = {}
+    for region,a,b,c in domains:
+        grouped.setdefault((a,b,c),[]).append(region)
+    domains = [(unary_union(regions),*plane) for plane,regions in grouped.items()]
     pieces = []
-    for i, roof in enumerate(roofs):
-        for region, a,b,c in roof:
-            for other,u,v,w in roofs[1-i]:
-                overlap = region.intersection(other)
-                region = region.difference(overlap).union(_clip(overlap,u-a,v-b,w-c)) if not overlap.is_empty else region
-            pieces.extend((p,a,b,c) for p in _parts(region))
+    for i,(region,a,b,c) in enumerate(domains):
+        for j,(other,u,v,w) in enumerate(domains):
+            if i==j or region.is_empty: continue
+            overlap = region.intersection(other)
+            if not overlap.is_empty:
+                region = region.difference(overlap).union(_clip(overlap,u-a,v-b,w-c))
+        pieces.extend((p,a,b,c) for p in _parts(region))
     radians=math.radians(angle); co,si=math.cos(radians),math.sin(radians)
     pieces=[(rotate(q,angle,origin=(0,0)),co*a-si*b,si*a+co*b,c) for p,a,b,c in pieces for q in _parts(set_precision(p,1e-8))]
-    if not _surface_ok(poly, pieces): raise ValueError('Hai nhánh chữ A chưa tạo được mái liên tục trên biên này.')
+    if any(p.area < .01-1e-8 for p,*_ in pieces):
+        raise ValueError(error+'giao nhánh tạo mặt mái nhỏ hơn 0,01 m².')
+    if not _surface_ok(poly,pieces):
+        raise ValueError(error+'giao nhánh không liên tục hoặc không phủ kín biên mái.')
     return pieces
 
 def fit_shape(outline, kind, ridge_deg=None, tilt_deg=None, params=None):
@@ -242,7 +272,7 @@ def fit_shape(outline, kind, ridge_deg=None, tilt_deg=None, params=None):
         ends = params.get('ends','hip')
         if ends not in ('hip','gable'): raise ValueError('Đầu mái cần là hip hoặc gable.')
         pieces = _crossed_gable(poly,slope) if kind=='l_or_t' and ends=='gable' else _hip(poly,slope)
-        return _faces(pieces,'assumed')
+        return _faces(pieces,'assumed',precision=1e-8 if ends=='gable' else 1e-6)
     rect=list(poly.minimum_rotated_rectangle.exterior.coords)
     p,q=max(zip(rect,rect[1:]),key=lambda pq:math.dist(*pq))
     angle=math.atan2(q[1]-p[1],q[0]-p[0]) if ridge_deg is None else math.radians(float(ridge_deg))

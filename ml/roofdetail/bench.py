@@ -299,14 +299,8 @@ def _split(method, outline, points, vectors, extra):
         if method == 'old':
             old = split_planes(part, points[keep], vectors[keep])
             planes = [(p, None if k is None else DIRECTIONS[k], t, z) for (p, k, t), z in zip(old, seat_planes(old))]
-        elif method == 'choice':
-            from app.services.roof_choice import choose_roof
-            planes=choose_roof(part,points[keep],vectors[keep],extra.get('roof',np.ones(len(points)))[keep],extra.get('height',np.full(len(points),np.nan))[keep])['faces']
         elif 'roof' in extra:
             planes = split_sense(part, points[keep], vectors[keep], extra['roof'][keep], extra['height'][keep])
-            if method == 'tidy':
-                from app.services.roof_planes import tidy_sense
-                planes = tidy_sense(part,planes,points[keep],vectors[keep],extra['roof'][keep])
         else:
             kwargs = {k: a[keep] for k, a in extra.items() if method != 'no_height' or k != 'height'}
             planes = split_roof(part, points[keep], vectors[keep], **kwargs)
@@ -624,68 +618,15 @@ def profile_roof(path, model):
     return report
 
 
-def choice_audit(cache, out, data_root='lab/dev'):
-    """Frozen Dutch dev cache: tune on one city, report only the other, then swap."""
-    import tracemalloc
-    from shapely import wkt
-    from app.services.roof_choice import candidates, rank, choose_roof
-    records=[]; durations=[]; files=sorted(Path(cache).glob('*.npz'))
-    for path in files:
-        area=path.stem.rsplit('_',1)[0]
-        if area not in ('delft-0','delft-1','eindhoven-0','eindhoven-1') or not (Path(data_root)/area/'planes.json').is_file():
-            raise ValueError('Choice tuning is restricted to the four lab/dev areas.')
-        with np.load(path,allow_pickle=False) as d:
-            outline=wkt.loads(str(d['outline'])); points=d['points']; maps=d['maps']; vectors=maps[:,4:6]*(1,-1)
-            truth=[]
-            for poly,vector in zip(d['polys'],d['slopes']):
-                tan=float(np.linalg.norm(vector)); truth.append((wkt.loads(str(poly)),vector/tan if tan else None,tan,0.))
-            start=time.perf_counter(); pool=candidates(outline,points,vectors,maps[:,0],maps[:,6]); durations.append(time.perf_counter()-start)
-            if not pool: raise RuntimeError('No candidate for '+path.name)
-            records.append(dict(area=area,city=area.split('-')[0],house=str(d['house']),group=str(d['group']),cache=path.name,pool=pool,truth=truth,metrics={}))
-        if len(records)%20==0: print('choice cache',len(records),'roofs',flush=True)
-    if {r['city'] for r in records}!={'delft','eindhoven'}: raise RuntimeError('Both fixed cities are required.')
-    def measured(r,choice):
-        key=next(i for i,c in enumerate(r['pool']) if c is choice)
-        if key not in r['metrics']: r['metrics'][key]=score_planes(r['truth'],choice['faces'])
-        return dict(r['metrics'][key],house=r['house'],group=r['group'],area=r['area'])
-    def evaluate(rows,prices=None):
-        return _pack([measured(r,r['pool'][0] if prices is None else rank(r['pool'],prices)[0]) for r in rows])
-    folds=[]; worst=[]
-    grid=[(p,q) for p in (0.,.002,.005,.01,.02,.04,.08) for q in (0.,.001,.003,.01)]
-    for city in ('delft','eindhoven'):
-        train=[r for r in records if r['city']==city]; test=[r for r in records if r['city']!=city]
-        baseline=evaluate(train)['total']; fitted=[]
-        for prices in grid:
-            total=evaluate(train,prices)['total']
-            safe=total['f1']>=baseline['f1'] and total['area_right_pct']>=baseline['area_right_pct']
-            fitted.append(((safe,total['exact_count_share'],total['f1'],total['area_right_pct'],-sum(prices)),prices,total))
-        _,prices,training=max(fitted,key=lambda item:item[0])
-        free=evaluate(test); chosen=evaluate(test,prices); a,b=free['total'],chosen['total']
-        accepted=b['f1']>=a['f1'] and b['area_right_pct']>=a['area_right_pct'] and b['exact_count_share']>=a['exact_count_share']+.05-1e-12
-        folds.append(dict(train=city,test=test[0]['city'],prices=list(prices),training=training,free=free,choice=chosen,accepted=accepted))
-        for r,old,new in zip(test,free['houses'],chosen['houses']):
-            worst.append(dict(area=r['area'],house=r['house'],cache=r['cache'],group=r['group'],free_f1=old['f1'],choice_f1=new['f1'],free_area=old['area_right_pct'],choice_area=new['area_right_pct'],true=new['true'],predicted=new['predicted'],regression=new['f1']-old['f1']+(new['area_right_pct']-old['area_right_pct'])/100))
-    # Python allocations are measured separately so tracing does not contaminate timings.
-    with np.load(files[0],allow_pickle=False) as d:
-        tracemalloc.start()
-        choose_roof(wkt.loads(str(d['outline'])),d['points'],d['maps'][:,4:6]*(1,-1),d['maps'][:,0],d['maps'][:,6])
-        _,peak=tracemalloc.get_traced_memory(); tracemalloc.stop()
-    report=dict(region='Netherlands dev only; not measured accuracy in Vietnam',seed=SEED,protocol='Frozen var/axis cache from lab/dev, 40 fixed houses per area; old RoofSense half-turn averaged maps. City-disjoint pricing in both directions. Free split is unchanged.',houses=len(records),folds=folds,worst=sorted(worst,key=lambda r:(r['regression'],r['choice_f1'],r['choice_area']))[:10],seconds=dict(median=float(np.median(durations)),p95=float(np.percentile(durations,95)),maximum=max(durations)),python_peak_mib=peak/2**20,accepted=all(f['accepted'] for f in folds) and max(durations)<.5)
-    destination=Path(out)/'roof_choice.json'; destination.parent.mkdir(parents=True,exist_ok=True)
-    destination.write_text(json.dumps(report,ensure_ascii=False,indent=2,allow_nan=False),encoding='utf-8')
-    for f in folds: print(f['train'],'->',f['test'],'prices',f['prices'],'free',f['free']['total'],'choice',f['choice']['total'],'accepted',f['accepted'],flush=True)
-    print('choice report',destination,'seconds',report['seconds'],'peak Python MiB',report['python_peak_mib'],'accepted',report['accepted'],flush=True)
-    return report
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--choice-cache', help='City-disjoint clean-shape audit on frozen lab/dev caches')
     parser.add_argument('--object-cache', help='Audit cached *_object.npz development roofs only')
     parser.add_argument('--review-labels', default='var/review/labels.json')
     parser.add_argument('--profile-roof')
     parser.add_argument('--object-model', default='var/model/roofdetail.onnx')
-    parser.add_argument('--planes', choices=('old', 'new', 'choice', 'tidy'), default='new')
+    parser.add_argument('--planes', choices=('old', 'new'), default='new')
     parser.add_argument('--slopes', default='laser')
     parser.add_argument('--objects', default='contrast')
     parser.add_argument('--data', default='lab/dev')
@@ -696,8 +637,6 @@ def main():
     parser.add_argument('--all', action='store_true')
     args = parser.parse_args()
     cv2.setNumThreads(1)
-    if args.choice_cache:
-        return choice_audit(args.choice_cache,args.out,args.data)
     if args.profile_roof:
         return profile_roof(args.profile_roof, args.object_model)
     if args.object_cache:

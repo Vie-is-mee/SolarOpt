@@ -1,7 +1,7 @@
 // The flat drawing laid over the map: roof, objects, panels, shadows and every editing gesture.
 // Geometry stays in drawing metres; `view` (measured from the map) turns metres into pixels.
 import type {QuickShadow} from './sunTimeline'
-import {looseFoldEnds} from './detect'
+import {stretchedBox,looseFoldEnds} from './detect'
 import {createContext,useContext,memo,useEffect,useMemo,useRef,useState,type CSSProperties} from 'react'
 import type {Config,Design,Obstacle,Point,Scene} from '../studioTypes'
 import {footprint,outerRoof,pathOf,polygonObstacle} from '../editorGeometry'
@@ -23,11 +23,11 @@ type SelectedNode={kind:'roof'|'face'|'opening'|'finding';index:number;id?:strin
 const FINDING_ORDER:Record<FindingKind,number>={house:0,roof:1,face:2,tree:3,object:4}
 export type StageProps={quick?:QuickShadow[]|null;active?:boolean;map:GeoMap;config:Config;obstacles:Obstacle[];scene:Scene|null;design:Design|null;stale:boolean;selected:string|null;tool:Tool;layers:Layers;hasRoof:boolean
  heat:string|null;editable:boolean;panelsEditable:boolean;photo:string|null;buildings:Building[];pin:LngLat|null;slots:Slot[];highlight:string[];clock:{date:string;hour:number}
- drawingFindingFold?:boolean;onFindingFoldDone?:()=>void;onFindingLines?:(lines:LngLat[][])=>void;findings?:Finding[];/** The result whose corners are being adjusted before it enters the drawing. */editFinding?:string|null;/** Sides the picture does not show clearly. */unsure?:[LngLat,LngLat][];onFindingRing?:(id:string,ring:LngLat[])=>void;scanRegion?:LngLat[]|null
- onSelect:(id:string|null)=>void;onTool:(t:Tool)=>void;onNotice:(t:string)=>void;onBuilding:(b:Building)=>void;onBox:(ring:LngLat[])=>void;onPick:(p:LngLat)=>void;onDetect:(ring:LngLat[])=>void;onToggleFinding?:(id:string)=>void;onDropRoof:()=>void;onDropShape:(which:string)=>void;onRoof:(ring:Point[])=>void;onEdge:(index:number,length:number)=>void
+ addingFindingObject?:boolean;onAddFindingObject?:(point:LngLat)=>void;onCancelFindingObject?:()=>void;drawingFindingFold?:boolean;onFindingFoldDone?:()=>void;onFindingLines?:(lines:LngLat[][])=>void;findings?:Finding[];/** The result whose corners are being adjusted before it enters the drawing. */editFinding?:string|null;/** Sides the picture does not show clearly. */unsure?:[LngLat,LngLat][];onFindingRing?:(id:string,ring:LngLat[])=>void;scanRegion?:LngLat[]|null
+ onSelect:(id:string|null)=>void;onTool:(t:Tool)=>void;onNotice:(t:string)=>void;onBuilding:(b:Building)=>void;onBox:(ring:LngLat[])=>void;onPick:(p:LngLat)=>void;onDetect:(ring:LngLat[])=>void;onToggleFinding?:(id:string)=>void;onEditFinding?:(id:string)=>void;onDropRoof:()=>void;onDropShape:(which:string)=>void;onRoof:(ring:Point[])=>void;onEdge:(index:number,length:number)=>void
  onGeometry:(p:Partial<Config>)=>void;onAddPolygon:(p:Point[])=>void;onPlace:(p:Preset,at:Point,size?:number)=>void;onPatch:(id:string,p:Partial<Obstacle>)=>void;onMoveMany:(m:Move[])=>void;onDeleteMany:(ids:string[])=>void;onPaste:(o:Obstacle[],n:number)=>string[]
  onEditStart:()=>void;onEditEnd:()=>void;onPanelsMove:(m:Move[])=>void;onPanelsDelete:(ids:string[])=>void;onAddPanel:(s:Slot)=>void;onMoveHouse:(dx:number,dy:number,turn:number)=>void}
-type Drag={kind:'fold'|'finding'|'object'|'many'|'resize'|'rotate'|'vertex'|'roof'|'face'|'opening'|'panel'|'box'|'detect-box'|'detect-free'|'house'|'house-turn'|'place'|'stroke'|'marquee';start:Point;at:Point;screen:Point;moved:boolean;object?:Obstacle;index:number;id:string;points?:Point[];screenPoints?:Point[];hole?:number;added?:boolean;originals?:Move[]}
+type Drag={kind:'fold'|'finding-move'|'finding'|'object'|'many'|'resize'|'rotate'|'vertex'|'roof'|'face'|'opening'|'panel'|'box'|'detect-box'|'detect-free'|'house'|'house-turn'|'place'|'stroke'|'marquee';start:Point;at:Point;screen:Point;moved:boolean;object?:Obstacle;index:number;id:string;points?:Point[];screenPoints?:Point[];hole?:number;added?:boolean;originals?:Move[]}
 const cm=(v:number)=>Math.round(v*100)/100
 const metres=(v:number)=>v.toLocaleString('vi-VN',{minimumFractionDigits:2,maximumFractionDigits:2})
 const line=(p:Point[])=>p.map(v=>`${v.x},${v.y}`).join(' ')
@@ -78,7 +78,7 @@ export const StageEditor=memo(function StageEditor(props:StageProps){
  const drag=useRef<Drag|null>(null),size=map.getContainer()
  const foldRoof=findings?.find(f=>f.kind==='roof'),folds=foldDraft??foldRoof?.fit_lines??[],looseEnds=looseFoldEnds(foldRoof?.ring??[],folds)
  // A corner of the outline keeps its own handle; elsewhere the fold end comes first.
- const near=(a:Point,b:Point)=>Math.hypot(a.x-b.x,a.y-b.y)<12,onCorner=(p:Point)=>!!foldRoof?.ring.some(q=>near(map.project(q),p))
+ const near=(a:Point,b:Point)=>Math.hypot(a.x-b.x,a.y-b.y)<12,onCorner=(p:Point)=>props.editFinding===foldRoof?.id&&!!foldRoof?.ring.some(q=>near(map.project(q),p))
  // Shared ends move together; incident folds cannot snap a dragged end back onto itself.
  function snappedFold(point:LngLat,old?:LngLat){const screen=map.project(point),roof=live.current.findings?.find(f=>f.kind==='roof');let best=12,found=false
   const moving=(p:LngLat)=>{if(!old)return false;const d=toEN(old,p);return Math.hypot(d.x,d.y)<.03}
@@ -100,10 +100,10 @@ export const StageEditor=memo(function StageEditor(props:StageProps){
  const shaped=useMemo(()=>draft?{...config,...draft}:config,[config,draft]),roof=useMemo(()=>outerRoof(shaped),[shaped]),faces=shaped.roof_faces||[],holes=shaped.roof_openings||[],px=scaleOf(view)
  const picked=useMemo(()=>multi.length>1?multi:selected&&obstacles.some(o=>o.id===selected)?[selected]:[],[multi,selected,obstacles])
  const sortedFindings=useMemo(()=>findings?[...findings].sort((a,b)=>FINDING_ORDER[a.kind]-FINDING_ORDER[b.kind]):[],[findings])
- const drawing=['roof','face','opening','object'].includes(tool),catching=!!props.drawingFindingFold||drawing||tool==='box'||tool.startsWith('pick')||tool==='detect'||tool==='measure'||tool==='move-house'||tool.startsWith('place:')
+ const drawing=['roof','face','opening','object'].includes(tool),catching=!!props.addingFindingObject||!!props.drawingFindingFold||drawing||tool==='box'||tool.startsWith('pick')||tool==='detect'||tool==='measure'||tool==='move-house'||tool.startsWith('place:')
  useEffect(()=>{if(drag.current?.moved&&(drag.current.object||drag.current.kind==='many'))live.current.onEditEnd();setPoints([]);setHover(null);setStroke(null);setGesture(null);setDetectBox(null);setDetectStroke(null);setFoldDraft(null);setEdge(null);drag.current=null},[tool])
  useEffect(()=>{setNode(null);setEdge(null);if(!selected||!multi.includes(selected))setMulti([])},[selected])
- useEffect(()=>{if(tool!=='select')live.current.onFindingFoldDone?.()},[tool])
+ useEffect(()=>{if(tool!=='select'){live.current.onFindingFoldDone?.();live.current.onCancelFindingObject?.()}},[tool])
  const S=(p:Point)=>apply(view,p)
  const cursor=(e:{clientX:number;clientY:number}):Point=>{const r=svg.current!.getBoundingClientRect();return invert(viewRef.current,{x:e.clientX-r.left,y:e.clientY-r.top})}
  /** Straight walls: near a multiple of 90° to the previous edge (or the house) the new edge snaps to it. */
@@ -122,6 +122,7 @@ export const StageEditor=memo(function StageEditor(props:StageProps){
 
  function down(e:React.PointerEvent<SVGSVGElement>){const P=live.current;if(e.button!==0||drag.current)return
   const p=cursor(e),target=e.target as Element,screen={x:e.clientX,y:e.clientY},begin=(d:Partial<Drag>&{kind:Drag['kind']})=>{drag.current={start:p,at:p,screen,moved:false,index:-1,id:'',...d}}
+  if(P.addingFindingObject){P.onAddFindingObject?.(frameToLngLat(P.config,p));return}
   if(P.drawingFindingFold){const point=snappedFold(frameToLngLat(P.config,p));setFoldCursor(point);foldPoint(point);return}
    if(tool==='detect'){const r=svg.current!.getBoundingClientRect(),sp={x:e.clientX-r.left,y:e.clientY-r.top}
    if(e.altKey){begin({kind:'detect-free',screenPoints:[sp]});setDetectStroke([sp])}
@@ -142,7 +143,7 @@ export const StageEditor=memo(function StageEditor(props:StageProps){
    else if(o)begin({kind,index,id:o.id,object:structuredClone(o),points:footprint(o)})
    return}
   const hit=target.closest<SVGElement>('[data-hit]')?.dataset.hit
-  if(hit?.startsWith('finding:')){P.onToggleFinding?.(hit.slice(8));return}
+  if(hit?.startsWith('finding:')){const f=P.findings?.find(v=>v.id===hit.slice(8));if(f?.kind==='object'){P.onEditFinding?.(f.id);begin({kind:'finding-move',id:f.id,points:f.ring.map(q=>lngLatToFrame(P.config,q))})}else P.onToggleFinding?.(hit.slice(8));return}
   if(hit?.startsWith('slot:')){P.onAddPanel(P.slots[Number(hit.slice(5))]);return}
   if(hit?.startsWith('building:')){const b=P.buildings.find(v=>v.id===hit.slice(9));if(b)P.onBuilding(b);return}
   if(hit?.startsWith('panel:')){const id=hit.slice(6);if(tool==='panel'){P.onPanelsDelete([id]);return}P.onSelect(hit);const q=P.panelsEditable&&P.design?.panels.find(v=>v.id===id);if(q)begin({kind:'panel',id,originals:[{id,x:q.x,y:q.y}]});return}
@@ -165,8 +166,9 @@ export const StageEditor=memo(function StageEditor(props:StageProps){
    else if(d.kind==='house-turn'){const c={x:P.config.roof_width_m/2,y:P.config.roof_height_m/2};setHouse({dx:0,dy:0,turn:Math.round((Math.atan2(p.x-c.x,p.y-c.y)-Math.atan2(d.start.x-c.x,d.start.y-c.y))*1800/Math.PI)/10})}
    else if(d.kind==='panel')setPanelDraft({id:d.id,x:cm(d.originals![0].x+dx),y:cm(d.originals![0].y+dy)})
    else if(d.kind==='many')P.onMoveMany(d.originals!.map(v=>({id:v.id,x:cm(v.x+dx),y:cm(v.y+dy)})))
-   else if(d.kind==='fold'){const roof=P.findings?.find(f=>f.kind==='roof'),old=frameToLngLat(P.config,d.points![d.hole!]);setFoldDraft(movedFolds(roof?.fit_lines??[],old,frameToLngLat(P.config,p)))}
-    else if(d.kind==='finding'){const n=d.points!.length,q=alignCorner({x:p.x,y:p.y},d.points![(d.index+n-1)%n],d.points![(d.index+1)%n],e.shiftKey?0:5/scaleOf(viewRef.current));d.points=d.points!.map((v,i)=>i===d.index?q:v);setFindingDraft({id:d.id,ring:d.points.map(v=>frameToLngLat(P.config,v))})}
+   else if(d.kind==='finding-move')setFindingDraft({id:d.id,ring:d.points!.map(q=>frameToLngLat(P.config,{x:q.x+dx,y:q.y+dy}))})
+    else if(d.kind==='fold'){const roof=P.findings?.find(f=>f.kind==='roof'),old=frameToLngLat(P.config,d.points![d.hole!]);setFoldDraft(movedFolds(roof?.fit_lines??[],old,frameToLngLat(P.config,p)))}
+    else if(d.kind==='finding'){const n=d.points!.length,thing=P.findings?.find(f=>f.id===d.id)?.kind==='object',box=thing&&!e.shiftKey?stretchedBox(d.points!,d.index,p):null,q=alignCorner({x:p.x,y:p.y},d.points![(d.index+n-1)%n],d.points![(d.index+1)%n],e.shiftKey?0:5/scaleOf(viewRef.current));d.points=box??d.points!.map((v,i)=>i===d.index?q:v);setFindingDraft({id:d.id,ring:d.points.map(v=>frameToLngLat(P.config,v))})}
    else if(d.kind==='roof'||d.kind==='face'||d.kind==='opening'){let q={x:cm(p.x),y:cm(p.y)}
     if(d.kind!=='roof')q={x:Math.max(0,Math.min(P.config.roof_width_m,q.x)),y:Math.max(0,Math.min(P.config.roof_height_m,q.y))}
     const n=d.points!.length,list=d.points!.map((v,i)=>i===d.index?alignCorner(q,d.points![(i+n-1)%n],d.points![(i+1)%n],e.shiftKey?0:5/scaleOf(viewRef.current)):v)
@@ -206,7 +208,8 @@ export const StageEditor=memo(function StageEditor(props:StageProps){
    if(d.kind==='house'||d.kind==='house-turn'){setHouse(null);if(d.moved){const c={x:P.config.roof_width_m/2,y:P.config.roof_height_m/2};if(d.kind==='house')P.onMoveHouse(p.x-d.start.x,p.y-d.start.y,0);else P.onMoveHouse(0,0,Math.round((Math.atan2(p.x-c.x,p.y-c.y)-Math.atan2(d.start.x-c.x,d.start.y-c.y))*1800/Math.PI)/10)}return}
    if(d.kind==='panel'){setPanelDraft(null);if(d.moved)P.onPanelsMove([{id:d.id,x:cm(d.originals![0].x+p.x-d.start.x),y:cm(d.originals![0].y+p.y-d.start.y)}]);return}
     if(d.kind==='fold'){const roof=P.findings?.find(f=>f.kind==='roof');if(e.type!=='pointercancel'&&d.moved&&roof)P.onFindingLines?.(movedFolds(roof.fit_lines??[],frameToLngLat(P.config,d.points![d.hole!]),frameToLngLat(P.config,p)));setFoldDraft(null);return}
-    if(d.kind==='finding'){setFindingDraft(null);if(e.type==='pointercancel'||!d.moved&&!d.added)return;if(!ringIsSimple(d.points!)){P.onNotice('Hai cạnh bị cắt nhau. Node trở về chỗ cũ.');return}P.onFindingRing?.(d.id,d.points!.map(v=>frameToLngLat(P.config,v)));return}
+    if(d.kind==='finding-move'){setFindingDraft(null);if(e.type!=='pointercancel'&&d.moved)P.onFindingRing?.(d.id,d.points!.map(q=>frameToLngLat(P.config,{x:q.x+p.x-d.start.x,y:q.y+p.y-d.start.y})));return}
+     if(d.kind==='finding'){setFindingDraft(null);if(e.type==='pointercancel'||!d.moved&&!d.added)return;if(!ringIsSimple(d.points!)){P.onNotice('Hai cạnh bị cắt nhau. Node trở về chỗ cũ.');return}P.onFindingRing?.(d.id,d.points!.map(v=>frameToLngLat(P.config,v)));return}
    setDraft(null)
    if(d.moved){if(d.kind==='roof')P.onRoof(d.points!);else if(d.kind==='face')P.onGeometry({roof_faces:P.config.roof_faces.map(f=>f.id===d.id?{...f,polygon:d.points!}:f)});else if(d.kind==='opening')P.onGeometry({roof_openings:P.config.roof_openings.map((h,i)=>i===d.hole?d.points!:h)})}
    if(d.moved&&!['roof','face','opening'].includes(d.kind))P.onEditEnd()}
@@ -237,6 +240,7 @@ export const StageEditor=memo(function StageEditor(props:StageProps){
   }}
  useEffect(()=>{const key=(e:KeyboardEvent)=>{const t=e.target as HTMLElement;if(['INPUT','TEXTAREA','SELECT'].includes(t.tagName)||t.isContentEditable||document.querySelector('[aria-modal=true]'))return
   const P=live.current,k=e.key,low=k.toLowerCase(),mod=e.ctrlKey||e.metaKey,done=()=>{e.preventDefault();e.stopImmediatePropagation()}
+   if(P.addingFindingObject&&k==='Escape'){P.onCancelFindingObject?.();done();return}
    if(P.drawingFindingFold){if(k==='Escape'){setFoldStart(null);P.onFindingFoldDone?.();done()}else if(k==='Enter'&&foldCursor){foldPoint(foldCursor);done()}else if(k.startsWith('Arrow')&&foldCursor){const step=e.shiftKey ? .5 : .05,b=map.getBearing()*Math.PI/180,dx=k==='ArrowRight'?step:k==='ArrowLeft'?-step:0,dy=k==='ArrowUp'?step:k==='ArrowDown'?-step:0;setFoldCursor(fromEN(foldCursor,{x:dx*Math.cos(b)+dy*Math.sin(b),y:dy*Math.cos(b)-dx*Math.sin(b)}));done()}return}
     if(t.closest?.('[data-handle=fold],[data-handle=finding]')&&(k.startsWith('Arrow')||k==='Delete'||k==='Backspace'))return
   if(tool!=='select'){
@@ -277,7 +281,7 @@ export const StageEditor=memo(function StageEditor(props:StageProps){
  const next=points.length&&hover?snap(hover,false):null
  const panelCodes=useMemo(()=>design&&layers.labels&&px>9&&design.panels.map((p,i)=>{const s=S({x:p.x+p.width_m/2,y:p.y+p.height_m/2});return <text key={p.id} x={s.x} y={s.y} className="ed-panel-code">{panelLabel(i)}</text>}),[design,layers.labels,view])
  const outlines=useMemo(()=>layers.outlines&&!catching&&!findings&&editable&&buildings.map(b=>{const pts=b.ring.map(p=>{const q=map.project(p);return `${q.x},${q.y}`}).join(' ');return <polygon key={b.id} data-hit={'building:'+b.id} points={pts} className={`ed-building${b.contains&&!hasRoof?' here':''}`}><title>{`${b.name||'Nền nhà từ bản đồ'} · ${Math.round(b.area_m2)} m²`}</title></polygon>}),[layers.outlines,findings,catching,editable,buildings,hasRoof,map,moves,props.active])
- return <svg ref={svg} className={`ed-svg${catching?' catching':''}${tool==='panel'?' panel-tool':''}`} width={size.clientWidth} height={size.clientHeight} tabIndex={props.drawingFindingFold?0:undefined} aria-label="Bản vẽ mái trên bản đồ" onPointerDown={down} onPointerMove={e=>{if(props.drawingFindingFold)setFoldCursor(snappedFold(frameToLngLat(config,cursor(e))));if(drawing||preset)setHover(cursor(e))}} onPointerLeave={()=>setHover(null)} onContextMenu={e=>{if(drawing){e.preventDefault();if(points.length)setPoints(stepBack)}}}>
+ return <svg ref={svg} className={`ed-svg${catching?' catching':''}${tool==='panel'?' panel-tool':''}`} width={size.clientWidth} height={size.clientHeight} tabIndex={props.drawingFindingFold||props.addingFindingObject?0:undefined} aria-label="Bản vẽ mái trên bản đồ" onPointerDown={down} onPointerMove={e=>{if(props.drawingFindingFold)setFoldCursor(snappedFold(frameToLngLat(config,cursor(e))));if(drawing||preset)setHover(cursor(e))}} onPointerLeave={()=>setHover(null)} onContextMenu={e=>{if(drawing){e.preventDefault();if(points.length)setPoints(stepBack)}}}>
   {outlines}
   {layers.sunPath&&<SunDial map={map} config={config} clock={clock} moves={moves}/>}
   <g transform={matrix} style={{'--u':1/px} as CSSProperties}>
@@ -289,7 +293,7 @@ export const StageEditor=memo(function StageEditor(props:StageProps){
    {points.length>0&&<polyline points={line([...points,...(stroke??(next?[next]:[]))])} className="ed-draw"/>}{stroke&&!points.length&&<polyline points={line(stroke)} className="ed-draw"/>}
   </g>
   {scanRegion&&scanRegion.length>=3&&<polygon points={scanRegion.map(p=>{const q=map.project(p);return `${q.x},${q.y}`}).join(' ')} className="det-scan" pointerEvents="none"/>}
-  {sortedFindings.map(f=>{const pts=(findingDraft?.id===f.id?findingDraft.ring:f.ring).map(p=>{const q=map.project(p);return `${q.x},${q.y}`}).join(' ');return <polygon key={f.id} data-hit={'finding:'+f.id} points={pts} className={`det det-${f.kind}${f.picked?'':' off'}`}><title>{`${f.label}${f.height_m!=null?` · cao ${f.height_m} m (ước tính)`:''}`}</title></polygon>})}
+  {sortedFindings.map(f=>{const pts=(findingDraft?.id===f.id?findingDraft.ring:f.ring).map(p=>{const q=map.project(p);return `${q.x},${q.y}`}).join(' ');return <polygon key={f.id} data-hit={'finding:'+f.id} points={pts} className={`det det-${f.kind}${f.picked?'':' off'}`}><title>{`${f.label}${f.height_m!=null?` · cao ${f.height_m} m${f.height_from==='user'?' (bạn nhập)':' (ước tính)'}`:''}`}</title></polygon>})}
   {unsureLines}
   {props.drawingFindingFold&&foldCursor&&(()=>{const p=map.project(foldCursor),a=foldStart?map.project(foldStart):null;return <g pointerEvents="none">{a&&<line x1={a.x} y1={a.y} x2={p.x} y2={p.y} className="ed-draw"/>}<circle cx={p.x} cy={p.y} r={6.5} className="ed-handle"/></g>})()}
   {editing&&tool==='select'&&!catching&&(()=>{const ring=findingDraft?.id===editing.id?findingDraft.ring:editing.ring,s=ring.map(p=>map.project(p)),n=s.length,dot=(x:number,y:number,i:number,mid:boolean)=><circle key={(mid?'m':'')+i} data-handle="finding" data-index={i} data-mid={mid?'1':undefined} cx={x} cy={y} r={mid?4.5:6.5} className={'ed-handle'+(mid?' mid':'')+(!mid&&node?.kind==='finding'&&node.id===editing.id&&node.index===i?' on':'')} tabIndex={0} role="button" aria-label={mid?'Thêm đỉnh sau đỉnh '+(i+1):'Đỉnh viền '+(i+1)} onFocus={()=>setNode(mid?null:{kind:'finding',index:i,id:editing.id})} onDoubleClick={mid?undefined:()=>deleteVertex({kind:'finding',index:i,id:editing.id})} onKeyDown={e=>{
