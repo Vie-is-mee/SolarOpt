@@ -2,7 +2,7 @@ import {useState} from 'react'
 import type {RoofFitKind,RoofFitOptions} from './readPlace'
 // Review panel for region detection results before anything is committed to the drawing.
 import {Icon} from '../components/Icon'
-import {ringDims,type Finding,type FindingKind} from './detect'
+import {ringDims,looseFoldEnds,type Finding,type FindingKind} from './detect'
 
 export type FindingsPanelProps={
  findings:Finding[]
@@ -47,6 +47,7 @@ export function FindingsPanel({findings,busy=false,onToggle,onToggleGroup,onAcce
  const validTilt=tilt.trim()!==''&&Number.isFinite(Number(tilt))&&Number(tilt)>=0&&Number(tilt)<=60
  const pickedCount=findings.filter(f=>f.picked).length
  const shape=findings.find(f=>f.roof_kind)
+ const roof=findings.find(f=>f.kind==='roof'),loose=roof?looseFoldEnds(roof.ring,roof.fit_lines??[]).length:0
  // Pitch and direction change the shape that is on the map now, not the one picked last.
  const kind=ROOF_KINDS.find(k=>k.id===shape?.roof_kind?.id)?.id??picked
  return <section className="ed-panel-box" aria-label="Kết quả nhận diện">
@@ -60,6 +61,7 @@ export function FindingsPanel({findings,busy=false,onToggle,onToggleGroup,onAcce
    {changing&&onFit&&<div style={{display:'grid',gap:8}}><div style={{display:'flex',flexWrap:'wrap',gap:4}}>{[...ROOF_KINDS].sort((a,b)=>{return (order.includes(a.id)?order.indexOf(a.id):99)-(order.includes(b.id)?order.indexOf(b.id):99)}).map(k=><button type="button" className="ed-btn" key={k.id} title={k.label} aria-label={k.label} aria-pressed={kind===k.id} disabled={busy||!validTilt} style={{padding:4,borderRadius:0,...(kind===k.id?{outline:'2px solid currentColor',outlineOffset:-2}:{})}} onClick={()=>{setKind(k.id);onFit({kind:k.id,tilt_deg:Number(tilt),ridge_deg:ridge,params:{count}},k.label)}}><svg width="42" height="30" viewBox="0 0 42 30" fill="none" stroke="currentColor" strokeWidth="1.4" aria-hidden="true"><path d={k.path}/></svg></button>)}</div><label className="field"><span>Độ dốc (giả định có thể sửa)</span><input aria-label="Độ dốc mái" type="number" min="0" max="60" value={tilt} onChange={e=>{const raw=e.target.value,v=Number(raw);setTilt(raw);if(raw.trim()!==''&&Number.isFinite(v)&&v>=0&&v<=60)onFit({kind,tilt_deg:v,ridge_deg:ridge,params:{count}},ROOF_KINDS.find(k=>k.id===kind)!.label,true)}}/></label><button type="button" className="ed-btn" disabled={busy||!validTilt} onClick={()=>{const v=(ridge+90)%360;setRidge(v);onFit({kind,tilt_deg:Number(tilt),ridge_deg:v,params:{count}},ROOF_KINDS.find(k=>k.id===kind)!.label)}}>Xoay nóc 90°</button>{(kind==='vault'||kind==='sawtooth')&&<label className="field"><span>{kind==='vault'?'Số dải':'Số nhịp'}</span><input disabled={busy||!validTilt} type="number" min="2" max="24" value={count} onChange={e=>{const v=Number(e.target.value);setCount(v);if(Number.isInteger(v)&&v>=2&&v<=24)onFit({kind,tilt_deg:Number(tilt),ridge_deg:ridge,params:{count:v}},ROOF_KINDS.find(k=>k.id===kind)!.label)}}/></label>}<p className="ed-note">Độ dốc cần đo tại hiện trường. Ctrl Z để hoàn tác.</p></div>}
    <p className="ed-note">Bấm từng mục trên bản đồ hoặc chọn bên dưới. Mọi chiều cao đều là ước tính.</p>
    {onDrawFold&&findings.some(f=>f.kind==='roof')&&<div style={{display:'grid',gap:6}}><strong>Nếp mái</strong><p className="ed-note" role="status">{drawingFold?'Chọn điểm đầu, rồi điểm cuối trên bản đồ. Dùng phím mũi tên và Enter cũng được. Escape để hủy.':'Kéo đầu nếp để chỉnh; dùng Tab và phím mũi tên cũng được. Bấm đúp hoặc Delete để xóa. Ctrl Z để hoàn tác.'}</p><button type="button" className="ed-btn" disabled={busy} aria-pressed={drawingFold} onClick={onDrawFold}>{drawingFold?'Hủy vẽ nếp mái':'Thêm nếp mái'}</button></div>}
+   {(!!loose||roof?.fit_incomplete)&&<p className="ed-note" role="status">{loose?'Còn đầu nếp chưa nối. ':roof?.fit_incomplete+' '}Bản đồ đang giữ các mặt mái hợp lệ gần nhất. “Đưa vào bản vẽ” sẽ dùng các mặt này.</p>}
    {GROUPS.map(g=>{
     const items=findings.filter(f=>g.kinds.includes(f.kind))
     if(!items.length)return null

@@ -10,7 +10,7 @@ import {besideRoof,lngLatToPct,pctToLngLat,readObjects,squareFrame,treeTop,unsur
 import type {Reading,FittedFace,RoofFitKind,RoofFitOptions} from './readPlace'
 
 export type FindingKind='roof'|'face'|'object'|'tree'|'house'
-export type Finding={fit_options?:RoofFitOptions;fit_manual?:boolean;fit_lines?:LngLat[][];fit_tilt?:number;user_made?:boolean;roof_kind?:Reading['roof_kind'];face_count?:number;id:string;kind:FindingKind;label:string;ring:LngLat[];height_m:number|null;height_from:'model'|'shadow'|'map'|'guess';score:number;picked:boolean;tilt_deg?:number;downhill_deg?:number;diameter_m?:number;kind_guess?:string;/** Sides the picture shows poorly, as pairs of corners. */unsure?:[LngLat,LngLat][]}
+export type Finding={fit_incomplete?:string;fit_options?:RoofFitOptions;fit_manual?:boolean;fit_lines?:LngLat[][];fit_tilt?:number;user_made?:boolean;roof_kind?:Reading['roof_kind'];face_count?:number;id:string;kind:FindingKind;label:string;ring:LngLat[];height_m:number|null;height_from:'model'|'shadow'|'map'|'guess';score:number;picked:boolean;tilt_deg?:number;downhill_deg?:number;diameter_m?:number;kind_guess?:string;/** Sides the picture shows poorly, as pairs of corners. */unsure?:[LngLat,LngLat][]}
 export type Wanted={roof:boolean;objects:boolean;trees:boolean;houses:boolean}
 
 const r1=(v:number)=>Math.round(v*10)/10
@@ -220,6 +220,15 @@ export function findingFolds(list:Finding[]):LngLat[][]{
  const faces=list.filter(f=>f.kind==='face'),lines:LngLat[][]=[],near=(a:LngLat,b:LngLat)=>distM(a,b)<.03
  faces.forEach((face,i)=>face.ring.forEach((a,k)=>{const b=face.ring[(k+1)%face.ring.length];if(faces.slice(0,i).some(other=>other.ring.some((p,n)=>{const q=other.ring[(n+1)%other.ring.length];return near(a,p)&&near(b,q)||near(a,q)&&near(b,p)}))&&!lines.some(([p,q])=>near(a,p)&&near(b,q)||near(a,q)&&near(b,p)))lines.push([a,b])}))
  return lines
+}
+
+/** A fold can meet another fold halfway along it, including at a T junction. */
+export function looseFoldEnds(outline:LngLat[],lines:LngLat[][]):{line:number;end:number}[]{
+ if(!outline.length)return []
+ const origin=outline[0],ring=outline.map(p=>toEN(origin,p)),folds=lines.map(line=>line.map(p=>toEN(origin,p))),loose:{line:number;end:number}[]=[]
+ const touches=(p:Point,a:Point,b:Point)=>{const dx=b.x-a.x,dy=b.y-a.y,t=Math.max(0,Math.min(1,((p.x-a.x)*dx+(p.y-a.y)*dy)/(dx*dx+dy*dy||1)));return Math.hypot(p.x-a.x-t*dx,p.y-a.y-t*dy)<.03}
+ folds.forEach((line,i)=>line.forEach((p,end)=>{if(!ring.some((a,k)=>touches(p,a,ring[(k+1)%ring.length]))&&!folds.some((other,j)=>i!==j&&other.length===2&&touches(p,other[0],other[1])))loose.push({line:i,end})}))
+ return loose
 }
 
 export function applyFindings(config:Config,obstacles:Obstacle[],findings:Finding[]):{config:Config;obstacles:Obstacle[];added:number}{

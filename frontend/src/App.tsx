@@ -69,7 +69,7 @@ import {StageEditor} from './editor/StageEditor'
 import {DEFAULT_LAYERS,TOOL_HINTS,type Layers,type Tool} from './editor/tools'
 import {FALLBACK_MAP,captureGround,dataUrlToFile,imageryInfo,mapApi,type Building,type ImageryInfo,type MapConfig,type RoofThing} from './editor/mapImagery'
 import {sampleRing as SAMPLE_RING,outlineAt,outlineBox,snapRing,squareRing,snapBuildings,edgeSource,reframeRoof} from './editor/roofOutline'
-import {applyFindings,fittedFindings,findingFolds,followFindingOutline,circleRing,findingsFrom,regionBounds,type Finding,type FindingKind,type Wanted} from './editor/detect'
+import {applyFindings,fittedFindings,findingFolds,followFindingOutline,looseFoldEnds,circleRing,findingsFrom,regionBounds,type Finding,type FindingKind,type Wanted} from './editor/detect'
 import {FindingsPanel} from './editor/FindingsPanel'
 import {fitRoof,type RoofFitOptions,besideRoof,unsureSides,gapTo,housesInPicture,lngLatToPct,nearest,pctToLngLat,pictureSide,readFaces,readHouses,readObjects,readTrees,squareFrame,toPct,type Reading} from './editor/readPlace'
 import {carryConfig,carryObstacles,carryPanels,centreOf,frameFromRing,frameToLngLat,fromEN,lngLatToFrame,metresPerDegree,outsideFrame,ringContains,sameFrame,toEN,type FrameRef,type LngLat} from './editor/geo'
@@ -853,13 +853,14 @@ export default function App({start,account,project,onSave,onExit}:AppProps={}){
   const snapshot=findingLive.current;if(!snapshot)return;const current=snapshot.find(f=>f.kind==='roof');if(!current){setNotice('Cần có biên mái để đổi dạng mái.');return}
   const roof=edit?.ring?{...current,ring:edit.ring,picked:true,fit_lines:followFindingOutline(current.ring,edit.ring,current.fit_lines??[]),...(edit.unsure?{unsure:edit.unsure}:{})}:current,origin=roof.ring[0]
   if(edit?.keepFolds&&roof.fit_manual)options={...options,lines:(roof.fit_lines??[]).map(line=>line.map(p=>toEN(origin,p)))}
-  const optimistic=snapshot.filter(f=>f.kind!=='face').map(f=>f.id===roof.id?{...roof,fit_tilt:options.tilt_deg,fit_options:{...options,lines:undefined},fit_manual:options.lines!==undefined,...(options.lines?{fit_lines:options.lines.map(line=>line.map(p=>fromEN(origin,p)))}:{})}:f)
-  // A burst of pending drags shares the last complete surface for undo and rollback.
-  const rollback=fitPending.current?(findingSteps.current.past.at(-1)??snapshot):snapshot
-  if(!fitPending.current)findingSteps.current.past.push(snapshot);findingSteps.current.future=[];setFindings(optimistic);fitPending.current=true;const version=fitRevision.current
-  try{const answer=await fitRoof(roof.ring.map(p=>toEN(origin,p)),options);if(version!==fitRevision.current)return;let next=fittedFindings(optimistic,roof,answer.faces,options.kind,label);if(options.lines)next=next.map(f=>f.id===roof.id?{...f,fit_lines:optimistic.find(v=>v.id===roof.id)!.fit_lines}:f);setFindings(next);setNotice(answer.notes.join(' '))}
-  catch(e){if(version!==fitRevision.current)return;setFindings(rollback);if(findingSteps.current.past.at(-1)===rollback)findingSteps.current.past.pop();setNotice(e instanceof Error?e.message:'Chưa dựng được mái.')}
- }
+   const drafting=options.lines!==undefined&&!edit?.ring&&(!!current.fit_incomplete||options.lines.length>(current.fit_lines?.length??0)),lines=options.lines?.map(line=>line.map(p=>fromEN(origin,p)))
+   const optimistic=snapshot.filter(f=>drafting||f.kind!=='face').map(f=>f.id===roof.id?{...roof,fit_incomplete:drafting?'Đang dựng lại mặt mái.':undefined,fit_tilt:options.tilt_deg,fit_options:{...options,lines:undefined},fit_manual:options.lines!==undefined,...(lines?{fit_lines:lines}:{})}:f)
+   // Each added line has its own undo, even while an earlier request is pending.
+   const rollback=fitPending.current&&!drafting?(findingSteps.current.past.at(-1)??snapshot):snapshot
+   if(!fitPending.current||drafting)findingSteps.current.past.push(snapshot);findingSteps.current.future=[];setFindings(optimistic);fitPending.current=true;const version=fitRevision.current
+   try{const answer=await fitRoof(roof.ring.map(p=>toEN(origin,p)),options);if(version!==fitRevision.current)return;if(drafting&&lines&&looseFoldEnds(roof.ring,lines).length)throw new Error('Còn đầu nếp chưa nối.');let next=fittedFindings(optimistic,roof,answer.faces,options.kind,label);if(options.lines)next=next.map(f=>f.id===roof.id?{...f,fit_incomplete:undefined,fit_lines:optimistic.find(v=>v.id===roof.id)!.fit_lines}:f);setFindings(next);setNotice(answer.notes.join(' '))}
+   catch(e){if(version!==fitRevision.current)return;const message=e instanceof Error?e.message:'Chưa dựng được mái.';if(drafting){setFindings(optimistic.map(f=>f.id===roof.id?{...f,fit_incomplete:message}:f));setNotice(message+' Đang giữ các mặt mái hợp lệ gần nhất.')}else{setFindings(rollback);if(findingSteps.current.past.at(-1)===rollback)findingSteps.current.past.pop();setNotice(message)}}
+  }
  function changeFolds(lines:LngLat[][]){const roof=findingLive.current?.find(f=>f.kind==='roof');if(!roof)return;const origin=roof.ring[0];void fitFinding({kind:roof.fit_options?.kind??(['flat','shed','gable','hip','l_or_t','thai','sawtooth','vault','pyramid'].includes(roof.roof_kind?.id??'')?roof.roof_kind!.id as RoofFitOptions['kind']:'gable'),tilt_deg:roof.fit_tilt??20,lines:lines.map(line=>line.map(p=>toEN(origin,p)))},roof.roof_kind?.label??'Mái theo nếp chỉnh tay')}
 
  function dropFindings(){setFindings(null);setScanRegion(null)}
@@ -878,6 +879,7 @@ export default function App({start,account,project,onSave,onExit}:AppProps={}){
   setConfig(res.config);setObstacles(res.obstacles);setScanned(true);setFindings(null);setError('')
   if(pickedRoof){setSample(false);setFile(null);setImage(null);setReferenceImage(null);setCalibrationRecord(null);setSourceName('');setVision(null);aiOutline.current=null;setPin(null);setSelected('roof');setStepUnsafe(1);if(far){setRoofInputs(readRoof(null));setDesignState(null);setOptions({});setRepair(null)}flyTo(centreOf(res.config),res.config)}
   setNotice(`Đã đưa ${res.added} mục vào bản vẽ. Chiều cao là ước tính, bấm từng mục để kiểm tra.`)
+   if(findings.some(f=>f.kind==='roof'&&f.picked&&f.fit_incomplete))setNotice('Đã đưa các mặt mái hợp lệ gần nhất vào bản vẽ; các nếp đang vẽ chưa được áp dụng. Chiều cao là ước tính, cần kiểm tra.')
   log('Đưa kết quả nhận diện vào bản vẽ',`Đã thêm ${res.added} mục; chiều cao ước tính, chờ kỹ sư xác nhận.`,'warn')
  }
  /** AI reads the satellite cut-out of this roof and proposes the objects standing on it. */

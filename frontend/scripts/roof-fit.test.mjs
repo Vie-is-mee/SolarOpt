@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import {readFile} from 'node:fs/promises'
 import ts from 'typescript'
 import {loadTs} from './tsload.mjs'
-const {applyFindings,fittedFindings,followFindingOutline}=await loadTs('editor/detect')
+const {applyFindings,fittedFindings,followFindingOutline,looseFoldEnds}=await loadTs('editor/detect')
 const {frameToLngLat,fromEN,toEN}=await loadTs('editor/geo')
 const {fitRoof}=await loadTs('editor/readPlace')
 const findings=await readFile(new URL('../src/editor/FindingsPanel.tsx',import.meta.url),'utf8')
@@ -29,7 +29,7 @@ const transaction=ts.transpileModule(app.slice(app.indexOf(' function setFinding
 function harness(){
  const ring=config.roof_polygon.map(p=>frameToLngLat(config,p)),roof={...finding,id:'roof',kind:'roof',ring,fit_lines:[[ring[0],ring[2]]]},state={current:[roof]},findingLive=state,fitRevision={current:0},fitPending={current:false},findingSteps={current:{past:[],future:[]}},notices=[]
  const setFindings=list=>{state.current=list;fitRevision.current++;fitPending.current=false}
- const functions=new Function('findingLive','fitRevision','fitPending','findingSteps','setFindings','setNotice','fromEN','toEN','fitRoof','fittedFindings','followFindingOutline','reviseFindings',transaction+';return {fitFinding,setFindingRing}')(findingLive,fitRevision,fitPending,findingSteps,setFindings,v=>notices.push(v),fromEN,toEN,fitRoof,fittedFindings,followFindingOutline,change=>setFindings(state.current.map(change)))
+ const functions=new Function('findingLive','fitRevision','fitPending','findingSteps','setFindings','setNotice','fromEN','toEN','fitRoof','fittedFindings','followFindingOutline','looseFoldEnds','reviseFindings',transaction+';return {fitFinding,setFindingRing}')(findingLive,fitRevision,fitPending,findingSteps,setFindings,v=>notices.push(v),fromEN,toEN,fitRoof,fittedFindings,followFindingOutline,looseFoldEnds,change=>setFindings(state.current.map(change)))
  return {run:functions.fitFinding,setRing:functions.setFindingRing,state,fitRevision,findingSteps,notices,setFindings,roof}
 }
 const answer={faces:[{polygon:[{x:0,y:0},{x:12,y:0},{x:12,y:10},{x:0,y:10}],tilt_deg:20,downhill_deg:180,height_above_eave_m:0}],notes:['Giả định']}
@@ -129,4 +129,53 @@ test('faces of a slanted outline land on the stored outline within the millimetr
   assert.equal(out.roof_faces.length,2)
   for(const f of out.roof_faces){let on=0;for(const p of f.polygon)on+=Math.min(...out.roof_polygon.map((a,i)=>edge(p,a,out.roof_polygon[(i+1)%4])))<1e-4;assert.equal(on,4)}
  }
+})
+
+
+test('five new folds survive incomplete surfaces and keep the last valid faces until the fifth',async()=>{
+ const original=globalThis.fetch;let count=0
+ globalThis.fetch=async()=>++count===1||count===6?{ok:true,json:async()=>answer}:{ok:false,json:async()=>({detail:'Còn đầu nếp chưa nối.'})}
+ try{const h=harness();await h.run({kind:'gable',tilt_deg:20},'A');const valid=h.state.current.filter(f=>f.kind==='face');h.state.current[0].fit_lines=[]
+ const lines=[],ends=[{x:0,y:0},{x:12,y:0},{x:12,y:10},{x:0,y:10},{x:6,y:10}]
+ for(let i=0;i<5;i++){lines.push([ends[i],{x:6,y:5}]);await h.run({kind:'gable',tilt_deg:20,lines:structuredClone(lines)},'Nếp');assert.equal(h.state.current[0].fit_lines.length,i+1)
+  if(i<4){assert.deepEqual(h.state.current.filter(f=>f.kind==='face'),valid);assert(h.state.current[0].fit_incomplete);const used=applyFindings(config,[],h.state.current);assert.equal(used.config.roof_faces.length,valid.length)}
+ }
+ assert.equal(h.state.current[0].fit_incomplete,undefined);assert.equal(h.findingSteps.current.past.length,6)
+ for(let count=4;count>=0;count--){const previous=h.findingSteps.current.past.pop();h.setFindings(previous);assert.equal(h.state.current[0].fit_lines.length,count)}
+ }finally{globalThis.fetch=original}
+})
+
+test('a partial server surface cannot hide a loose new line',async()=>{
+ const original=globalThis.fetch;globalThis.fetch=async()=>({ok:true,json:async()=>answer})
+ try{const h=harness();await h.run({kind:'gable'},'A');const faces=h.state.current.filter(f=>f.kind==='face'),roof=h.state.current[0],origin=roof.ring[0]
+ const lines=roof.fit_lines.map(line=>line.map(p=>toEN(origin,p)));lines.push([{x:2,y:2},{x:3,y:3}]);await h.run({kind:'gable',lines},'Nếp')
+ assert.deepEqual(h.state.current.filter(f=>f.kind==='face'),faces);assert.match(h.state.current[0].fit_incomplete,/Còn đầu nếp chưa nối/)
+ assert(findings.includes('“Đưa vào bản vẽ” sẽ dùng các mặt này.'));assert(app.includes('các nếp đang vẽ chưa được áp dụng'))
+ }finally{globalThis.fetch=original}
+})
+
+test('each rapid added line has an undo and an old answer cannot erase it',async()=>{
+ const original=globalThis.fetch,requests=[];globalThis.fetch=()=>new Promise(resolve=>requests.push(resolve))
+ try{const h=harness();h.roof.fit_lines=[];const lines=[],pending=[]
+ for(let i=0;i<3;i++){lines.push([{x:i+1,y:0},{x:6,y:5}]);pending.push(h.run({kind:'gable',lines:structuredClone(lines)},'Nếp'))}
+ assert.equal(h.findingSteps.current.past.length,3);assert.equal(h.state.current[0].fit_lines.length,3)
+ h.setFindings(h.findingSteps.current.past.pop());assert.equal(h.state.current[0].fit_lines.length,2)
+ for(const resolve of requests)resolve({ok:true,json:async()=>answer});await Promise.all(pending);assert.equal(h.state.current[0].fit_lines.length,2)
+ }finally{globalThis.fetch=original}
+})
+
+test('loose ends recognise eaves, shared ends and the middle of another fold',()=>{
+ const origin=[106.7,10.78],p=(x,y)=>fromEN(origin,{x,y}),ring=[p(0,0),p(12,0),p(12,10),p(0,10)]
+ assert.deepEqual(looseFoldEnds(ring,[[p(2,2),p(3,3)]]),[{line:0,end:0},{line:0,end:1}])
+ assert.deepEqual(looseFoldEnds(ring,[[p(0,5),p(12,5)],[p(6,0),p(6,5)]]),[])
+ assert.deepEqual(looseFoldEnds(ring,[[p(0,0),p(6,5)],[p(6,5),p(12,10)]]),[])
+ assert(stage.includes('data-loose='));assert(stage.includes("', chưa nối'"))
+})
+
+test('fold snapping reaches ends and segments while a shared dragged end avoids its own lines',()=>{
+ const roof={kind:'roof',ring:[[0,0],[20,0],[20,20],[0,20]],fit_lines:[[[4,4],[12,4]],[[4,4],[4,12]]]},live={current:{findings:[roof]}},map={project:([x,y])=>({x:x*10,y:y*10})},metric=(a,b)=>({x:b[0]-a[0],y:b[1]-a[1]})
+ const snap=new Function('map','live','toEN',definition('snappedFold')+';return snappedFold')(map,live,metric)
+ assert.deepEqual(snap([4.5,4.2]),[4,4]);assert.deepEqual(snap([8,4.4]),[8,4]);assert.deepEqual(snap([4.5,4.2],[4,4]),[4.5,4.2])
+ const move=new Function('map','live','toEN',definition('snappedFold')+definition('movedFolds')+';return movedFolds')(map,live,metric)
+ const moved=move(roof.fit_lines,[4,4],[7,4.5]);assert.deepEqual(moved[0][0],[7,4.5]);assert.deepEqual(moved[1][0],[7,4.5])
 })

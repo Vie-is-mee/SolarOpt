@@ -48,6 +48,7 @@ class RoofKindAnswer(StrictModel):
     id: str
     label: str
     sure: bool
+    alternatives: list[str] = Field(default_factory=list)
 
 
 class ReadFace(StrictModel):
@@ -346,7 +347,7 @@ def read_picture(image_bgr, req: ReadRequest, maps=read_maps) -> dict:
         inside, own = _fill(roof_px, n), roof_px
         keep_out = cv2.dilate(inside.astype(np.uint8), np.ones((5, 5), np.uint8)).astype(bool)
         outline = Polygon([(x * scale, -y * scale) for x, y in roof_px.exterior.coords])
-        planes = []
+        planes = []; choice = None
         detail_note, detail_used = False, False
         if image_bgr is not None:
             from app.services import roof_detail
@@ -365,8 +366,16 @@ def read_picture(image_bgr, req: ReadRequest, maps=read_maps) -> dict:
             # Drawing directions: right and up; the picture's rows run down.
             points = np.stack([(xs + .5) * scale, -(ys + .5) * scale], 1)
             values = m[ys, xs]
-            planes = split_sense(outline, points, values[:, 4:6] * (1, -1), values[:, 0], values[:, 6])
+            from app.services import roof_choice
+            if roof_choice.ENABLED:
+                choice=roof_choice.choose_roof(outline,points,values[:,4:6]*(1,-1),values[:,0],values[:,6])
+                planes=choice['faces']
+            else:
+                choice=None
+                planes = split_sense(outline, points, values[:, 4:6] * (1, -1), values[:, 0], values[:, 6])
         result["roof_kind"] = roof_kind(planes, outline) if planes else None
+        if not detail_used and choice is not None and result['roof_kind']:
+            result['roof_kind'].update(sure=choice['sure'],alternatives=[a['kind'] for a in choice['alternatives']])
         for shape, direction, tan, seat in planes:
             # A lone flat plane keeps the old answer's empty-face convention.
             if len(planes) == 1 and tan < .001:

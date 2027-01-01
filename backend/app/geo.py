@@ -37,7 +37,7 @@ class RoofFitRequest(StrictModel):
     kind: str = Field(default='gable', max_length=20)
     ridge_deg: float | None = None
     tilt_deg: float | None = Field(default=None, ge=0, le=60)
-    params: dict[str, float] = Field(default_factory=dict)
+    params: dict[str, float | str] = Field(default_factory=dict)
     lines: list[list[dict[str, float]]] | None = Field(default=None, max_length=40)
     slopes: list[dict[str, float]] | None = Field(default=None, max_length=100)
 

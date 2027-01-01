@@ -2,7 +2,7 @@
 from __future__ import annotations
 import math
 import numpy as np
-from shapely import set_precision
+from shapely import set_precision, union_all
 from shapely.geometry import LineString, Point, Polygon, box
 from shapely.geometry.polygon import orient
 from shapely.ops import polygonize, unary_union
@@ -74,6 +74,163 @@ def _faces(pieces, tilt_from):
                     'plane':[a,b,c-low], 'tilt_from':tilt_from})
     return out
 
+
+_SKELETON_ERROR = 'Chưa hỗ trợ bộ xương thẳng cho biên mái lõm này. Hãy dùng mái chữ A hoặc tự vẽ đường nóc để chia mặt.'
+
+
+def _surface_ok(poly, pieces):
+    if not pieces or any(not p.is_valid or p.interiors for p, *_ in pieces): return False
+    shapes = [p for p, *_ in pieces]
+    union = unary_union(shapes)
+    tolerance = max(1e-7, poly.area * 1e-7)
+    if union.symmetric_difference(poly).area > tolerance or sum(p.area for p in shapes)-union.area > tolerance: return False
+    for i, (p, a, b, c) in enumerate(pieces):
+        for q, u, v, w in pieces[:i]:
+            shared = p.boundary.intersection(q.boundary)
+            for part in getattr(shared, 'geoms', [shared]):
+                if any(abs((a-u)*x+(b-v)*y+c-w) > 1e-6 for x,y in getattr(part, 'coords', [])): return False
+    return True
+
+
+def _hip(poly, slope):
+    coords = np.asarray(poly.exterior.coords[:-1])
+    directions = np.roll(coords, -1, axis=0)-coords
+    directions /= np.linalg.norm(directions, axis=1)[:, None]
+    normals = np.column_stack((-directions[:, 1], directions[:, 0]))
+    seats = -np.einsum('ij,ij->i', normals, coords)
+    if poly.convex_hull.area-poly.area <= poly.area*1e-10:
+        pieces = []
+        for i, (normal, seat) in enumerate(zip(normals, seats)):
+            region = poly
+            for j, (other, offset) in enumerate(zip(normals, seats)):
+                if i != j and not region.is_empty: region = _clip(region, *(normal-other), seat-offset)
+            pieces.extend((p, *(normal*slope), seat*slope) for p in _parts(region))
+        return pieces
+    groups = {}; canonical = []
+    for i,(normal,seat) in enumerate(zip(normals,seats)):
+        same=next((j for j in groups if np.linalg.norm(normal-normals[j])<1e-10 and abs(seat-seats[j])<1e-8),i)
+        groups.setdefault(same,[]).append(i); canonical.append(same)
+    loops = [canonical]; swept = [[] for _ in coords]; now = 0.
+    scale = max(poly.bounds[2]-poly.bounds[0], poly.bounds[3]-poly.bounds[1], 1.)
+    epsilon = scale*1e-9
+    for _ in range(len(coords)*4):
+        if not loops: break
+        moving = []; events = []
+        for loop in loops:
+            ns, cs = normals[loop], seats[loop]
+            matrices = np.stack((np.roll(ns, 1, axis=0), ns), axis=1)
+            if np.any(np.abs(np.linalg.det(matrices))<1e-12): raise ValueError(_SKELETON_ERROR)
+            origins = np.linalg.solve(matrices,-np.stack((np.roll(cs,1),cs),axis=1)[...,None])[...,0]
+            velocities = np.linalg.solve(matrices,np.ones((len(loop),2,1)))[...,0]
+            moving.append((loop, origins, velocities))
+            tangents = directions[loop]
+            lengths = np.einsum('ij,ij->i', np.roll(origins, -1, axis=0)-origins, tangents)
+            rates = np.einsum('ij,ij->i', np.roll(velocities, -1, axis=0)-velocities, tangents)
+            events.extend(-lengths[i]/rate for i, rate in enumerate(rates) if rate < -1e-12 and -lengths[i]/rate > now+epsilon*.01)
+            for i in range(len(loop)):
+                before, after = tangents[i-1], tangents[i]
+                if before[0]*after[1]-before[1]*after[0] >= -1e-12: continue
+                for j, edge in enumerate(loop):
+                    if j in (i, (i-1)%len(loop)): continue
+                    rate = float(normals[edge]@velocities[i]-1)
+                    if rate >= -1e-12: continue
+                    time = -float(normals[edge]@origins[i]+seats[edge])/rate
+                    if time <= now+epsilon*.01: continue
+                    hit = origins[i]+velocities[i]*time
+                    p = origins[j]+velocities[j]*time; q = origins[(j+1)%len(loop)]+velocities[(j+1)%len(loop)]*time
+                    along = float((hit-p)@directions[edge]); length = float((q-p)@directions[edge])
+                    if -epsilon <= along <= length+epsilon: events.append(time)
+        if not events: raise ValueError(_SKELETON_ERROR)
+        end = min(events); following = []
+        delta = min(epsilon, (end-now)/4)
+        for loop, origins, velocities in moving:
+            start_ring, end_ring = origins+velocities*now, origins+velocities*end
+            for i, edge in enumerate(loop):
+                strip = Polygon([start_ring[i], start_ring[(i+1)%len(loop)], end_ring[(i+1)%len(loop)], end_ring[i]])
+                if strip.area > 1e-14:
+                    swept[edge].extend(_parts(strip.buffer(0)))
+            # Between events vertices are affine in time. A tiny miter inset resolves all
+            # simultaneous edge/split events; only its edge identities are retained.
+            before = Polygon(origins+velocities*(end-delta))
+            if not before.is_valid: raise ValueError(_SKELETON_ERROR)
+            after = before.buffer(-2*delta, join_style=2, mitre_limit=1e10)
+            for part in _parts(after):
+                if part.area < epsilon**2: continue
+                ring = list(orient(part).exterior.coords); ids = []
+                for p, q in zip(ring, ring[1:]):
+                    vector = np.subtract(q, p); length = np.linalg.norm(vector)
+                    if length < epsilon*.01: continue
+                    normal = np.array([-vector[1], vector[0]])/length; middle = (np.array(p)+q)/2
+                    errors = np.linalg.norm(normals[loop]-normal,axis=1)*scale+np.abs(normals[loop]@middle+seats[loop]-end-delta)
+                    best=int(np.argmin(errors))
+                    if errors[best]>scale*1e-6: raise ValueError(_SKELETON_ERROR)
+                    edge=loop[best]
+                    if not ids or ids[-1]!=edge: ids.append(edge)
+                if len(ids)>1 and ids[0]==ids[-1]: ids.pop()
+                if len(ids)>=3: following.append(ids)
+        loops, now = following, end
+    if loops: raise ValueError(_SKELETON_ERROR)
+    pieces = []
+    for edge,eaves in groups.items():
+        face=union_all(swept[edge],grid_size=1e-8)
+        tangent=directions[edge]
+        intervals=sorted((float(coords[i]@tangent),float(coords[(i+1)%len(coords)]@tangent),i) for i in eaves)
+        for k,(lo,hi,i) in enumerate(intervals):
+            region=face
+            if k: region=_clip(region,*(-tangent),(intervals[k-1][1]+lo)/2)
+            if k+1<len(intervals): region=_clip(region,*tangent,-(hi+intervals[k+1][0])/2)
+            if not isinstance(region,Polygon) or not region.is_valid or region.interiors: raise ValueError(_SKELETON_ERROR)
+            pieces.append((region,*(normals[i]*slope),seats[i]*slope))
+    if not _surface_ok(poly, pieces): raise ValueError(_SKELETON_ERROR)
+    return pieces
+
+
+def _crossed_gable(poly, slope):
+    from shapely.affinity import rotate
+    coords = list(poly.exterior.coords)
+    p,q = max(zip(coords, coords[1:]), key=lambda pq: math.dist(*pq))
+    angle = math.degrees(math.atan2(q[1]-p[1], q[0]-p[0]))
+    local = rotate(poly, -angle, origin=(0,0))
+    xs = sorted({round(x,7) for x,y in local.exterior.coords}); ys = sorted({round(y,7) for x,y in local.exterior.coords})
+    if len(xs)>4 or len(ys)>4: raise ValueError('Mái giao chữ A cần biên chữ L hoặc T gồm hai hình chữ nhật.')
+    rectangles = []
+    for i,x in enumerate(xs):
+        for xx in xs[i+1:]:
+            for j,y in enumerate(ys):
+                for yy in ys[j+1:]:
+                    rect = box(x,y,xx,yy)
+                    if rect.difference(local).area < poly.area*1e-8: rectangles.append(rect)
+    pairs = [(a,b) for i,a in enumerate(rectangles) for b in rectangles[:i] if a.union(b).symmetric_difference(local).area < poly.area*1e-7]
+    if not pairs: raise ValueError('Mái giao chữ A cần biên chữ L hoặc T gồm hai hình chữ nhật.')
+    a,b = max(pairs, key=lambda pair: pair[0].area+pair[1].area)
+    if a.covers(b) or b.covers(a): raise ValueError('Mái giao chữ A cần hai nhánh mái chữ L hoặc T.')
+    a,b = sorted((a,b), key=lambda r: (min(r.bounds[2]-r.bounds[0],r.bounds[3]-r.bounds[1]),r.area), reverse=True)
+    x0,y0,x1,y1=b.bounds; ax0,ay0,ax1,ay1=a.bounds
+    # The narrower branch ends at the main ridge, where its gable is covered.
+    if x1-x0>y1-y0:
+        if x1>ax1+1e-6: x0=max(x0,(ax0+ax1)/2)
+        elif x0<ax0-1e-6: x1=min(x1,(ax0+ax1)/2)
+    else:
+        if y1>ay1+1e-6: y0=max(y0,(ay0+ay1)/2)
+        elif y0<ay0-1e-6: y1=min(y1,(ay0+ay1)/2)
+    b=box(x0,y0,x1,y1)
+    roofs = []
+    for rect in (a,b):
+        x0,y0,x1,y1=rect.bounds
+        planes=[(0.,slope,-y0*slope),(0.,-slope,y1*slope)] if x1-x0>y1-y0 else [(slope,0.,-x0*slope),(-slope,0.,x1*slope)]
+        roofs.append([(_clip(rect,a-u,b-v,c-w),a,b,c) for (a,b,c),(u,v,w) in [planes,planes[::-1]]])
+    pieces = []
+    for i, roof in enumerate(roofs):
+        for region, a,b,c in roof:
+            for other,u,v,w in roofs[1-i]:
+                overlap = region.intersection(other)
+                region = region.difference(overlap).union(_clip(overlap,u-a,v-b,w-c)) if not overlap.is_empty else region
+            pieces.extend((p,a,b,c) for p in _parts(region))
+    radians=math.radians(angle); co,si=math.cos(radians),math.sin(radians)
+    pieces=[(rotate(q,angle,origin=(0,0)),co*a-si*b,si*a+co*b,c) for p,a,b,c in pieces for q in _parts(set_precision(p,1e-8))]
+    if not _surface_ok(poly, pieces): raise ValueError('Hai nhánh chữ A chưa tạo được mái liên tục trên biên này.')
+    return pieces
+
 def fit_shape(outline, kind, ridge_deg=None, tilt_deg=None, params=None):
     poly = _outline(outline); params = params or {}
     if kind not in KINDS: raise ValueError('Dạng mái chưa được hỗ trợ.')
@@ -82,19 +239,9 @@ def fit_shape(outline, kind, ridge_deg=None, tilt_deg=None, params=None):
     slope = math.tan(math.radians(tilt))
     if kind == 'flat' or slope == 0: return _faces([(poly,0.,0.,0.)], 'assumed')
     if kind in ('hip','l_or_t'):
-        if poly.convex_hull.area-poly.area > poly.area*1e-8:
-            raise ValueError('Chưa hỗ trợ bộ xương thẳng cho biên mái lõm này. Hãy dùng mái chữ A hoặc tự vẽ đường nóc để chia mặt.')
-        planes = []
-        coords = list(poly.exterior.coords)
-        for p,q in zip(coords,coords[1:]):
-            dx,dy=q[0]-p[0],q[1]-p[1]; length=math.hypot(dx,dy)
-            a,b=-dy/length*slope,dx/length*slope; planes.append((a,b,-a*p[0]-b*p[1]))
-        pieces=[]
-        for i,(a,b,c) in enumerate(planes):
-            region=poly
-            for j,(u,v,w) in enumerate(planes):
-                if i!=j: region=_clip(region,a-u,b-v,c-w) if not region.is_empty else region
-            pieces.extend((p,a,b,c) for p in _parts(region))
+        ends = params.get('ends','hip')
+        if ends not in ('hip','gable'): raise ValueError('Đầu mái cần là hip hoặc gable.')
+        pieces = _crossed_gable(poly,slope) if kind=='l_or_t' and ends=='gable' else _hip(poly,slope)
         return _faces(pieces,'assumed')
     rect=list(poly.minimum_rotated_rectangle.exterior.coords)
     p,q=max(zip(rect,rect[1:]),key=lambda pq:math.dist(*pq))
