@@ -13,6 +13,7 @@ from time import perf_counter
 from typing import NamedTuple
 from shapely import prepare
 from shapely.affinity import rotate
+from shapely.ops import unary_union
 from app.schemas import CandidatePanel
 from app.services.geometry import panel_shape, panel_shapes, overlap_ratio, overlap_ratios, _parts, TOP_PREFIX, installable_regions, contour_angle, footprint_dims, row_spacing, own_grid
 from app.services.energy import EnergyContext
@@ -124,6 +125,28 @@ def score(req, candidate):
     return value + (int(round(req.minimal_repair_weight*100)) if candidate.preserved else 0)
 
 
+def _trial(req, candidates, angle, ox, oy, refined, shade_rejected, robust_rejected):
+    """Compare the whole proposal, with one budget and one target across all faces."""
+    target_met = None
+    if req.objective == 'min_cost':
+        selected, target_met = select_for_target(req, candidates)
+        energy = sum(round(p.annual_energy_kwh * 100) for p in selected) / 100
+        rank = (target_met, -len(selected) if target_met else energy, energy)
+        value = -len(selected) * req.panel.price_vnd if target_met else -1e15 + energy
+    else:
+        selected = sorted((p for p in candidates if score(req,p)>0),key=lambda p:score(req,p),reverse=True)[:capacity(req)]
+        energy = sum(p.annual_energy_kwh for p in selected)
+        total = sum(score(req, p) for p in selected)
+        value, rank = total / 100, (total,)
+    trial = dict(search_stage='refined' if refined else 'coarse', angle_deg=angle,
+                 offset_x_m=round(ox,4), offset_y_m=round(oy,4), candidate_count=len(candidates),
+                 geometry_candidate_count=len(candidates)+shade_rejected+robust_rejected,
+                 shading_rejected_count=shade_rejected, robustness_rejected_count=robust_rejected,
+                 target_met=target_met, panel_count=len(selected), annual_energy_kwh=round(energy,1),
+                 objective_score=value, selected=False)
+    return trial, rank
+
+
 def search_layouts(req, ctx, shade_contexts, *, budget_seconds=25., diagnostics=None, zoned=True):
     started=perf_counter()
     # Limit candidate search, not safety checks. Never rank an unfinished grid.
@@ -156,13 +179,32 @@ def search_layouts(req, ctx, shade_contexts, *, budget_seconds=25., diagnostics=
     own=lambda s:s.id.startswith(TOP_PREFIX) or own_grid(s)
     surfaces=[(s,r) for s,r in regions if not own(s)]
     tops=[(s,r) for s,r in regions if own(s)]
+    # The roof-wide grid can reach a seam with no setback. Leave the whole gap
+    # on the independently packed side, without wasting space on the outer edge.
+    if surfaces and tops:
+        shared = unary_union([region for _, region in surfaces])
+        clearance = shared.buffer(cfg.panel_gap_m, join_style=2)
+        tops = [(s, region.difference(clearance)) for s, region in tops]
+    if len(tops) > 1:
+        tops = [(s, region.intersection(s.polygon.buffer(-cfg.panel_gap_m/2, join_style=2)))
+                for s, region in tops]
     centres={s.id:_face_centre(region) for s,region in surfaces+tops}
     for region in [ctx.usable_roof,ctx.obstacle_union,*(r for _,r in surfaces)]:prepare(region)
     cache=_grid_cache(req,ctx,shade_contexts,surfaces)
-    max_count=capacity(req)
     robust=robust_contexts(req) if req.objective=='robust' else []
     trials=[];best=[];best_rank=None;best_index=0;visited=0
     refined=False
+    # Slopes, racks and raised tops contribute to every trial, including its budget and target.
+    extra=[]
+    grid_counts=[0]
+    rejected=[0,0]
+    for t,(surface,region) in enumerate(tops):
+        if not region.is_empty and perf_counter()-started<budget_seconds:
+            extra+=_best_top_grid(req,ctx,energy_context,surface,region,f't{t}',robust,centres[surface.id],
+                                  deadline=started+budget_seconds,grid_counts=grid_counts,rejected=rejected)
+    if not surfaces:
+        # There is no roof-wide lattice to shift or rotate.
+        angles=[]
     try:
         for angle in angles:
             radians=math.radians(angle);co,si=math.cos(radians),math.sin(radians)
@@ -194,7 +236,7 @@ def search_layouts(req, ctx, shade_contexts, *, budget_seconds=25., diagnostics=
                     break
             for fx,fy in phases:
                 if perf_counter()-started>=budget_seconds:raise SearchBudgetReached()
-                index=len(trials);candidates=[];geometry_count=0;shade_rejected=0;robust_rejected=0
+                index=len(trials);candidates=[];shade_rejected,robust_rejected=rejected
                 key=(angle,round(fx,9),round(fy,9),round(sx,9),round(sy,9))
                 grid=cache.get(key)
                 if grid is None:
@@ -206,7 +248,6 @@ def search_layouts(req, ctx, shade_contexts, *, budget_seconds=25., diagnostics=
                 allowed=robust_positions(grid.px,grid.py,angle,req,robust) if robust else None
                 for i,(row,col,px,py,cx,cy,face,annual,loss,mean,worst) in enumerate(zip(*(a.tolist() for a in grid[1:]))):
                     surface=surfaces[face][0]
-                    geometry_count+=1
                     if robust and not allowed[i]:
                         robust_rejected+=1
                         continue
@@ -219,20 +260,12 @@ def search_layouts(req, ctx, shade_contexts, *, budget_seconds=25., diagnostics=
                         candidates.append(candidate)
                     else:
                         shade_rejected+=1
-                selected=sorted((p for p in candidates if score(req,p)>0),key=lambda p:score(req,p),reverse=True)[:max_count]
-                value=sum(score(req,p) for p in selected)
-                target_met=None;rank=(value,)
-                if req.objective=='min_cost':
-                    selected,target_met=select_for_target(req,candidates)
-                    energy=sum(p.annual_energy_kwh for p in selected)
-                    rank=(target_met,-len(selected) if target_met else energy,energy)
-                    value=(-len(selected)*spec.price_vnd if target_met else -1e15+energy)*100
-                trials.append(dict(search_stage='refined' if refined else 'coarse',angle_deg=angle,offset_x_m=round(fx*sx,4),offset_y_m=round(fy*sy,4),
-                    candidate_count=len(candidates),geometry_candidate_count=geometry_count,shading_rejected_count=shade_rejected,robustness_rejected_count=robust_rejected,target_met=target_met,panel_count=len(selected),annual_energy_kwh=round(sum(p.annual_energy_kwh for p in selected),1),
-                    objective_score=value/100,selected=False))
+                trial,rank=_trial(req,candidates+extra,angle,fx*sx,fy*sy,refined,shade_rejected,robust_rejected)
+                trials.append(trial)
                 # Between near-equal grids the evenly spaced one wins.
                 if req.objective!='min_cost':
-                    if len(selected)==len(candidates):rank=(value-LOOSE*sum(score(req,p) for p in _grid_loose(selected)),)
+                    if trial['panel_count']==trial['candidate_count']:
+                        rank=(rank[0]-LOOSE*sum(score(req,p) for p in _grid_loose(candidates)),)
                     if (fx,fy) in centred:rank=(rank[0]*1.002,)
                 # Rows askew to the roof edge look wrong and are harder to fix: only for a real gain.
                 if angle not in square_on and req.objective!='min_cost':rank=(rank[0]*ASKEW,)
@@ -244,17 +277,13 @@ def search_layouts(req, ctx, shade_contexts, *, budget_seconds=25., diagnostics=
                 center=trials[best_index]['angle_deg']
                 angles.extend([round((center+d)%180,3) for d in ((0,-2,-1,1,2) if cfg.layout_angle_deg is None else (0,))])
     except SearchBudgetReached:
-        if not trials:
+        if not trials and not extra:
             raise ValueError('Mái quá phức tạp để hoàn tất một lưới trong thời gian cho phép. Chọn góc xếp thủ công hoặc giảm phạm vi mái rồi thử lại.')
         if diagnostics is not None:diagnostics['limited']=True
-    # Own-grid faces are disjoint from each other and from the main-grid faces, so their best grids
-    # can be added without overlap; grouped seams keep half a gap on each side.
-    extra=[]
-    grid_counts = [len(trials) if surfaces else 0]
-    for t,(surface,region) in enumerate(tops):
-        if not region.is_empty and perf_counter()-started<budget_seconds:
-            extra+=_best_top_grid(req,ctx,energy_context,surface,region,f't{t}',robust,centres[surface.id],
-                                  deadline=started+budget_seconds, grid_counts=grid_counts)
+    grid_counts[0]+=len(trials)
+    if not trials:
+        angle=extra[0].rotation_deg if extra else (cfg.layout_angle_deg or 0)
+        trials.append(_trial(req,extra,angle,0,0,False,*rejected)[0])
     baseline = best + extra
     trials[best_index]['selected']=True
     result = baseline
@@ -351,11 +380,10 @@ def _placement(centre,x,y):
     return round(max(0.0,1-math.hypot(x-centre[0],y-centre[1])/centre[2]),4)
 
 
-def _best_top_grid(req,ctx,energy_context,surface,region,tag,robust,centre=None,*,deadline=math.inf,grid_counts=None):
+def _best_top_grid(req,ctx,energy_context,surface,region,tag,robust,centre=None,*,deadline=math.inf,grid_counts=None,rejected=None):
     """Small exhaustive grid on one face (obstacle top or sloped face): edge or contour aligned,
     portrait/landscape, edge or centred offsets. Sloped faces use the plan footprint of the panel."""
     cfg,spec=req.config,req.panel
-    region=region.intersection(surface.polygon.buffer(-cfg.panel_gap_m/2,join_style=2))
     if region.is_empty:return []
     if own_grid(surface):
         level=round(contour_angle(surface,cfg),3);angles={level,round((level+90)%180,3)}
@@ -367,7 +395,8 @@ def _best_top_grid(req,ctx,energy_context,surface,region,tag,robust,centre=None,
     if cfg.layout_angle_deg is not None and not surface.mount:
         locked = cfg.layout_angle_deg % 180
         angles = {locked} if footprint_dims(spec.width_m,spec.height_m,locked,surface,cfg) else set()
-    best,best_value=[],0
+    best,best_value=[],-1
+    previous_rejected=list(rejected) if rejected is not None else [0,0]
     for angle in sorted(angles):
         radians=math.radians(angle);co,si=math.cos(radians),math.sin(radians)
         minx,miny,maxx,maxy=rotate(region,-angle,origin=(0,0)).bounds
@@ -385,6 +414,7 @@ def _best_top_grid(req,ctx,energy_context,surface,region,tag,robust,centre=None,
                 if perf_counter() >= deadline:
                     return best
                 candidates=[]
+                shade_rejected,robust_rejected=previous_rejected
                 for row in range(ny):
                     if perf_counter() >= deadline:
                         return best
@@ -394,7 +424,9 @@ def _best_top_grid(req,ctx,energy_context,surface,region,tag,robust,centre=None,
                         px,py=round(cx*co-cy*si-pw/2,6),round(cx*si+cy*co-ph/2,6)
                         shape=panel_shape(px,py,pw,ph,angle)
                         if not(region.covers(shape) and ctx.usable_roof.covers(shape) and overlap_ratio(shape,ctx.obstacle_union)<=1e-9):continue
-                        if robust and not robust_position(px,py,angle,req,robust,pw,ph):continue
+                        if robust and not robust_position(px,py,angle,req,robust,pw,ph):
+                            robust_rejected+=1
+                            continue
                         value=energy_context.evaluate(shape,spec.power_w,surface)
                         if value.mean_cover<.55 and value.worst_cover<.50 and value.loss_pct<=SHADING_LIMITS[req.objective]:
                             candidate=CandidatePanel(id=f'{tag}r{row}c{col}',x=px,y=py,width_m=pw,height_m=ph,
@@ -402,8 +434,11 @@ def _best_top_grid(req,ctx,energy_context,surface,region,tag,robust,centre=None,
                             candidate.preserved=any(same_position(candidate,p) for p in req.previous_panels)
                             candidate.placement=_placement(centre,px+pw/2,py+ph/2)
                             candidates.append(candidate)
+                        else:shade_rejected+=1
                 if grid_counts is not None:
                     grid_counts[0] += 1
                 total=sum(max(0,score(req,c)) for c in candidates)
-                if total>best_value:best,best_value=candidates,total
+                if total>best_value:
+                    best,best_value=candidates,total
+                    if rejected is not None:rejected[:]=[shade_rejected,robust_rejected]
     return best

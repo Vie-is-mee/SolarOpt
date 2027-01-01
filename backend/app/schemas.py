@@ -1,9 +1,10 @@
 from __future__ import annotations
 
 from datetime import date
-from typing import Literal
+from typing import Annotated, Literal
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from pydantic import BaseModel, Field, ConfigDict, model_validator
+from pydantic import AfterValidator, BaseModel, Field, ConfigDict, field_validator, model_validator
 from app.evidence import ProjectEvidence
 
 Objective = Literal["max_energy", "min_cost", "robust", "balanced", "durability"]
@@ -55,10 +56,19 @@ class RectObstacle(StrictModel):
         return self
 
 
+def _distinct_obstacles(items: list[RectObstacle]) -> list[RectObstacle]:
+    if len({item.id for item in items}) != len(items) or any(not item.id.strip() for item in items):
+        raise ValueError("Mỗi vật cản cần một mã riêng, không được để trống hoặc trùng nhau.")
+    return items
+
+
+ObstacleList = Annotated[list[RectObstacle], Field(max_length=100), AfterValidator(_distinct_obstacles)]
+
+
 class RoofFace(StrictModel):
     id: str
     label: str = "Phần mái"
-    polygon: list[Point] = Field(min_length=3, max_length=80)
+    polygon: list[Point] = Field(min_length=3, max_length=200)
     elevation_m: float = Field(default=6, ge=0, le=300)
     tilt_deg: float = Field(default=0, ge=0, le=60)
     azimuth_deg: float = Field(default=180, ge=0, le=360)
@@ -73,9 +83,15 @@ class PanelSpec(StrictModel):
     height_m: float = Field(default=2.278, gt=0, le=10)
     power_w: float = Field(default=580.0, gt=0, le=2000)
     price_vnd: float = Field(default=2_650_000, ge=1)   # LONGi Hi-MO 6 580 W, Solar Saigon 26/05/2026
-    voc_v: float = 52.1
-    vmp_v: float = 43.6
-    imp_a: float = 13.3
+    voc_v: float = Field(default=52.1, gt=0)
+    vmp_v: float = Field(default=43.6, gt=0)
+    imp_a: float = Field(default=13.3, gt=0)
+
+    @model_validator(mode="after")
+    def validate_voltages(self):
+        if self.vmp_v >= self.voc_v:
+            raise ValueError("Vmp phải nhỏ hơn Voc.")
+        return self
 
 
 LOSS_FIELDS = ("temperature_pct", "soiling_pct", "iam_pct", "module_pct", "mismatch_pct", "dc_cable_pct",
@@ -211,15 +227,24 @@ class ProjectConfig(StrictModel):
         return self
 
 
-class SunRequest(BaseModel):
-    latitude: float = 10.7769
-    longitude: float = 106.7009
+class SunRequest(StrictModel):
+    latitude: float = Field(default=10.7769, ge=-90, le=90)
+    longitude: float = Field(default=106.7009, ge=-180, le=180)
     date: date
     hour_local: float = Field(ge=0, le=23.99)
     timezone: str = "Asia/Ho_Chi_Minh"
 
+    @field_validator("timezone")
+    @classmethod
+    def valid_timezone(cls, value: str) -> str:
+        try:
+            ZoneInfo(value)
+        except (ValueError, ZoneInfoNotFoundError) as exc:
+            raise ValueError("Múi giờ không hợp lệ.") from exc
+        return value
 
-class SunPosition(BaseModel):
+
+class SunPosition(StrictModel):
     altitude_deg: float
     azimuth_deg: float
     zenith_deg: float
@@ -244,7 +269,7 @@ class DesignRequest(BaseModel):
     evidence: ProjectEvidence | None = None
     config: ProjectConfig
     panel: PanelSpec
-    obstacles: list[RectObstacle] = Field(default_factory=list, max_length=100)
+    obstacles: ObstacleList = Field(default_factory=list)
     sun: SunPosition | None = None
     objective: Objective = "balanced"
     previous_panels: list[CandidatePanel] = []
@@ -316,7 +341,7 @@ class VerifyRequest(BaseModel):
     evidence: ProjectEvidence | None = None
     config: ProjectConfig
     panel: PanelSpec
-    obstacles: list[RectObstacle] = []
+    obstacles: ObstacleList = Field(default_factory=list)
     design: DesignResult
     sun: SunPosition | None = None
 
@@ -337,7 +362,7 @@ class VerifyResult(BaseModel):
 class StressRequest(BaseModel):
     config: ProjectConfig
     panel: PanelSpec
-    obstacles: list[RectObstacle] = []
+    obstacles: ObstacleList = Field(default_factory=list)
     design: DesignResult
     sun: SunPosition | None = None
 
@@ -417,8 +442,8 @@ class RepairRequest(BaseModel):
     panel: PanelSpec
     previous_config: ProjectConfig | None = None
     previous_panel: PanelSpec | None = None
-    obstacles_before: list[RectObstacle]
-    obstacles_after: list[RectObstacle]
+    obstacles_before: ObstacleList
+    obstacles_after: ObstacleList
     previous_design: DesignResult
     sun: SunPosition | None = None
     objective: Objective = "balanced"
@@ -525,7 +550,7 @@ class VisionResult(StrictModel):
 
 class SceneRequest(BaseModel):
     config: ProjectConfig
-    obstacles: list[RectObstacle] = Field(default_factory=list, max_length=100)
+    obstacles: ObstacleList = Field(default_factory=list)
     date: date
     hour_local: float = Field(ge=0, le=23.99)
     heatmap: bool = True
@@ -533,7 +558,7 @@ class SceneRequest(BaseModel):
 
 class SunMapRequest(BaseModel):
     config: ProjectConfig
-    obstacles: list[RectObstacle] = Field(default_factory=list, max_length=100)
+    obstacles: ObstacleList = Field(default_factory=list)
 
 
 class IrradianceResult(BaseModel):
@@ -550,7 +575,7 @@ class IrradianceResult(BaseModel):
 class UncertaintyRequest(BaseModel):
     config: ProjectConfig
     panel: PanelSpec
-    obstacles: list[RectObstacle]
+    obstacles: ObstacleList
     obstacle_id: str
     low_height_m: float
     high_height_m: float

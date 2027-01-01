@@ -127,6 +127,10 @@ export function designKey(config: Config, obstacles: Obstacle[], panel: Panel, o
   return objective+'|'+layoutKey(config,obstacles,panel)
 }
 
+export function electricalInputKey(survey: SiteSurvey | null, sellSurplus: Economics['sell_surplus'], settings: ElectricalSettings) {
+  return inputFingerprint({survey, zero: sellSurplus === false, settings})
+}
+
 export function draftFingerprint(draft: StoredDraft): string {
   return inputFingerprint(draft)
 }
@@ -509,6 +513,7 @@ function sanitizeEconomics(raw: unknown, fallback: Economics): Economics {
   if ('monthly_use_kwh' in raw) next.monthly_use_kwh = nullableNum(raw.monthly_use_kwh, null, 0)
   if ('monthly_bill_vnd' in raw) next.monthly_bill_vnd = nullableNum(raw.monthly_bill_vnd, null, 0)
   if ('extra_daytime_kwh_month' in raw) next.extra_daytime_kwh_month = nullableNum(raw.extra_daytime_kwh_month, null, 0)
+  for(const key of ['battery_kwh','battery_dod_pct','battery_efficiency_pct','battery_reserve_pct','battery_power_kw','battery_price_kwh','battery_life_years','battery_fade_pct'] as const)if(key in raw)next[key]=typeof raw[key]==='number'&&Number.isFinite(raw[key])?raw[key]:null
   if (typeof raw.load_profile === 'string' || raw.load_profile === null) next.load_profile = raw.load_profile as Economics['load_profile']
   if (raw.voltage === 'low' || raw.voltage === 'medium' || raw.voltage === null) next.voltage = raw.voltage
   if (typeof raw.sell_surplus === 'boolean' || raw.sell_surplus === null) next.sell_surplus = raw.sell_surplus
@@ -633,6 +638,10 @@ export function readDraft(stored: unknown, defaults: DraftDefaults): DraftState 
     referenceImage: dataImage(rawEvidence.reference_image ?? rawExtras.referenceImage),
   }
 
+  // Older results did not record inverter or cable settings. Recalculate them on the next visit.
+  if (!designState || extras.electrical?.key !== electricalInputKey(extras.siteSurvey, extras.economics.sell_surplus, extras.electricalSettings)) {
+    extras.electrical = null
+  }
   return {config, obstacles, panel, sample, objective, designState, extras}
 }
 
@@ -705,7 +714,7 @@ export function draftSummary(
   const confirmed = config.geometry_confirmed && obstacles.every(o => o.confirmed)
   const approved = state.approved ?? state.extras?.approved ?? null
 
-  if (design) {
+  if (design && !stale) {
     const m = design.metrics
     if (isFiniteNum(m.panel_count) && m.panel_count > 0) summary.panels = Math.round(m.panel_count)
     if (isFiniteNum(m.peak_power_kwp) && m.peak_power_kwp > 0) summary.kwp = Math.round(m.peak_power_kwp * 100) / 100
@@ -722,7 +731,7 @@ export function draftSummary(
         const sPayback = isFiniteNum(saving.payback) ? saving.payback : isFiniteNum(saving.payback_years) ? saving.payback_years : null
         if (sPayback !== null && sPayback > 0) payback = sPayback
       }
-    } else if (!stale && state.extras?.economics) {
+    } else if (state.extras?.economics) {
       const econ = calculateEconomics(
         state.extras.economics,
         m.estimated_cost_vnd,

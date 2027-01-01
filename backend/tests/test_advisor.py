@@ -5,7 +5,8 @@ import pytest
 from app.schemas import DesignRequest, PanelSpec, ProjectConfig, RectObstacle
 from app.services.advisor.agent import propose
 from app.services.advisor.llm import LLMError
-from app.services.advisor.models import AdvisorRequest, Customer
+from app.services.advisor.models import AdvisorRequest, Customer, ScenarioParams
+from app.services.advisor.scenarios import ScenarioBook
 from app.services.advisor.tariff import monthly_saving, residential_bill, residential_kwh
 from app.services.optimizer import generate_design
 
@@ -151,3 +152,20 @@ def test_extra_daytime_demand_from_a_note_changes_the_economics():
     assert all(s.params.extra_daytime_kwh_year == 3000 for s in ev.scenarios)
     pick = lambda p: next(s for s in p.scenarios if s.id == p.recommended_id)
     assert pick(ev).panel_count > pick(base).panel_count   # sized for the new daytime load
+
+
+def test_investment_cap_is_rechecked_after_a_smaller_layout_loses_the_volume_discount():
+    req = request(budget_vnd=166_000_000)
+    req.config = ProjectConfig(roof_width_m=20, roof_height_m=12, geometry_confirmed=True)
+    req.obstacles = []
+    book = ScenarioBook(req)
+    # 26 panels cost 165.88M, while 25 cost 174M at the next higher price per kWp.
+    assert book.investment(26 * .58) <= req.customer.budget_vnd < book.investment(25 * .58)
+    target = 24.5 * .58 * req.config.annual_irradiance_kwh_m2 * req.config.performance_ratio
+    scenario = book.run(ScenarioParams(objective="min_cost", target_energy_kwh_year=target), "cap")
+    assert scenario.investment_vnd <= req.customer.budget_vnd
+    assert scenario.panel_count == 26 and scenario.target_met
+    plan = book.applied[scenario.id]
+    cfg = req.config.model_copy(update={"budget_vnd": plan.budget_vnd, "target_energy_kwh_year": target})
+    applied = generate_design(DesignRequest(config=cfg, panel=req.panel, objective=plan.objective))
+    assert applied.metrics.panel_count == scenario.panel_count

@@ -3,7 +3,7 @@ import {OutlineProgress} from './editor/OutlineProgress'
 import {clearness,type SkyMode} from './editor/skyLight'
 import {SunFrame,previewClock,previewScene} from './editor/SunFrame'
 import {sunAt,quickShadows} from './editor/sunTimeline'
-import {startOnce,limitPanels,type ProjectStart} from './projectActions'
+import {startOnce,limitPanels,evaluatePanelEdit,type PanelHistory,type ProjectStart} from './projectActions'
 import {StrengthPanel,strengthWord,type StrengthState} from './components/StrengthPanel'
 import {useRoofStrength} from './useRoofStrength'
 import {accountIdentity,draftKey} from './draftOwner'
@@ -12,7 +12,7 @@ import {flushSync} from 'react-dom'
 import {DEFAULT_CONFIG,DEFAULT_PANEL} from './defaults'
 import {calculateEconomics,type Economics} from './economics'
 import type {Project,ProjectPatch} from './projectStore'
-import {designKey,layoutKey,readRoof,type RoofInputs,hasRoofOf,migrateEconomics,readDraft,type DesignState,type DraftState,type Snapshot} from './projectDraft'
+import {designKey,electricalInputKey,layoutKey,readRoof,type RoofInputs,hasRoofOf,migrateEconomics,readDraft,type DesignState,type DraftState,type Snapshot} from './projectDraft'
 import {useProjectSave} from './useProjectSave'
 import {AssistantDrawer} from './components/AssistantDrawer'
 import type {AssistantAction,ChatMessage} from './assistantTypes'
@@ -69,10 +69,10 @@ import {StageEditor} from './editor/StageEditor'
 import {DEFAULT_LAYERS,TOOL_HINTS,type Layers,type Tool} from './editor/tools'
 import {FALLBACK_MAP,captureGround,dataUrlToFile,imageryInfo,mapApi,type Building,type ImageryInfo,type MapConfig,type RoofThing} from './editor/mapImagery'
 import {sampleRing as SAMPLE_RING,outlineAt,outlineBox,snapRing,squareRing,snapBuildings,edgeSource,reframeRoof} from './editor/roofOutline'
-import {applyFindings,circleRing,findingsFrom,regionBounds,type Finding,type FindingKind,type Wanted} from './editor/detect'
+import {findingObjectAt,placeholderFinding,findingHeight,applyFindings,fittedFindings,findingFolds,followFindingOutline,looseFoldEnds,circleRing,findingsFrom,regionBounds,type Finding,type FindingKind,type Wanted} from './editor/detect'
 import {FindingsPanel} from './editor/FindingsPanel'
-import {besideRoof,unsureSides,gapTo,housesInPicture,lngLatToPct,nearest,pctToLngLat,pictureSide,readFaces,readHouses,readObjects,readTrees,squareFrame,toPct,type Reading} from './editor/readPlace'
-import {carryConfig,carryObstacles,carryPanels,centreOf,frameFromRing,frameToLngLat,lngLatToFrame,metresPerDegree,outsideFrame,ringContains,sameFrame,toEN,type FrameRef,type LngLat} from './editor/geo'
+import {fitRoof,type RoofFitOptions,besideRoof,unsureSides,gapTo,housesInPicture,lngLatToPct,nearest,pctToLngLat,pictureSide,readFaces,readHouses,readObjects,readTrees,squareFrame,toPct,type Reading} from './editor/readPlace'
+import {carryConfig,carryObstacles,carryPanels,centreOf,frameFromRing,frameToLngLat,fromEN,lngLatToFrame,metresPerDegree,outsideFrame,ringContains,sameFrame,toEN,type FrameRef,type LngLat} from './editor/geo'
 import {localClock,powerNow,steady,type Clock} from './editor/liveSun'
 import {paintNow,paintYear,type SunMap,type SunMode} from './editor/sunPaint'
 import {ghostSlots,type Slot} from './editor/panelGrid'
@@ -174,11 +174,11 @@ export default function App({start,account,project,onSave,onExit}:AppProps={}){
  const [dragging,setDragging]=useState(false)
  // Hand edits of the panel layout keep their own history (a layout and its checks per step); Ctrl+Z undoes
  // whichever kind of edit came last. lastEdit is set by remember() for inputs and by panel edits for panels.
- const panelHistory=useRef<{past:{design:Design;verification:Verification|null;edits:number}[];future:{design:Design;verification:Verification|null;edits:number}[]}>({past:[],future:[]}),lastEdit=useRef<'input'|'panel'>('input'),panelSequence=useRef(0)
+ const panelHistory=useRef<PanelHistory>({past:[],future:[]}),lastEdit=useRef<'input'|'panel'>('input'),panelSequence=useRef(0)
  const [panelEdits,setPanelEdits]=useState(0)
  const inputSequence=useRef(0),editBackup=useRef<{config:Config;obstacles:Obstacle[]}|null>(null)
  const [layers,setLayers]=useState<Layers>(DEFAULT_LAYERS),[base,setBase]=useState<BaseLayer>('satellite'),[mapConfig,setMapConfig]=useState<MapConfig>(FALLBACK_MAP),[map,setMap]=useState<GeoMap|null>(null),[tilted,setTilted]=useState(false)
- const [buildings,setBuildings]=useState<Building[]>([]),[pin,setPin]=useState<LngLat|null>(()=>!hasRoofOf(initial.config)&&placed0(initial.config)?centreOf(initial.config):null),[groundPhoto,setGroundPhoto]=useState<{frame:FrameRef;url:string;look?:number}|null>(null),[aroundPhoto,setAroundPhoto]=useState<{frame:FrameRef;url:string;side:number}|null>(null),[imagery,setImagery]=useState<ImageryInfo|null>(null),[scanned,setScanned]=useState(false),[showLogs,setShowLogs]=useState(false),[findings,setFindings]=useState<Finding[]|null>(null),[scanRegion,setScanRegion]=useState<LngLat[]|null>(null)
+ const [buildings,setBuildings]=useState<Building[]>([]),[pin,setPin]=useState<LngLat|null>(()=>!hasRoofOf(initial.config)&&placed0(initial.config)?centreOf(initial.config):null),[groundPhoto,setGroundPhoto]=useState<{frame:FrameRef;url:string;look?:number}|null>(null),[aroundPhoto,setAroundPhoto]=useState<{frame:FrameRef;url:string;side:number}|null>(null),[imagery,setImagery]=useState<ImageryInfo|null>(null),[scanned,setScanned]=useState(false),[showLogs,setShowLogs]=useState(false),[findings,setFindingsState]=useState<Finding[]|null>(null),[scanRegion,setScanRegion]=useState<LngLat[]|null>(null)
  // The editor's furniture waits until single houses can be seen: over the globe there is only the search box above it.
  const [closeUp,setCloseUp]=useState(()=>hasRoofOf(initial.config)||placed0(initial.config)),[mapFailed,setMapFailed]=useState(false),[touched,setTouched]=useState(false),grab=useRef<Grab|null>(null),probe=useRef<((x:number,y:number)=>Point|null)|null>(null)
  const exploring=!closeUp&&!mapFailed&&!sheet
@@ -196,7 +196,7 @@ export default function App({start,account,project,onSave,onExit}:AppProps={}){
  // The electrical design belongs to one layout: a new or repaired layout hides it until it is redone.
  const [electricalSettings,setElectricalSettings]=useState(initial.extras.electricalSettings),[electricalRun,setElectricalRun]=useState<{design:Design;result:Electrical;key:string}|null>(()=>initial.designState&&initial.extras.electrical?{design:initial.designState.result,result:initial.extras.electrical.result,key:initial.extras.electrical.key}:null)
  // Site survey answers (project evidence) and the screening built on them; the electrical design follows the survey and the export choice.
- const [siteSurvey,setSiteSurvey]=useState<SiteSurvey|null>(initial.extras.siteSurvey),[siteReviewRun,setSiteReviewRun]=useState<{design:Design;survey:SiteSurvey|null;result:SiteReviewResult}|null>(null)
+ const [siteSurvey,setSiteSurvey]=useState<SiteSurvey|null>(initial.extras.siteSurvey),[siteReviewRun,setSiteReviewRun]=useState<{design:Design;key:string;result:SiteReviewResult}|null>(null)
  const [roof,setRoofInputs]=useState(initial.extras.roof)
  const [datum,setDatum]=useState<Datum>(initial.extras.datum)
  const [highlightedStress,setHighlightedStress]=useState<string|null>(null)
@@ -216,9 +216,16 @@ export default function App({start,account,project,onSave,onExit}:AppProps={}){
  // An outdated layout is drawn where its panels really are, even after the roof frame was moved or turned.
  const design=useMemo(()=>{if(!designState)return null;const from=designState.snapshot.config;return sameFrame(from,config)?designState.result:{...designState.result,panels:carryPanels(from,config,designState.result.panels)}},[designState,config])
  const robustAudit=robustAuditRun&&isAuditCurrent(robustAuditRun.key,inputKey)?robustAuditRun.result:null
- const siteReview=siteReviewRun&&design&&siteReviewRun.design===design&&siteReviewRun.survey===siteSurvey?siteReviewRun.result:null
- const electricalKey=useMemo(()=>JSON.stringify({survey:siteSurvey,zero:economics.sell_surplus===false}),[siteSurvey,economics.sell_surplus])
+ // A hand edit shows on the drawing at once; every figure waits for the server's answer.
+ const [pendingPanels,setPendingPanels]=useState<Design['panels']|null>(null),shownDesign=useMemo(()=>design&&pendingPanels?{...design,panels:pendingPanels}:design,[design,pendingPanels])
+ const [exitStuck,setExitStuck]=useState(false)
+ const liveDesign=useRef(designState);liveDesign.current=designState
+ const siteKey=useMemo(()=>inputFingerprint({survey:siteSurvey,zero:economics.sell_surplus===false}),[siteSurvey,economics.sell_surplus])
+ const electricalKey=useMemo(()=>electricalInputKey(siteSurvey,economics.sell_surplus,electricalSettings),[siteSurvey,economics.sell_surplus,electricalSettings])
+ const liveElectricalKey=useRef(electricalKey);liveElectricalKey.current=electricalKey
  const electrical=electricalRun&&electricalRun.design===design&&electricalRun.key===electricalKey&&!stale?electricalRun.result:null
+ const reviewKey=JSON.stringify([siteKey,economics.customer_type,kind,electrical?.ac_kw])
+ const siteReview=siteReviewRun&&siteReviewRun.design===design&&siteReviewRun.key===reviewKey&&!stale?siteReviewRun.result:null
  const confirmed=config.geometry_confirmed&&obstacles.every(o=>o.confirmed)
  const needsDesign=!design||stale
  const selectedObs=obstacles.find(o=>o.id===selected)
@@ -338,7 +345,11 @@ export default function App({start,account,project,onSave,onExit}:AppProps={}){
   log('Thêm vật thể',`${p.label}: kiểm tra vị trí và nhập chiều cao thực tế.`,'warn')}
  function confirmAll(value:boolean){const open=value?obstacles.filter(o=>!o.confirmed&&(o.height_assumed||o.position_assumed)):[];if(open.length){setSelected(open[0].id);setNotice(`Còn ${open.length} vật có chiều cao hoặc vị trí giả định. Xem từng vật ở cột bên phải, hoặc bấm “Giữ … chiều cao giả định”, rồi xác nhận.`);return}setConfig(c=>({...c,geometry_confirmed:value}));setObstacles(prev=>prev.map(o=>({...o,confirmed:value})));if(value)log('Kỹ sư xác nhận đầu vào','Đã xác nhận kích thước mái, hướng Bắc, vị trí và chiều cao tất cả vật cản.')}
  async function resetProject(){
-  if(onExit){await flushDraftNow();onExit();return}
+  if(onExit){
+   if(await flushDraftNow())onExit()
+   else setExitStuck(true)
+   return
+  }
   if(hasRoof&&!window.confirm('Bắt đầu dự án mới? Bản đang vẽ trên máy này sẽ bị xóa. Phiên bản đã lưu trên máy chủ vẫn còn.'))return
   cancelSave()
   const emptyDraft={config:{...clone(DEFAULT_CONFIG),project_name:'Dự án mới',measurement_image_width_px:null,measurement_image_height_px:null},panel:clone(DEFAULT_PANEL),obstacles:[],sample:false};
@@ -357,22 +368,28 @@ export default function App({start,account,project,onSave,onExit}:AppProps={}){
  // With a photo the next step is tracing it (only the long side is needed, and it can be typed in the tracer);
  // without one the two sides make a rectangular frame to draw on.
  async function confirmDimensionsAndTrace(){if(busy)return;if(!image){if(!inputDimensionsValid){focusActualMeasurements();return}if(!dimensionsReady&&!await applyMeasuredDimensions(Number(actualLong),actualShort.trim()?Number(actualShort):null))return;setStepUnsafe(1);return}setTraceVisible(true);traceSectionRef.current?.scrollIntoView({behavior:window.matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth',block:'start'});traceSectionRef.current?.focus({preventScroll:true})}
- // The optimiser's layout is a starting point: the engineer may shift or drop panels by hand. The new
- // layout is shown at once, then the server re-measures every panel (face, slope footprint, shading,
- // energy) and runs the checks, so collisions and overhangs are named on the drawing.
- async function commitPanels(next:Design['panels'],label:string){if(!designState||stale)return
-  const before={design:designState.result,verification,edits:panelEdits},m0=designState.result.metrics,each=m0.annual_energy_kwh/Math.max(1,m0.panel_count),kwh=next.reduce((t,p)=>t+(p.annual_energy_kwh||each),0)
-  // Count, power and panel cost are exact at once; energy is the known per-panel sum until the server has recomputed shading.
-  const optimistic={...designState.result,panels:next,metrics:{...m0,panel_count:next.length,peak_power_kwp:next.length*panel.power_w/1000,estimated_cost_vnd:next.length*panel.price_vnd,annual_energy_kwh:kwh,annual_energy_mwh:kwh/1000}}
-  panelHistory.current.past.push(before);if(panelHistory.current.past.length>60)panelHistory.current.past.shift();panelHistory.current.future=[];lastEdit.current='panel';setPanelEdits(v=>v+1)
-  setDesignState({...designState,result:optimistic});setStress(null);setApproved(null)
-  const sequence=++panelSequence.current
-  try{const r=await api.evaluateLayout(config,panel,obstacles,optimistic);if(sequence!==panelSequence.current)return
-   setDesignState(d=>d?{...d,result:r.design}:d);setVerification(r.verification)
+ // Keep the last evaluated layout and its checks together while the proposed edit is being measured.
+ async function commitPanels(next:Design['panels'],label:string){
+  if(!designState||stale||busy)return
+  const before={design:designState.result,verification,edits:panelEdits},sequence=++panelSequence.current
+  const isCurrent=()=>sequence===panelSequence.current&&liveDesign.current===designState&&liveInput.current===inputKey
+  await action('Tính lại bố trí sau khi chỉnh tấm',async()=>{
+   setNotice('');setPendingPanels(next)
+   const r=await evaluatePanelEdit(before,next,panelHistory.current,
+    proposal=>api.evaluateLayout(config,panel,obstacles,proposal),isCurrent).catch(error=>{
+     if(!isCurrent())return null
+     throw new Error('Chưa áp dụng chỉnh sửa tấm pin. '+(error instanceof Error?error.message:'Không tính lại được bố trí.'))
+    })
+   if(!r||!isCurrent())return
+   panelHistory.current=r.history;lastEdit.current='panel';setPanelEdits(r.edits)
+   setDesignState({...designState,result:r.design});setVerification(r.verification)
+   setStress(null);setHighlightedStress(null);setApproved(null);setRepair(null)
    const bad=r.verification.checks.filter(c=>c.status==='FAIL'&&c.id!=='solver')
    log('Chỉnh tay bố trí',`${label} · ${r.design.metrics.panel_count} tấm · ${number(r.design.metrics.annual_energy_kwh)} kWh/năm${bad.length?` · chưa đạt: ${bad.map(c=>c.label.toLowerCase()).join('; ')}`:' · đạt các kiểm tra hình học'}.`,bad.length?'warn':'ok')
    if(bad.length)setNotice(`Chưa đạt: ${bad.map(c=>c.label.toLowerCase()).join('; ')}. Dời lại các tấm viền đỏ, hoặc Ctrl+Z để hoàn tác.`)
-  }catch(e){if(sequence===panelSequence.current)setError(e instanceof Error?e.message:'Chưa tính lại được bố trí sau khi dời tấm.')}
+   else setNotice('Đã cập nhật bố trí. Ctrl+Z để hoàn tác.')
+  })
+  setPendingPanels(null)
  }
  const {result,busy:checking,error:strengthError,stale:strengthStale}=useRoofStrength({config,panel,design,survey:siteSurvey,...roof},dragging||stale||!hasRoof)
  function changeRoof(next:RoofInputs){remember();setRoofInputs(next);setApproved(null)}
@@ -384,7 +401,7 @@ export default function App({start,account,project,onSave,onExit}:AppProps={}){
    if(next!==design.panels)void commitPanels(next,`bớt còn ${next.length} tấm`)
   }}
  function movePanels(moves:{id:string;x:number;y:number}[]){if(!design)return;const at=new Map(moves.map(m=>[m.id,m]));void commitPanels(design.panels.map(p=>{const m=at.get(p.id);return m?{...p,x:m.x,y:m.y,preserved:false}:p}),moves.length===1?`dời ${panelLabel(design.panels.findIndex(p=>p.id===moves[0].id))}`:`dời ${moves.length} tấm`)}
- function deletePanels(ids:string[]){if(!design||!ids.length)return;void commitPanels(design.panels.filter(p=>!ids.includes(p.id)),`bỏ ${ids.length} tấm`);setNotice(`Đã bỏ ${ids.length} tấm. Ctrl+Z để hoàn tác.`)}
+ function deletePanels(ids:string[]){if(!design||!ids.length)return;void commitPanels(design.panels.filter(p=>!ids.includes(p.id)),`bỏ ${ids.length} tấm`)}
  function undoPanels(redo=false){const from=redo?panelHistory.current.future:panelHistory.current.past,to=redo?panelHistory.current.past:panelHistory.current.future,prev=from.pop()
   if(!prev||!designState){setNotice('Không còn thao tác chỉnh tấm để '+(redo?'làm lại.':'hoàn tác.'));return}
   panelSequence.current++;to.push({design:designState.result,verification,edits:panelEdits});setDesignState({...designState,result:prev.design});setVerification(prev.verification);setStress(null);setApproved(null);setPanelEdits(prev.edits);setNotice(redo?'Đã làm lại thao tác chỉnh tấm.':'Đã hoàn tác thao tác chỉnh tấm.')}
@@ -502,7 +519,7 @@ export default function App({start,account,project,onSave,onExit}:AppProps={}){
  const assistantSuggestions=demo&&design?['Vì sao mái này chỉ lắp được bấy nhiêu tấm?','Nếu bỏ bồn nước thì lắp thêm được mấy tấm?','Dời dàn nóng sang phải 1 m']:!design?['Mái này có những vật cản nào?','Tôi cần làm gì để có phương án?']:step===4?['Inverter nào được chọn, có lưu ý gì?','Hoàn vốn bao lâu?','Bóng che ảnh hưởng thế nào?']:['Vì sao chỉ có bấy nhiêu tấm?','Bóng che ảnh hưởng thế nào?','Nếu lùi mép 30 cm thì sao?']
  // The printed report is long: it exists only while it is being previewed or printed (Ctrl+P included).
  useEffect(()=>{const on=()=>flushSync(()=>setPrinting(true)),off=()=>setPrinting(false);window.addEventListener('beforeprint',on);window.addEventListener('afterprint',off);return()=>{window.removeEventListener('beforeprint',on);window.removeEventListener('afterprint',off)}},[])
- const reportView=<ProjectReport works={roof.works} strength={stale?null:strength.result} measured={strength.measured} photo={referenceImage||(groundPhoto&&sameFrame(groundPhoto.frame,config)?groundPhoto.url:null)} siteReview={stale?null:siteReview} siteSurvey={siteSurvey} electrical={electrical} config={config} panel={panel} obstacles={obstacles} design={stale?null:design} options={stale?{}:options} objective={objective} verification={stale?null:verification} stress={stale?null:stress} economics={economics} datum={datum} scene={scene} approved={approved} sample={sample} stale={stale} confirmed={confirmed} irradianceSource={irradianceSource} calibration={calibrationRecord}
+ const reportView=<ProjectReport works={roof.works} strength={stale||strengthStale?null:strength.result} measured={strength.measured} photo={referenceImage||(groundPhoto&&sameFrame(groundPhoto.frame,config)?groundPhoto.url:null)} siteReview={stale?null:siteReview} siteSurvey={siteSurvey} electrical={electrical} config={config} panel={panel} obstacles={obstacles} design={stale?null:design} options={stale?{}:options} objective={objective} verification={stale?null:verification} stress={stale?null:stress} economics={economics} datum={datum} scene={scene} approved={approved} sample={sample} stale={stale} confirmed={confirmed} irradianceSource={irradianceSource} calibration={calibrationRecord}
   aiNote={health?.ai.configured?`AI ${health.ai.model} hỗ trợ đọc ảnh mái; hình học, bố trí và sản lượng do bộ tính toán thực hiện, không do AI tạo ra.`:'Chưa cấu hình AI; dữ liệu do kỹ sư nhập hoặc dữ liệu mẫu.'}/>
 
  /* ---- Map: finding the house, outlining it, scanning around it ------------------------------------ */
@@ -594,7 +611,10 @@ export default function App({start,account,project,onSave,onExit}:AppProps={}){
   setNotice(`Mái ${number(ringArea(polygon))} m². Kéo góc để chỉnh, bấm số đo để nhập chiều dài thật.`)
   log('Khoanh mái trên bản đồ',`${source} · ${polygon.length} góc · ${number(frame.roof_width_m)} × ${number(frame.roof_height_m)} m. Tỷ lệ theo ảnh vệ tinh, cần đối chiếu số đo thật.`,'warn')
   flyTo(centreOf(frame),frame);return next}
- const findingSteps=useRef<{past:Finding[][];future:Finding[][]}>({past:[],future:[]}),[editFinding,setEditFinding]=useState<string|null>(null)
+ const findingLive=useRef(findings),fitRevision=useRef(0),fitPending=useRef(false);findingLive.current=findings
+ function setFindings(list:Finding[]|null){if(!list){setDrawingFold(false);setAddingObject(false);addingObjectLive.current=false;}fitRevision.current++;fitPending.current=false;findingLive.current=list;setFindingsState(list)}
+ const findingSteps=useRef<{past:Finding[][];future:Finding[][]}>({past:[],future:[]}),[editFinding,setEditFinding]=useState<string|null>(null),[drawingFold,setDrawingFold]=useState(false)
+ const [addingObject,setAddingObject]=useState(false),addingObjectLive=useRef(false)
  const [weakSides,setWeakSides]=useState<[LngLat,LngLat][]>([])
  const lastOutline=useRef<{at?:LngLat;ring?:LngLat[];plus:LngLat[];minus:LngLat[];roof:Config}|null>(null)
  useEffect(()=>{const prev=lastOutline.current?.roof
@@ -821,20 +841,48 @@ export default function App({start,account,project,onSave,onExit}:AppProps={}){
   }finally{setScanRegion(null)}
  }
  // Results under review have their own undo: nothing here has touched the drawing yet.
- function showFindings(list:Finding[]){findingSteps.current={past:[],future:[]};setFindings(list);setEditFinding(list.find(f=>f.kind==='roof')?.id??null)}
- function reviseFindings(change:(f:Finding)=>Finding){if(!findings)return;findingSteps.current.past.push(findings);findingSteps.current.future=[];setFindings(findings.map(change))}
+ function showFindings(list:Finding[]){setAddingObject(false);addingObjectLive.current=false;list=list.map(f=>f.kind==='roof'?{...f,fit_lines:f.fit_lines??findingFolds(list)}:f);findingSteps.current={past:[],future:[]};setFindings(list);setEditFinding(list.find(f=>f.kind==='roof')?.id??null)}
+ function replaceFindings(next:Finding[]){const current=findingLive.current;if(fitPending.current){setNotice('Đang dựng lại mái; hãy chờ kết quả rồi sửa mục này.');return false}if(!current)return false;findingSteps.current.past.push(current);findingSteps.current.future=[];setFindings(next);return true}
+ function reviseFindings(change:(f:Finding)=>Finding){const current=findingLive.current;if(current)replaceFindings(current.map(change))}
+ function changeObjectKind(id:string,kind:string){const preset=PRESETS.find(p=>p.group==='roof'&&p.kind===kind);reviseFindings(f=>f.id===id&&f.kind==='object'?{...f,kind_guess:preset?.kind,label:preset?.label??'Vật trên mái',picked:true}:f)}
+ function changeObjectHeight(id:string,raw:string){try{const height=findingHeight(raw),current=findingLive.current;if(!current)return false;setNotice('');return replaceFindings(current.map(f=>f.id===id&&f.kind==='object'?{...f,height_m:height,height_from:height==null?'guess':'user',picked:true}:f))}catch(e){setNotice(e instanceof Error?e.message:'Chiều cao chưa hợp lệ.');return false}}
+ function deleteFindingObject(id:string){const current=findingLive.current;if(current&&replaceFindings(current.filter(f=>f.id!==id||f.kind!=='object')))setEditFinding(null)}
  function stepFindings(redo:boolean){const h=findingSteps.current,from=redo?h.future:h.past,to=redo?h.past:h.future,next=from.pop();if(!next||!findings){setNotice('Không còn thao tác để '+(redo?'làm lại.':'hoàn tác.'));return}to.push(findings);setFindings(next)}
  const toggleFinding=(id:string)=>reviseFindings(f=>f.id===id?{...f,picked:!f.picked}:f)
  const toggleFindingGroup=(kinds:FindingKind[],picked:boolean)=>reviseFindings(f=>kinds.includes(f.kind)?{...f,picked}:f)
- const setFindingRing=(id:string,ring:LngLat[],unsure?:Finding['unsure'])=>reviseFindings(f=>f.id===id?{...f,ring,picked:true,...(unsure?{unsure}:{})}:f)
+ function setFindingRing(id:string,ring:LngLat[],unsure?:Finding['unsure']){const roof=findingLive.current?.find(f=>f.id===id&&f.kind==='roof')
+  if(roof?.fit_options)return fitFinding(roof.fit_options,roof.roof_kind?.label??'Mái theo nếp chỉnh tay',{ring,unsure,keepFolds:true})
+  reviseFindings(f=>f.id===id?{...f,ring,picked:true,...(f.kind==='object'?{shape_edited:true,placeholder:undefined}:{}),...(unsure?{unsure}:{})}:f)
+ }
+ async function fitFinding(options:RoofFitOptions,label:string,edit?:{ring?:LngLat[];unsure?:Finding['unsure'];keepFolds?:boolean}){
+  const snapshot=findingLive.current;if(!snapshot)return;const current=snapshot.find(f=>f.kind==='roof');if(!current){setNotice('Cần có biên mái để đổi dạng mái.');return}
+  const roof=edit?.ring?{...current,ring:edit.ring,picked:true,fit_lines:followFindingOutline(current.ring,edit.ring,current.fit_lines??[]),...(edit.unsure?{unsure:edit.unsure}:{})}:current,origin=roof.ring[0]
+  if(edit?.keepFolds&&roof.fit_manual)options={...options,lines:(roof.fit_lines??[]).map(line=>line.map(p=>toEN(origin,p)))}
+   const drafting=options.lines!==undefined&&!edit?.ring&&(!!current.fit_incomplete||options.lines.length>(current.fit_lines?.length??0)),lines=options.lines?.map(line=>line.map(p=>fromEN(origin,p)))
+   const optimistic=snapshot.filter(f=>drafting||f.kind!=='face').map(f=>f.id===roof.id?{...roof,fit_incomplete:drafting?'Đang dựng lại mặt mái.':undefined,fit_tilt:options.tilt_deg,fit_options:{...options,lines:undefined},fit_manual:options.lines!==undefined,...(lines?{fit_lines:lines}:{})}:f)
+   // Each added line has its own undo, even while an earlier request is pending.
+   const rollback=fitPending.current&&!drafting?(findingSteps.current.past.at(-1)??snapshot):snapshot
+   if(!fitPending.current||drafting)findingSteps.current.past.push(snapshot);findingSteps.current.future=[];setFindings(optimistic);fitPending.current=true;const version=fitRevision.current
+   try{const answer=await fitRoof(roof.ring.map(p=>toEN(origin,p)),options);if(version!==fitRevision.current)return;if(drafting&&lines&&!answer.lines&&looseFoldEnds(roof.ring,lines).length)throw new Error('Còn đầu nếp chưa nối.');let next=fittedFindings(optimistic,roof,answer.faces,options.kind,label);if(options.lines)next=next.map(f=>f.id===roof.id?{...f,fit_incomplete:undefined,fit_lines:answer.lines?.map(line=>line.map(p=>fromEN(origin,p)))??optimistic.find(v=>v.id===roof.id)!.fit_lines}:f);setFindings(next);setNotice(answer.notes.join(' '))}
+   catch(e){if(version!==fitRevision.current)return;const message=e instanceof Error?e.message:'Chưa dựng được mái.';if(drafting){setFindings(optimistic.map(f=>f.id===roof.id?{...f,fit_incomplete:message}:f));setNotice(message+' Đang giữ các mặt mái hợp lệ gần nhất.')}else{setFindings(rollback);if(findingSteps.current.past.at(-1)===rollback)findingSteps.current.past.pop();setNotice(message)}}
+  }
+ function changeFolds(lines:LngLat[][]){const roof=findingLive.current?.find(f=>f.kind==='roof');if(!roof)return;const origin=roof.ring[0];void fitFinding({kind:roof.fit_options?.kind??(['flat','shed','gable','hip','l_or_t','thai','sawtooth','vault','pyramid'].includes(roof.roof_kind?.id??'')?roof.roof_kind!.id as RoofFitOptions['kind']:'gable'),tilt_deg:roof.fit_tilt??20,params:roof.fit_options?.params,lines:lines.map(line=>line.map(p=>toEN(origin,p)))},roof.roof_kind&&roof.roof_kind.id!=='flat'?roof.roof_kind.label:'Mái theo nếp chỉnh tay')}
+
+ function cancelMissingObject(){addingObjectLive.current=false;setAddingObject(false)}
+ function startMissingObject(){if(addingObjectLive.current){cancelMissingObject();return}if(!findingLive.current)return;setToolState('select');setDrawingFold(false);addingObjectLive.current=true;setAddingObject(true)}
+ function addMissingObject(point:LngLat){if(!addingObjectLive.current)return;cancelMissingObject();const current=findingLive.current;if(!current)return
+  const existing=findingObjectAt(current,point);if(existing){setEditFinding(existing.id);return}
+  const roof=current.find(f=>f.kind==='roof')?.ring??outerRoof(config).map(q=>frameToLngLat(config,q)),object=placeholderFinding(point,roof)
+  if(replaceFindings([...current,object])){setEditFinding(object.id);setNotice('Đã đặt khung tạm 1 × 1 m. Kéo để khớp vật và nhập chiều cao nếu biết.')}
+ }
  function dropFindings(){setFindings(null);setScanRegion(null)}
- async function acceptFindings(){if(!findings)return
+ async function acceptFindings(){if(fitPending.current){setNotice('Đang dựng lại mặt mái, hãy chờ kết quả.');return}if(!findings)return
   const pickedRoof=findings.some(f=>f.picked&&f.kind==='roof'&&f.ring.length>=3)
   let res=applyFindings(config,obstacles,findings)
   if(!res.added){setFindings(null);setNotice('Không có mục mới nào được thêm vào bản vẽ.');return}
   if(pickedRoof&&Math.max(res.config.roof_width_m,res.config.roof_height_m)>MAX_ROOF_SIDE_M){setError(`Mái tối đa ${MAX_ROOF_SIDE_M} m mỗi cạnh.`);return}
   if(health)try{await api.validateProject(res.config,panel,res.obstacles)}catch{
-   const noFaces={...res.config,roof_faces:config.roof_faces}
+   const noFaces={...res.config,roof_faces:res.config.roof_faces.filter(face=>!face.id.startsWith('detected:'))}
    try{await api.validateProject(noFaces,panel,res.obstacles);res={...res,config:noFaces}}catch(e){setError(e instanceof Error?e.message:'Kết quả nhận diện chưa hợp lệ; bỏ chọn bớt rồi thử lại.');return}
   }
   const shift=toEN(centreOf(config),centreOf(res.config)),far=pickedRoof&&Math.hypot(shift.x,shift.y)>=60
@@ -842,7 +890,8 @@ export default function App({start,account,project,onSave,onExit}:AppProps={}){
   if(pickedRoof)setWeakSides(findings.find(f=>f.picked&&f.kind==='roof')?.unsure??[])
   setConfig(res.config);setObstacles(res.obstacles);setScanned(true);setFindings(null);setError('')
   if(pickedRoof){setSample(false);setFile(null);setImage(null);setReferenceImage(null);setCalibrationRecord(null);setSourceName('');setVision(null);aiOutline.current=null;setPin(null);setSelected('roof');setStepUnsafe(1);if(far){setRoofInputs(readRoof(null));setDesignState(null);setOptions({});setRepair(null)}flyTo(centreOf(res.config),res.config)}
-  setNotice(`Đã đưa ${res.added} mục vào bản vẽ. Chiều cao là ước tính, bấm từng mục để kiểm tra.`)
+  setNotice(`Đã đưa ${res.added} mục vào bản vẽ. Chiều cao đọc từ ảnh cần kiểm tra; số bạn nhập được giữ nguyên.`)
+   if(findings.some(f=>f.kind==='roof'&&f.picked&&f.fit_incomplete))setNotice('Đã đưa các mặt mái hợp lệ gần nhất vào bản vẽ; các nếp đang vẽ chưa được áp dụng. Chiều cao là ước tính, cần kiểm tra.')
   log('Đưa kết quả nhận diện vào bản vẽ',`Đã thêm ${res.added} mục; chiều cao ước tính, chờ kỹ sư xác nhận.`,'warn')
  }
  /** AI reads the satellite cut-out of this roof and proposes the objects standing on it. */
@@ -881,8 +930,8 @@ export default function App({start,account,project,onSave,onExit}:AppProps={}){
  if(trimmedName)lastGoodName.current=trimmedName
  const draftStateForSave:DraftState=useMemo(()=>({
   config:trimmedName?config:{...config,project_name:lastGoodName.current},obstacles,panel,sample,objective,designState,
-  extras:{roof,economics,siteSurvey,datum,electricalSettings,electrical:electricalRun&&designState&&electricalRun.design===designState.result?{result:electricalRun.result,key:electricalRun.key}:null,sourceName,kind,calibration:calibrationRecord,approved,irradianceSource,sourceImage:image?.startsWith('data:')?image:null,referenceImage},
- }),[roof,config,trimmedName,obstacles,panel,sample,objective,designState,economics,siteSurvey,datum,electricalSettings,electricalRun,sourceName,kind,calibrationRecord,approved,irradianceSource,image,referenceImage])
+  extras:{roof,economics,siteSurvey,datum,electricalSettings,electrical:electrical?{result:electrical,key:electricalKey}:null,sourceName,kind,calibration:calibrationRecord,approved,irradianceSource,sourceImage:image?.startsWith('data:')?image:null,referenceImage},
+ }),[roof,config,trimmedName,obstacles,panel,sample,objective,designState,economics,siteSurvey,datum,electricalSettings,electrical,electricalKey,sourceName,kind,calibrationRecord,approved,irradianceSource,image,referenceImage])
  const {flushDraftNow,cancelSave}=useProjectSave({state:draftStateForSave,design,money1,placed,activeLayer,base,groundPhoto,hasRoof,evKey,onSave:managed?onSave:undefined,local:!hasProject,pending:!!image?.startsWith('blob:'),ready:evidenceReady,dragging,hydrated:hydratedEvidence.current&&!history.current.past.length&&!inputSequence.current,setSaveStatus})
  function matchesProject(v:Version):boolean{
   const vc=v.payload?.config
@@ -999,18 +1048,18 @@ export default function App({start,account,project,onSave,onExit}:AppProps={}){
  const sheetBody=sheet==='advisor'?<AdvisorPanel value={advisor} onChange={setAdvisor} config={config} panel={panel} obstacles={obstacles} confirmed={confirmed} disabled={!!busy||!health} onApply={applyAdvice} demo={demo} demoNote={demo?DEMO_NOTE:undefined}/>
   :sheet==='compare'?<><DesignOptions options={options} objective={objective} ready={optionsReady} busy={!!busy} weather={!!config.weather} onChoose={chooseObjective}/>{design&&<LayoutComparison design={design}/>}</>
   :sheet==='whatif'?<WhatIfPanel state={whatIf} config={config} obstacles={obstacles} customer={whatIfCustomer} inputKey={inputKey} confirmed={confirmed} disabled={!!busy||!health} onCustomer={p=>setAdvisor(a=>({...a,customer:{...whatIfCustomer,...p}}))} onStart={()=>void whatIf.start({request:{config,panel,obstacles,need:'max_energy',customer:whatIfCustomer},field_notes:whatIf.notes},inputKey)} onApply={applyWhatIf} onConfirm={confirmSite}/>
-  :!design?null:sheet==='electrical'?<ElectricalPanel config={config} panel={panel} design={design} obstacles={obstacles} stale={stale} result={electrical} onResult={r=>setElectricalRun(r?{design,result:r,key:electricalKey}:null)} survey={siteSurvey} siteKey={electricalKey} settings={electricalSettings} onSettings={setElectricalSettings} economics={economics} onEconomics={setEconomics} disabled={!!busy||!health}/>
-  :sheet==='finance'?<><EconomicsPanel value={economics} onChange={setEconomics} design={design} latitude={config.latitude}/><details className="handover-more"><summary><Icon name="chart" size={16}/>Nên lắp bao nhiêu tấm thì lời nhất?</summary><SizingAdvisor latitude={config.latitude} economics={economics} onEconomics={setEconomics} design={design} options={options} panelPrice={panel.price_vnd} budget={config.budget_vnd} onBudget={v=>{updateConfig('budget_vnd',v);setNotice('Đã đặt ngân sách tấm pin theo gợi ý. Cập nhật phương án để áp dụng.')}}/></details></>
+  :!design?null:sheet==='electrical'?<ElectricalPanel config={config} panel={panel} design={design} obstacles={obstacles} stale={stale} result={electrical} onResult={r=>{if(liveDesign.current===designState&&liveElectricalKey.current===electricalKey)setElectricalRun(r?{design,result:r,key:electricalKey}:null)}} survey={siteSurvey} siteKey={siteKey} settings={electricalSettings} onSettings={setElectricalSettings} economics={economics} onEconomics={setEconomics} disabled={!!busy||!health}/>
+  :sheet==='finance'?<><EconomicsPanel value={economics} onChange={setEconomics} design={design} latitude={config.latitude} config={config} survey={siteSurvey} electrical={electrical} strength={stale||strengthStale?null:strength.result}/><details className="handover-more"><summary><Icon name="chart" size={16}/>Nên lắp bao nhiêu tấm thì lời nhất?</summary><SizingAdvisor latitude={config.latitude} economics={economics} onEconomics={setEconomics} design={design} options={options} panelPrice={panel.price_vnd} budget={config.budget_vnd} onBudget={v=>{updateConfig('budget_vnd',v);setNotice('Đã đặt ngân sách tấm pin theo gợi ý. Cập nhật phương án để áp dụng.')}}/></details></>
   :<><HandoverSummary design={design} economics={economics} electrical={electrical} verification={verification} stale={stale} latitude={config.latitude}/>
    <div className="ed-handover-actions"><button className="ed-btn" disabled={!!busy||stale||!health} onClick={check}><Icon name="shield" size={16}/>{busy==='Kiểm tra phương án'?'Đang kiểm tra…':'Chạy kiểm tra'}</button><button className="ed-btn primary" onClick={approve} disabled={!!busy||stale||!confirmed||!verification?.valid||!health}><Icon name="check" size={16}/>Lưu bản kỹ sư duyệt</button><button className="ed-btn" onClick={()=>setShowReport(true)} disabled={stale}><Icon name="file" size={16}/>Báo cáo PDF</button><button className="ed-btn" onClick={exportSvg} disabled={stale}><Icon name="download" size={16}/>Bản vẽ SVG</button>{approved&&<Badge><Icon name="check" size={12}/>Bản duyệt #{approved}</Badge>}</div>
    {!verification&&<p className="muted-note">Chạy kiểm tra trước, đạt rồi mới lưu được bản duyệt.</p>}
    {verification&&<Card title="Kiểm tra phương án" icon="shield"><div className="check-results">{verification.checks.map(c=><div key={c.id}><span className={`check-symbol ${c.status.toLowerCase()}`}><Icon name={c.status==='PASS'?'check':'alert'} size={14}/></span><div><strong>{c.label}</strong><p>{c.detail}</p></div><Badge tone={c.status==='PASS'?'green':c.status==='WARN'?'amber':'red'}>{c.status==='PASS'?'Đạt':c.status==='WARN'?'Lưu ý':'Chưa đạt'}</Badge></div>)}</div></Card>}
    {drawing}
    {repair&&<div ref={repairCardRef}><Card title="Thay đổi sau khi cập nhật" icon="history">{repairBaseline&&<div className="before-after"><div><span>Trước</span><strong>{repairBaseline.metrics.panel_count} tấm</strong><small>{number(repairBaseline.metrics.annual_energy_mwh)} MWh/năm · {money(repairBaseline.metrics.estimated_cost_vnd)}</small></div><Icon name="arrow" size={20}/><div><span>Sau</span><strong>{repair.design.metrics.panel_count} tấm</strong><small>{number(repair.design.metrics.annual_energy_mwh)} MWh/năm · {money(repair.design.metrics.estimated_cost_vnd)}</small></div></div>}<div className="repair-summary"><div><strong>{repair.design.metrics.preserved_panel_count}</strong><span>vị trí giữ lại</span></div><div><strong>{number(repair.design.metrics.layout_preservation_rate_pct)}%</strong><span>tỷ lệ giữ bố trí</span></div><div><strong>{number(repair.design.metrics.annual_energy_mwh)}</strong><span>MWh/năm sau sửa</span></div></div></Card></div>}
-   <SiteReview config={config} panel={panel} obstacles={obstacles} design={design} stale={stale} survey={siteSurvey} onSurvey={setSiteSurvey} economics={economics} onEconomics={setEconomics} electrical={electrical} inputKind={kind} review={siteReview} onReview={r=>setSiteReviewRun(r&&design?{design,survey:siteSurvey,result:r}:null)} disabled={!health} onConfig={(patch,note)=>{remember();setConfig(c=>({...c,...patch}));setSheet(null);setStepUnsafe(3);setNotice(note)}}/>
+   <SiteReview config={config} panel={panel} obstacles={obstacles} design={design} stale={stale} survey={siteSurvey} onSurvey={setSiteSurvey} economics={economics} onEconomics={setEconomics} electrical={electrical} inputKind={kind} review={siteReview} onReview={r=>setSiteReviewRun(r&&design?{design,key:reviewKey,result:r}:null)} disabled={!health} onConfig={(patch,note)=>{remember();setConfig(c=>({...c,...patch}));setSheet(null);setStepUnsafe(3);setNotice(note)}}/>
    <details className="handover-more"><summary><Icon name="compass" size={16}/>Định vị lắp đặt ngoài hiện trường</summary><InstallationGuide config={config} design={design} datum={datum} onDatum={setDatum}/></details>
    <details className="handover-more"><summary><Icon name="layers" size={16}/>Thử 8 tình huống sai số đo đạc</summary><Card title="Khả năng chịu sai số" sub="Thử trên bố trí hiện tại, không tự xếp lại" icon="layers" action={<button className="button secondary small" disabled={!!busy||stale||!health} onClick={checkStress}>Thử 8 tình huống</button>}>{stress?<StressResults stress={stress} reserve={suggestedReserve} onHighlight={setHighlightedStress} onReserve={()=>{updateConfig('layout_edge_reserve_m',Math.max(config.layout_edge_reserve_m||0,suggestedReserve));setSheet(null);setStepUnsafe(3);setNotice('Đã thêm dự phòng. Cập nhật phương án rồi thử lại.')}}/>:<p className="empty-note">Chưa chạy.</p>}</Card></details>
-   <details className="handover-more"><summary><Icon name="shield" size={16}/>Phân tích độ bền nâng cao (20 kịch bản)</summary><RobustAuditPanel audit={robustAudit} busy={busy} disabled={stale||!health} onRun={()=>{void runRobustAudit()}} onApplyPanels={panels=>{if(!design||stale||busy||!panels.length)return;void commitPanels(panels,'áp dụng bố trí Max-Min');setNotice(`Đã đưa bố trí ${panels.length} tấm lên bản vẽ và đang kiểm tra lại; Ctrl Z để hoàn tác.`)}}/></details>
+   <details className="handover-more"><summary><Icon name="shield" size={16}/>Phân tích độ bền nâng cao (20 kịch bản)</summary><RobustAuditPanel audit={robustAudit} busy={busy} disabled={stale||!health} onRun={()=>{void runRobustAudit()}} onApplyPanels={panels=>{if(!design||stale||busy||!panels.length)return;void commitPanels(panels,'áp dụng bố trí Max-Min')}}/></details>
    <details className="handover-more"><summary><Icon name="help" size={16}/>Chiều cao đo chưa chắc thì sao?</summary><select aria-label="Vật cản cần thử" value={selectedObs?.id||''} onChange={e=>setSelected(e.target.value||null)}><option value="">Chọn vật cản</option>{obstacles.map(o=><option key={o.id} value={o.id}>{o.label}</option>)}</select><button className="ed-btn full" disabled={!selectedObs||!!busy||stale} onClick={()=>action('Kiểm tra độ nhạy chiều cao',async()=>{if(!selectedObs)return;const r=await api.uncertainty(config,panel,obstacles,selectedObs.id,Math.max(0,selectedObs.height_m-.3),selectedObs.height_m+.3);setUncertainty(r.explanation);log('Độ nhạy chiều cao',r.explanation,r.action==='ASK_ENGINEER'?'warn':'ok')})}>Thử lệch ±0,3 m</button>{uncertainty&&<p className="muted-note">{uncertainty}</p>}</details>
    <p className="muted-note">Bản sơ bộ cho đánh giá thiết kế. Kỹ sư có chứng chỉ cần xác nhận kết cấu, gió bão, phòng cháy và thủ tục tại chỗ trước khi thi công.</p></>
 
@@ -1044,9 +1093,9 @@ export default function App({start,account,project,onSave,onExit}:AppProps={}){
      const time=value??steady(now),liveScene=tilted?scene??previewScene(time,config,previous):previous
      const quick=!tilted&&!exploring&&hasRoof&&!scene&&layers.shadows?quickShadows(config,obstacles,sunAt(time,config.latitude,config.longitude),previous?.obstacle_elevations):null
      return <>
-     {hasRoof&&(warm||tilted)&&<Suspense fallback={null}><Stage3D active={tilted} clear={value?clearness(sky,config.weather,Number(value.date.slice(5,7)),value.hour,liveScene?.sun.altitude_deg??0):null} dragging={dragging} around={wantsAround&&aroundPhoto&&sameFrame(aroundPhoto.frame,config)?aroundPhoto:null} map={m} editable={!sheet&&!busy} heat={heat} grab={grab} probe={probe} onEditStart={beginCanvasEdit} onPatch={(id,p)=>updateObs(id,p,false)} onEditEnd={()=>void endCanvasEdit()} config={config} obstacles={obstacles} scene={liveScene} design={design} photo={referenceImage||(groundPhoto&&sameFrame(groundPhoto.frame,config)?groundPhoto.url:null)} layers={layers} date={tilted?time.date:date} selected={selected} hasRoof={hasRoof} onSelect={setSelected} onSnapshot={fn=>{snapshot3d.current=fn;setCanSnap(!!fn)}}/></Suspense>}
-      <Activity mode={tilted||exploring?'hidden':'visible'}><StageEditor active={!tilted&&!exploring} quick={quick} map={m} config={config} obstacles={obstacles} scene={scene} design={design} stale={stale} selected={selected} tool={tool} layers={layers} hasRoof={hasRoof} heat={heat?.url??null} editable={editable} panelsEditable={!!design&&!stale&&!busy} photo={referenceImage} buildings={shownBuildings} pin={pin} slots={slots} highlight={highlight} clock={time} findings={findings??undefined} scanRegion={scanRegion}
-       onSelect={setSelected} onTool={setToolState} onNotice={setNotice} onBuilding={useBuilding} onBox={b=>void outlineInBox(b)} onPick={p=>void(tool==='pick-add'||tool==='pick-cut'?refineOutline(p,tool==='pick-add'):outlineAtPoint(p))} onDetect={r=>void detectIn(r)} onToggleFinding={toggleFinding} editFinding={editFinding} onFindingRing={(id,ring)=>setFindingRing(id,ring)} unsure={findings?findings.find(f=>f.id===editFinding)?.unsure:weakSides} onDropRoof={removeRoof} onDropShape={w=>void removeShape(w)} onRoof={p=>void setRoof(p)} onEdge={(i,length)=>{const r=setEdgeLength(outerRoof(config),i,1,length,{width:1e4,height:1e4});if(r.ok)void setRoof(r.ring);else setNotice(r.reason)}} onGeometry={p=>void patchGeometry(p)} onAddPolygon={p=>void addPolygon(p)} onPlace={placePreset} onPatch={(id,p)=>updateObs(id,p,false)} onMoveMany={moveMany} onDeleteMany={deleteMany} onPaste={pasteCopies} onEditStart={beginCanvasEdit} onEditEnd={()=>void endCanvasEdit()} onPanelsMove={movePanels} onPanelsDelete={deletePanels} onAddPanel={addPanel} onMoveHouse={moveHouse}/></Activity></>}}</SunFrame>}</MapStage>
+     {hasRoof&&(warm||tilted)&&<Suspense fallback={null}><Stage3D active={tilted} clear={value?clearness(sky,config.weather,Number(value.date.slice(5,7)),value.hour,liveScene?.sun.altitude_deg??0):null} dragging={dragging} around={wantsAround&&aroundPhoto&&sameFrame(aroundPhoto.frame,config)?aroundPhoto:null} map={m} editable={!sheet&&!busy} heat={heat} grab={grab} probe={probe} onEditStart={beginCanvasEdit} onPatch={(id,p)=>updateObs(id,p,false)} onEditEnd={()=>void endCanvasEdit()} config={config} obstacles={obstacles} scene={liveScene} design={shownDesign} photo={referenceImage||(groundPhoto&&sameFrame(groundPhoto.frame,config)?groundPhoto.url:null)} layers={layers} date={tilted?time.date:date} selected={selected} hasRoof={hasRoof} onSelect={setSelected} onSnapshot={fn=>{snapshot3d.current=fn;setCanSnap(!!fn)}}/></Suspense>}
+      <Activity mode={tilted||exploring?'hidden':'visible'}><StageEditor active={!tilted&&!exploring} quick={quick} map={m} config={config} obstacles={obstacles} scene={scene} design={shownDesign} stale={stale} selected={selected} tool={tool} layers={layers} hasRoof={hasRoof} heat={heat?.url??null} editable={editable} panelsEditable={!!design&&!stale&&!busy} photo={referenceImage} buildings={shownBuildings} pin={pin} slots={slots} highlight={highlight} clock={time} findings={findings??undefined} scanRegion={scanRegion}
+       onSelect={setSelected} onTool={setToolState} onNotice={setNotice} onBuilding={useBuilding} onBox={b=>void outlineInBox(b)} onPick={p=>void(tool==='pick-add'||tool==='pick-cut'?refineOutline(p,tool==='pick-add'):outlineAtPoint(p))} onDetect={r=>void detectIn(r)} onToggleFinding={toggleFinding} onEditFinding={id=>{setDrawingFold(false);setEditFinding(id)}} addingFindingObject={addingObject} onAddFindingObject={addMissingObject} onCancelFindingObject={cancelMissingObject} editFinding={editFinding} drawingFindingFold={drawingFold} onFindingFoldDone={()=>setDrawingFold(false)} onFindingLines={changeFolds} onFindingRing={(id,ring)=>setFindingRing(id,ring)} unsure={findings?findings.find(f=>f.id===editFinding)?.unsure:weakSides} onDropRoof={removeRoof} onDropShape={w=>void removeShape(w)} onRoof={p=>void setRoof(p)} onEdge={(i,length)=>{const r=setEdgeLength(outerRoof(config),i,1,length,{width:1e4,height:1e4});if(r.ok)void setRoof(r.ring);else setNotice(r.reason)}} onGeometry={p=>void patchGeometry(p)} onAddPolygon={p=>void addPolygon(p)} onPlace={placePreset} onPatch={(id,p)=>updateObs(id,p,false)} onMoveMany={moveMany} onDeleteMany={deleteMany} onPaste={pasteCopies} onEditStart={beginCanvasEdit} onEditEnd={()=>void endCanvasEdit()} onPanelsMove={movePanels} onPanelsDelete={deletePanels} onAddPanel={addPanel} onMoveHouse={moveHouse}/></Activity></>}}</SunFrame>}</MapStage>
 
    {!exploring&&<>
    <aside className="ed-left" aria-label="Dữ liệu thiết kế"><div className="ed-tabs" role="tablist"><button type="button" role="tab" aria-selected={!systemTab} onClick={()=>{setFly(null);setSheet(null);setStepUnsafe(1)}}>Hiện trạng</button><button type="button" role="tab" aria-selected={systemTab} disabled={!hasRoof} onClick={()=>{setFly(null);if(sheet)closeSheet();setStepUnsafe(3)}}>Hệ pin</button></div>
@@ -1056,7 +1105,7 @@ export default function App({start,account,project,onSave,onExit}:AppProps={}){
     {!systemTab&&obstacles.length>0&&<div className="ed-objects">{obstacles.map(o=><button key={o.id} type="button" className={selected===o.id?'on':''} onClick={()=>setSelected(o.id)}><Icon name={placedIn(o)} size={15}/><span>{o.label}</span><small>{number(o.height_m)} m{o.height_assumed?' ?':''}</small><i className={o.confirmed?'ok':''} title={o.confirmed?'Đã duyệt':'Chờ duyệt'}/></button>)}</div>}
    </aside>
    {openRow&&<aside className="ed-fly" aria-label={openRow.title}><header><strong>{openRow.title}</strong><button type="button" className="ed-x" aria-label="Đóng" onClick={()=>setFly(null)}><Icon name="close" size={15}/></button></header>{openRow.body}</aside>}
-   {!sheet&&<aside className="ed-right" aria-label="Thuộc tính">{findings?<FindingsPanel findings={findings} busy={!!busy} onToggle={toggleFinding} onToggleGroup={toggleFindingGroup} editing={editFinding} onEdit={setEditFinding} onSquare={()=>void squareUp()} onExtend={mapConfig.outliner?add=>pickTool(add?'pick-add':'pick-cut'):undefined} onAccept={()=>void acceptFindings()} onDrop={dropFindings} onRescan={()=>{dropFindings();pickTool('detect')}}/>:objectPanel||facePanel||openingPanel||(roofPicked&&hasRoof?roofPanel:null)||panelCard||<>{progress}{resultCard}{worksCard}</>}</aside>}
+   {!sheet&&<aside className="ed-right" aria-label="Thuộc tính">{findings?<FindingsPanel addingObject={addingObject} onAddObject={startMissingObject} drawingFold={drawingFold} onDrawFold={()=>{setToolState('select');setDrawingFold(v=>!v)}} onFit={(o,label,keepFolds)=>{setDrawingFold(false);void fitFinding(o,label,{keepFolds})}} findings={findings} busy={!!busy} onToggle={toggleFinding} onToggleGroup={toggleFindingGroup} editing={editFinding} onEdit={id=>{setDrawingFold(false);setToolState('select');setEditFinding(id)}} onObjectKind={changeObjectKind} onObjectHeight={changeObjectHeight} onDeleteObject={deleteFindingObject} onSquare={()=>void squareUp()} onExtend={mapConfig.outliner?add=>pickTool(add?'pick-add':'pick-cut'):undefined} onAccept={()=>void acceptFindings()} onDrop={dropFindings} onRescan={()=>{dropFindings();pickTool('detect')}}/>:objectPanel||facePanel||openingPanel||(roofPicked&&hasRoof?roofPanel:null)||panelCard||<>{progress}{resultCard}{worksCard}</>}</aside>}
    </>}
    {!exploring&&!placed&&hasRoof&&!busy&&!pin&&!demo&&<div className="ed-pin-card"><span>Mái này chưa có vị trí thật</span><button type="button" className="ed-btn primary" onClick={()=>document.querySelector<HTMLInputElement>('.ed-search input')?.focus()}>Tìm địa chỉ</button></div>}
    {!exploring&&pin&&hasRoof&&!busy&&<div className="ed-pin-card"><span>Đang xem vị trí khác</span><button type="button" className="ed-btn primary" onClick={()=>pickTool('box')}>Khoanh mái mới ở đây</button><button type="button" className="ed-btn" onClick={bringRoofHere}>Đưa mái đang vẽ tới đây</button><button type="button" className="ed-btn" onClick={()=>{setPin(null);goHome()}}>Quay lại</button></div>}
@@ -1076,6 +1125,7 @@ export default function App({start,account,project,onSave,onExit}:AppProps={}){
     {backendError&&<div><Icon name="info" size={16}/><span>Chưa kết nối máy chủ tính toán. Vẫn xem bản đồ và khoanh mái được; phần tính sẽ chạy khi máy chủ phản hồi.</span></div>}
     {stale&&!busy&&<div><Icon name="history" size={16}/><span>Mặt bằng đã đổi, phương án đang hiện là bản cũ.</span>{!confirmed?<button className="act" onClick={confirmSite}>Xác nhận mặt bằng</button>:<button className="act" disabled={!health} onClick={()=>void repairDesign()}>Cập nhật, giữ tấm cũ</button>}</div>}
     {tool!=='select'&&!busy&&<div className="hint"><span>{tool.startsWith('place:')?`Bấm lên bản đồ để đặt ${PRESETS.find(p=>'place:'+p.kind===tool)?.label.replace('Nhà 1 tầng','nhà').toLowerCase()}. Kéo để chọn cỡ, Esc khi xong.`:TOOL_HINTS[tool]}</span><button className="act" onClick={()=>setToolState('select')}>Xong</button></div>}
+    {exitStuck&&onExit&&<div role="alert" className="bad"><Icon name="alert" size={16}/><span>Dự án chưa lưu xong. Thoát lúc này có thể mất phần vừa sửa.</span><button className="act" onClick={()=>{setExitStuck(false);void resetProject()}}>Lưu lại rồi thoát</button><button className="act" onClick={onExit}>Vẫn thoát</button></div>}
     {notice&&<div role="status"><span>{notice}</span><button onClick={()=>setNotice('')} aria-label="Đóng"><Icon name="close" size={14}/></button></div>}
     {busy&&<div role="status"><span className="spinner"/><span>{busy}…<OutlineProgress/></span></div>}
    </div>

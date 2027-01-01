@@ -1,0 +1,87 @@
+{
+  "seed": 41029,
+  "region": "Dutch checked crops only; lab/vn has no object labels and is not scored",
+  "protocol": "Random half of photos for tuning; frozen other half for reporting. Five clicks per true object >= 0.3 m2. Median-size baseline fitted only on training photos.",
+  "training_photos": [
+    "delft-1",
+    "eindhoven-0"
+  ],
+  "reporting_photos": [
+    "delft-0",
+    "eindhoven-1"
+  ],
+  "contrast": 8,
+  "median_size_m": [
+    0.8999999999999915,
+    1.6794201447670711
+  ],
+  "middle_half_fallback_objects": 2,
+  "centre_outside_labels": 19,
+  "caveat": "Empty central halves of fragmented labels use the largest component central half; IoU still uses the full label. Geometric centre clicks are not moved.",
+  "train": {
+    "candidate": {
+      "clicks": 300,
+      "photos": 2,
+      "crops": 18,
+      "objects": 60,
+      "iou50_share": 0.016666666666666666,
+      "median_iou": 0.0,
+      "found_false_share": 0.7433333333333333
+    },
+    "fixed_1m": {
+      "clicks": 300,
+      "photos": 2,
+      "crops": 18,
+      "objects": 60,
+      "iou50_share": 0.14666666666666667,
+      "median_iou": 0.33135861230572633,
+      "found_false_share": 0.0
+    },
+    "median_box": {
+      "clicks": 300,
+      "photos": 2,
+      "crops": 18,
+      "objects": 60,
+      "iou50_share": 0.03666666666666667,
+      "median_iou": 0.2501639006155916,
+      "found_false_share": 0.0
+    }
+  },
+  "report": {
+    "candidate": {
+      "clicks": 145,
+      "photos": 2,
+      "crops": 14,
+      "objects": 29,
+      "iou50_share": 0.006896551724137931,
+      "median_iou": 0.0,
+      "found_false_share": 0.6275862068965518
+    },
+    "fixed_1m": {
+      "clicks": 145,
+      "photos": 2,
+      "crops": 14,
+      "objects": 29,
+      "iou50_share": 0.06206896551724138,
+      "median_iou": 0.2676668447661671,
+      "found_false_share": 0.0
+    },
+    "median_box": {
+      "clicks": 145,
+      "photos": 2,
+      "crops": 14,
+      "objects": 29,
+      "iou50_share": 0.041379310344827586,
+      "median_iou": 0.25286984479631974,
+      "found_false_share": 0.0
+    }
+  },
+  "accepted": false,
+  "seconds": 12.514999999999418,
+  "picture_review_verdicts": {
+    "real": 31,
+    "not real": 100,
+    "unclear": 15
+  },
+  "unlabelled_vietnamese_photos": 44
+}

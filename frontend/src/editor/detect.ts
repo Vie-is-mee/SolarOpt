@@ -1,16 +1,17 @@
 // Pure conversion between region-detection outputs (mapApi.read / mapApi.objects) and reviewable findings.
 // Nothing touches the drawing until the engineer accepts picked findings through applyFindings().
+import {PRESETS} from '../assets'
 import {footprint,polygonObstacle} from '../editorGeometry'
-import {ringArea} from '../roofEdit'
+import {insideRing,ringArea} from '../roofEdit'
 import type {Config,Obstacle,Point,RoofFace} from '../studioTypes'
 import {carryObstacles,centreOf,frameFromRing,frameToLngLat,fromEN,lngLatToFrame,ringAreaEN,ringContains,toEN} from './geo'
 import type {LngLat} from './geo'
 import type {Building,RoofThing} from './mapImagery'
 import {besideRoof,lngLatToPct,pctToLngLat,readObjects,squareFrame,treeTop,unsureSides} from './readPlace'
-import type {Reading} from './readPlace'
+import type {Reading,FittedFace,RoofFitKind,RoofFitOptions} from './readPlace'
 
 export type FindingKind='roof'|'face'|'object'|'tree'|'house'
-export type Finding={id:string;kind:FindingKind;label:string;ring:LngLat[];height_m:number|null;height_from:'model'|'shadow'|'map'|'guess';score:number;picked:boolean;tilt_deg?:number;downhill_deg?:number;diameter_m?:number;kind_guess?:string;/** Sides the picture shows poorly, as pairs of corners. */unsure?:[LngLat,LngLat][]}
+export type Finding={fit_incomplete?:string;fit_options?:RoofFitOptions;fit_manual?:boolean;fit_lines?:LngLat[][];fit_tilt?:number;user_made?:boolean;roof_kind?:Reading['roof_kind'];face_count?:number;id:string;kind:FindingKind;label:string;ring:LngLat[];height_m:number|null;height_from:'model'|'shadow'|'map'|'guess'|'user';shape_edited?:boolean;placeholder?:boolean;score:number;picked:boolean;tilt_deg?:number;downhill_deg?:number;diameter_m?:number;kind_guess?:string;/** Sides the picture shows poorly, as pairs of corners. */unsure?:[LngLat,LngLat][]}
 export type Wanted={roof:boolean;objects:boolean;trees:boolean;houses:boolean}
 
 const r1=(v:number)=>Math.round(v*10)/10
@@ -21,7 +22,15 @@ const score01=(v:number)=>Number.isFinite(v)?r2(clamp(v,0,1)):0
 
 const THING_LABELS:Record<string,string>={tank:'Bồn nước',ac:'Cục nóng máy lạnh',stair:'Tum thang',skylight:'Giếng trời',solar_heater:'Máy nước nóng mặt trời',box:'Vật trên mái',unknown:'Vật trên mái'}
 const THING_HEIGHTS:Record<string,number>={tank:1.5,ac:.7,stair:2.7,skylight:.4,solar_heater:1.4,box:1,unknown:1}
-const VALID_KINDS=new Set(['tank','ac','stair','skylight','solar_heater'])
+const VALID_KINDS=new Set<string>(PRESETS.filter(p=>p.group==='roof').map(p=>p.kind))
+
+export function findingHeight(raw:string):number|null{
+ if(!raw.trim())return null
+ const value=Number(raw.trim().replace(',','.'))
+ if(!Number.isFinite(value)||value<=0||value>20)throw new Error('Chiều cao phải lớn hơn 0 và không quá 20 m; để trống nếu chưa biết.')
+ return value
+}
+
 
 /** Approximates a circular crown on the ground as a closed LngLat ring. */
 export function circleRing(centre:LngLat,diameter_m:number,steps=16):LngLat[]{
@@ -84,7 +93,7 @@ export function findingsFrom(
    mainRoofRing=outlineRing
    const s=score01(reading.roof_seen??.75)
    const h=reading.roof_height_m!=null&&reading.roof_height_m>0?r1(reading.roof_height_m):null
-   out.push({id:'roof-0',kind:'roof',label:'Mái nhà',ring:outlineRing,height_m:h,height_from:h!=null?'model':'guess',score:s,picked:s>=.5,unsure:unsureSides(outlineRing,reading.outline_edges)})
+   out.push({id:'roof-0',kind:'roof',roof_kind:reading.roof_kind,face_count:reading.faces.length,label:'Mái nhà',ring:outlineRing,height_m:h,height_from:h!=null?'model':'guess',score:s,picked:s>=.5,unsure:unsureSides(outlineRing,reading.outline_edges)})
   }else{
    let bestIdx=-1,bestRank=-1,bestRing:LngLat[]|null=null
    reading.houses.forEach((h,i)=>{
@@ -111,7 +120,7 @@ export function findingsFrom(
    if(!ringContains(region,ringCentre(ring)))return
    const s=score01(reading.roof_seen??.7)
    const hm=baseEave!=null?r1(baseEave+v.height_above_eave_m):v.height_above_eave_m>0?r1(v.height_above_eave_m):null
-   out.push({id:`face-${i}`,kind:'face',label:`Mặt mái ${i+1}`,ring,height_m:hm,height_from:baseEave!=null?'model':'guess',score:s,picked:s>=.5,tilt_deg:r1(clamp(v.tilt_deg,0,60)),downhill_deg:r1(((v.downhill_deg%360)+360)%360)})
+   out.push({id:`face-${i}`,kind:'face',roof_kind:reading.roof_kind,face_count:reading.faces.length,label:`Mặt mái ${i+1}`,ring,height_m:hm,height_from:baseEave!=null?'model':'guess',score:s,picked:s>=.5,tilt_deg:r1(clamp(v.tilt_deg,0,60)),downhill_deg:r1(((v.downhill_deg%360)+360)%360)})
   })
  }
 
@@ -139,7 +148,7 @@ export function findingsFrom(
    if(seenCenters.some(v=>distM(v.c,c)<Math.max(1,Math.min(v.span,span)*.6)))return
    const s=score01(o.confidence),hm=o.height_m>0?r1(o.height_m):null
    seenCenters.push({c,span})
-   out.push({id:`obj-${i}`,kind:'object',label:nextLabel('Vật trên mái'),ring,height_m:hm,height_from:'model',score:s,picked:s>=.5})
+   out.push({id:`obj-${i}`,kind:'object',label:nextLabel(o.label),ring,height_m:hm,height_from:'guess',score:s,picked:s>=.5,kind_guess:o.kind??undefined})
   })
  }
 
@@ -191,12 +200,52 @@ function sameFace(a:RoofFace,b:RoofFace):boolean{
  return Math.hypot(ca.x-cb.x,ca.y-cb.y)<1&&Math.abs(ringArea(a.polygon)-ringArea(b.polygon))<=Math.max(1,Math.min(ringArea(a.polygon),ringArea(b.polygon))*.5)
 }
 
-/** Applies only picked findings to the project state, deduplicating against existing objects and marking new items unconfirmed. */
+// Check entire edges because a concave outline can exclude the space between two inside vertices.
+function faceFits(face:Point[],roof:Point[]):boolean{
+ const cross=(a:Point,b:Point)=>a.x*b.y-a.y*b.x,sub=(a:Point,b:Point)=>({x:a.x-b.x,y:a.y-b.y})
+ const contains=(p:Point)=>insideRing(roof,p)||roof.some((a,i)=>{const b=roof[(i+1)%roof.length],d=sub(b,a),t=Math.max(0,Math.min(1,((p.x-a.x)*d.x+(p.y-a.y)*d.y)/(d.x*d.x+d.y*d.y||1)));return Math.hypot(p.x-a.x-t*d.x,p.y-a.y-t*d.y)<.005})
+ return face.every((a,i)=>{if(!contains(a))return false;const b=face[(i+1)%face.length],r=sub(b,a),cuts=[0,1];roof.forEach((c,j)=>{const s=sub(roof[(j+1)%roof.length],c),den=cross(r,s);if(Math.abs(den)<1e-10)return;const q=sub(c,a),t=cross(q,s)/den,u=cross(q,r)/den;if(t>0&&t<1&&u>=0&&u<=1)cuts.push(t)});cuts.sort((x,y)=>x-y);return cuts.slice(1).every((t,j)=>contains({x:a.x+r.x*(t+cuts[j])/2,y:a.y+r.y*(t+cuts[j])/2}))})
+}
+
+export function followFindingOutline(before:LngLat[],after:LngLat[],lines:LngLat[][]):LngLat[][]{
+ if(before.length<3||after.length<3)return lines
+ const origin=before[0],old=before.map(p=>toEN(origin,p)),next=after.map(p=>toEN(origin,p))
+ const project=(p:Point,ring:Point[])=>{let best={distance:Infinity,index:0,t:0,point:p};ring.forEach((a,i)=>{const b=ring[(i+1)%ring.length],dx=b.x-a.x,dy=b.y-a.y,t=clamp(((p.x-a.x)*dx+(p.y-a.y)*dy)/(dx*dx+dy*dy||1),0,1),point={x:a.x+t*dx,y:a.y+t*dy},distance=Math.hypot(p.x-point.x,p.y-point.y);if(distance<best.distance)best={distance,index:i,t,point}});return best}
+ return lines.map(line=>line.map(q=>{const p=toEN(origin,q),at=project(p,old);if(at.distance>.15)return q
+  if(old.length!==next.length)return fromEN(origin,project(p,next).point)
+  const a=next[at.index],b=next[(at.index+1)%next.length];return fromEN(origin,{x:a.x+(b.x-a.x)*at.t,y:a.y+(b.y-a.y)*at.t})}))
+}
+
+/** The outline is stored rounded, so a face corner that belongs on it is put back on it: the server allows 1 mm. */
+function ontoOutline(p:Point,roof:Point[]):Point{
+ let best=.03,out=p
+ for(const q of roof)if(Math.hypot(p.x-q.x,p.y-q.y)<best){best=Math.hypot(p.x-q.x,p.y-q.y);out=q}
+ if(out!==p)return out
+ roof.forEach((a,i)=>{const b=roof[(i+1)%roof.length],dx=b.x-a.x,dy=b.y-a.y,t=clamp(((p.x-a.x)*dx+(p.y-a.y)*dy)/(dx*dx+dy*dy||1),0,1),q={x:a.x+t*dx,y:a.y+t*dy},d=Math.hypot(p.x-q.x,p.y-q.y);if(d<best){best=d;out=q}})
+ return {x:Math.round(out.x*1e5)/1e5,y:Math.round(out.y*1e5)/1e5}
+}
+
+export function findingFolds(list:Finding[]):LngLat[][]{
+ const faces=list.filter(f=>f.kind==='face'),lines:LngLat[][]=[],near=(a:LngLat,b:LngLat)=>distM(a,b)<.03
+ faces.forEach((face,i)=>face.ring.forEach((a,k)=>{const b=face.ring[(k+1)%face.ring.length];if(faces.slice(0,i).some(other=>other.ring.some((p,n)=>{const q=other.ring[(n+1)%other.ring.length];return near(a,p)&&near(b,q)||near(a,q)&&near(b,p)}))&&!lines.some(([p,q])=>near(a,p)&&near(b,q)||near(a,q)&&near(b,p)))lines.push([a,b])}))
+ return lines
+}
+
+/** A fold can meet another fold halfway along it, including at a T junction. */
+export function looseFoldEnds(outline:LngLat[],lines:LngLat[][]):{line:number;end:number}[]{
+ if(!outline.length)return []
+ const origin=outline[0],ring=outline.map(p=>toEN(origin,p)),folds=lines.map(line=>line.map(p=>toEN(origin,p))),loose:{line:number;end:number}[]=[]
+ const touches=(p:Point,a:Point,b:Point)=>{const dx=b.x-a.x,dy=b.y-a.y,t=Math.max(0,Math.min(1,((p.x-a.x)*dx+(p.y-a.y)*dy)/(dx*dx+dy*dy||1)));return Math.hypot(p.x-a.x-t*dx,p.y-a.y-t*dy)<.03}
+ folds.forEach((line,i)=>line.forEach((p,end)=>{if(!ring.some((a,k)=>touches(p,a,ring[(k+1)%ring.length]))&&!folds.some((other,j)=>i!==j&&other.length===2&&touches(p,other[0],other[1])))loose.push({line:i,end})}))
+ return loose
+}
+
 export function applyFindings(config:Config,obstacles:Obstacle[],findings:Finding[]):{config:Config;obstacles:Obstacle[];added:number}{
  const picked=findings.filter(f=>f.picked)
  if(!picked.length)return {config,obstacles,added:0}
 
- let nextConfig:Config={...config,roof_faces:[...(config.roof_faces||[])],roof_openings:[...(config.roof_openings||[])]}
+ const readingFaces=picked.some(f=>f.kind==='face'),made=picked.some(f=>f.kind==='face'&&f.user_made),manual=(config.roof_faces||[]).filter(f=>!made&&!f.id.startsWith('detected:'))
+ let nextConfig:Config={...config,roof_faces:[...(readingFaces?manual:config.roof_faces||[])],roof_openings:[...(config.roof_openings||[])]}
  let nextObs:Obstacle[]=obstacles.slice()
  let added=0
 
@@ -211,7 +260,7 @@ export function applyFindings(config:Config,obstacles:Obstacle[],findings:Findin
    ...config,
    ...frame,
    roof_polygon:polygon,
-   roof_faces:[],
+   roof_faces:far?[]:nextConfig.roof_faces.map(face=>({...face,polygon:face.polygon.map(p=>lngLatToFrame(frame,frameToLngLat(config,p)))})).filter(face=>faceFits(face.polygon,polygon)),
    roof_openings:[],
    roof_tilt_deg:0,
    roof_elevation_m:eave,
@@ -226,13 +275,14 @@ export function applyFindings(config:Config,obstacles:Obstacle[],findings:Findin
   added++
  }
 
- // Faces in the active frame.
+ // Existing manual faces keep priority over a fresh reading; a shape the user just chose replaces them.
+ const hasManual=nextConfig.roof_faces.some(face=>!face.id.startsWith('detected:'))
  for(const f of picked){
-  if(f.kind!=='face'||f.ring.length<3)continue
-  const poly=f.ring.map(p=>lngLatToFrame(nextConfig,p)).map(p=>({x:r3(clamp(p.x,0,nextConfig.roof_width_m)),y:r3(clamp(p.y,0,nextConfig.roof_height_m))}))
-  if(ringArea(poly)<.5)continue
+  if(f.kind!=='face'||f.ring.length<3||hasManual)continue
+  const poly=f.ring.map(p=>lngLatToFrame(nextConfig,p)).map(p=>({x:r3(clamp(p.x,0,nextConfig.roof_width_m)),y:r3(clamp(p.y,0,nextConfig.roof_height_m))})).map(p=>nextConfig.roof_polygon.length>=3?ontoOutline(p,nextConfig.roof_polygon):p)
+  if(ringArea(poly)<.5||nextConfig.roof_polygon.length>=3&&!faceFits(poly,nextConfig.roof_polygon))continue
   const face:RoofFace={
-   id:crypto.randomUUID(),
+   id:(f.user_made?'':'detected:')+crypto.randomUUID(),
    label:(f.label||`Mặt mái ${nextConfig.roof_faces.length+1}`).slice(0,60),
    polygon:poly,
    elevation_m:f.height_m!=null&&f.height_m>0?r2(f.height_m):nextConfig.roof_elevation_m,
@@ -241,7 +291,7 @@ export function applyFindings(config:Config,obstacles:Obstacle[],findings:Findin
    installable:true,
   }
   if(!nextConfig.roof_faces.some(existing=>sameFace(existing,face))){
-   nextConfig.roof_faces.push(face);nextConfig.geometry_confirmed=false;added++
+   nextConfig.roof_faces.push(face);nextConfig.geometry_confirmed=false;if(!config.roof_faces.some(existing=>sameFace(existing,face)))added++
   }
  }
 
@@ -251,7 +301,7 @@ export function applyFindings(config:Config,obstacles:Obstacle[],findings:Findin
   if(f.kind==='object'&&f.ring.length>=3){
    const pts=f.ring.map(p=>lngLatToFrame(nextConfig,p))
    const kind=f.kind_guess&&VALID_KINDS.has(f.kind_guess)?f.kind_guess:null
-   const h=f.height_m!=null&&f.height_m>0?r1(f.height_m):(THING_HEIGHTS[f.kind_guess||'']??1)
+   const h=f.height_m!=null&&f.height_m>0?(f.height_from==='user'?f.height_m:r1(f.height_m)):(THING_HEIGHTS[f.kind_guess||'']??1)
    const poly=polygonObstacle(pts)
    const roundTank=kind==='tank'&&poly.width_m!=null&&poly.depth_m!=null&&Math.abs(poly.width_m-poly.depth_m)/Math.max(poly.width_m,poly.depth_m)<.35
    const obs:Obstacle={
@@ -263,9 +313,9 @@ export function applyFindings(config:Config,obstacles:Obstacle[],findings:Findin
     source:'manual',
     confidence:score01(f.score),
     confirmed:false,
-    height_assumed:true,
+    height_assumed:f.height_from!=='user'||f.height_m==null,
     ...poly,
-    ...(roundTank?{shape:'ellipse' as const,points:[]}:{}),
+    ...(roundTank&&!f.shape_edited?{shape:'ellipse' as const,points:[]}:{}),
    } as Obstacle
    if(!nextObs.some(e=>sameObstacle(e,obs))){nextObs.push(obs);added++}
   }else if(f.kind==='tree'&&f.ring.length>=3){
@@ -284,6 +334,32 @@ export function applyFindings(config:Config,obstacles:Obstacle[],findings:Findin
   }
  }
 
+ if(readingFaces&&config.roof_faces.some(old=>old.id.startsWith('detected:')&&!nextConfig.roof_faces.some(face=>sameFace(old,face))))added++
  if(added>0)nextConfig.geometry_confirmed=false
  return {config:nextConfig,obstacles:nextObs,added}
+}
+
+export function fittedFindings(list:Finding[],roof:Finding,faces:FittedFace[],kind:RoofFitKind,label:string):Finding[]{
+ const origin=roof.ring[0],kindInfo={id:kind,label,sure:true},folds:LngLat[][]=[]
+ for(let i=0;i<faces.length;i++)for(let j=0;j<i;j++)for(let k=0;k<faces[i].polygon.length;k++){const a=faces[i].polygon[k],b=faces[i].polygon[(k+1)%faces[i].polygon.length],near=(p:Point,q:Point)=>Math.hypot(p.x-q.x,p.y-q.y)<1e-5;if(faces[j].polygon.some((p,n)=>near(p,b)&&near(faces[j].polygon[(n+1)%faces[j].polygon.length],a)))folds.push([fromEN(origin,a),fromEN(origin,b)])}
+ return [...list.filter(f=>f.kind!=='face').map(f=>f.id===roof.id?{...f,roof_kind:kindInfo,face_count:faces.length,fit_lines:folds}:f),...faces.map((f,i)=>({id:'fit-'+i,kind:'face' as const,label:'Mặt mái '+(i+1),ring:f.polygon.map(p=>fromEN(origin,p)),height_m:(roof.height_m??0)+f.height_above_eave_m,height_from:'guess' as const,score:1,picked:true,tilt_deg:f.tilt_deg,downhill_deg:f.downhill_deg,user_made:true}))]
+}
+
+/** Dragging one corner of a right-angled box resizes it about the opposite corner; null for any other shape. */
+export function stretchedBox(ring:Point[],index:number,to:Point):Point[]|null{
+ if(ring.length!==4)return null
+ const at=(i:number)=>ring[(index+i)%4],far=at(2),axis=(q:Point)=>{const l=Math.hypot(q.x-far.x,q.y-far.y);return {x:(q.x-far.x)/l,y:(q.y-far.y)/l}},u=axis(at(1)),v=axis(at(3))
+ if(!(Math.abs(u.x*v.x+u.y*v.y)<.02)||Math.hypot(at(0).x+far.x-at(1).x-at(3).x,at(0).y+far.y-at(1).y-at(3).y)>.02)return null
+ const reach=(w:Point)=>Math.max(.1,(to.x-far.x)*w.x+(to.y-far.y)*w.y),a=reach(u),b=reach(v),out=[...ring]
+ out[index]={x:far.x+u.x*a+v.x*b,y:far.y+u.y*a+v.y*b};out[(index+1)%4]={x:far.x+u.x*a,y:far.y+u.y*a};out[(index+3)%4]={x:far.x+v.x*b,y:far.y+v.y*b}
+ return out
+}
+
+export function findingObjectAt(list:Finding[],point:LngLat):Finding|undefined{return list.find(f=>f.kind==='object'&&ringContains(f.ring,point))}
+
+export function placeholderFinding(point:LngLat,roof:LngLat[]):Finding{
+ let angle=0,longest=0
+ roof.forEach((p,i)=>{const q=toEN(p,roof[(i+1)%roof.length]),length=Math.hypot(q.x,q.y);if(length>longest){longest=length;angle=Math.atan2(q.y,q.x)}})
+ const c=Math.cos(angle),s=Math.sin(angle),ring=([[-.5,-.5],[.5,-.5],[.5,.5],[-.5,.5]] as const).map(([x,y])=>fromEN(point,{x:x*c-y*s,y:x*s+y*c}))
+ return {id:'missed-'+crypto.randomUUID(),kind:'object',label:'Vật cần chỉnh',ring,height_m:null,height_from:'guess',score:0,picked:true,placeholder:true,shape_edited:true}
 }

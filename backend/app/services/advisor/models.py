@@ -10,7 +10,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from app.schemas import PanelSpec, ProjectConfig, RectObstacle
+from app.schemas import ObstacleList, PanelSpec, ProjectConfig
 
 Need = Literal["max_energy", "min_cost", "robust"]
 NEED_LABEL = {"max_energy": "Sản lượng cao nhất", "min_cost": "Đáp ứng nhu cầu, giảm chi phí", "robust": "Dự phòng sai số"}
@@ -51,7 +51,7 @@ class Finance(BaseModel):
 class AdvisorRequest(BaseModel):
     config: ProjectConfig
     panel: PanelSpec
-    obstacles: list[RectObstacle] = Field(default_factory=list, max_length=100)
+    obstacles: ObstacleList = Field(default_factory=list)
     need: Need
     customer: Customer = Field(default_factory=Customer)
     finance: Finance = Field(default_factory=Finance)

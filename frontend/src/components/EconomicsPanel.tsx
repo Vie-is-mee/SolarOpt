@@ -2,7 +2,12 @@ import {CAPEX_LABEL,CUSTOMER,DEFAULT_SPREAD,SPREAD_FIELDS,calculateScenarios,eco
 import {LOAD_PROFILES,consumptionOf,defaultProfile,type LoadProfileId} from '../loadProfiles'
 import {TARIFF_SOURCE,type Voltage} from '../tariff'
 import {SelfUseChart} from './SelfUseChart'
-import type {Design} from '../studioTypes'
+import type {Config,Design} from '../studioTypes'
+import type {SiteSurvey} from '../siteSurvey'
+import type {Electrical} from '../electricalTypes'
+import type {RoofStrength} from '../roofStrength'
+import {BatteryPanel} from './BatteryPanel'
+import {LaborAdders} from './LaborAdders'
 import {grouped,vnd} from '../format'
 import {MoneyInput} from './MoneyInput'
 import {CardHead,MissingList} from './CardHead'
@@ -19,7 +24,7 @@ const GROUPS:{title:string;keys:(keyof Economics)[]}[]=[
 ]
 const EXTRA:Partial<Record<keyof Economics,[string,string]>>={years:['Số năm phân tích','năm'],replacement_year:['Năm thay thiết bị','năm'],loan_years:['Kỳ hạn vay','năm']}
 
-export function EconomicsPanel({value,onChange,design,latitude,print=false}:{value:Economics;onChange?:(v:Economics)=>void;design:Design;latitude:number;print?:boolean}){
+export function EconomicsPanel({value,onChange,design,latitude,config,survey=null,electrical=null,strength=null,print=false}:{value:Economics;onChange?:(v:Economics)=>void;design:Design;latitude:number;config:Config;survey?:SiteSurvey|null;electrical?:Electrical|null;strength?:RoofStrength|null;print?:boolean}){
  const kwp=design.metrics.peak_power_kwp,perKwp=value.cost_mode==='per_kwp',type:CustomerType=value.customer_type??'residential'
  // The layout's hour-by-hour output lets self-use follow the customer's own demand (loadProfiles.ts).
  const site={profile:design.month_hour_kwh,latitude}
@@ -64,6 +69,7 @@ export function EconomicsPanel({value,onChange,design,latitude,print=false}:{val
    <div><span>Điện dư phát lên lưới</span><strong>{dec(hourly.exportKwh,0)} kWh</strong><small>được trả tối đa 50% sản lượng</small></div>
   </div>}
   {hourly&&!print&&<SelfUseChart hourly={hourly}/>}
+  <BatteryPanel value={value} onChange={onChange} design={design} latitude={latitude} print={print}/>
   {r.missing.length>0&&<MissingList title="Dự toán theo hạng mục còn thiếu giá: các tổng dưới đây chưa dùng để chốt giá." items={r.missing}/>}
   <ScenarioTable scenarios={scenarios} years={R.years} compact={print}/>
   {!r.missing.length&&<div className="kpi-tiles">
@@ -76,6 +82,7 @@ export function EconomicsPanel({value,onChange,design,latitude,print=false}:{val
    <h4 className="form-group-title">Cách tính vốn đầu tư</h4>
    <div className="segmented cost-mode" role="group" aria-label="Cách tính vốn đầu tư">{([['per_kwp','Theo suất đầu tư (ước tính nhanh)'],['itemized','Theo từng hạng mục (báo giá)']] as const).map(([id,label])=><button key={id} type="button" className={(value.cost_mode??'itemized')===id?'active':''} aria-pressed={(value.cost_mode??'itemized')===id} onClick={()=>set('cost_mode',id)}>{label}</button>)}</div>
    {!perKwp&&<><h4 className="form-group-title">Chi phí thiết bị và thi công</h4><div className="field-grid three">{value.costs.map((c,i)=><MoneyInput key={i} label={c.name} value={c.amount} onChange={v=>onChange?.({...value,costs:value.costs.map((x,j)=>j===i?{...x,amount:v}:x)})}/>)}</div></>}
+   {onChange&&<LaborAdders value={value} onChange={onChange} config={config} design={design} survey={survey} electrical={electrical} strength={strength}/>}
    {GROUPS.filter(g=>!perKwp||!g.title.startsWith('Giá bán')).map(g=><div key={g.title}><h4 className="form-group-title">{g.title}</h4><div className="field-grid three">{g.keys.map(k=>input(k))}</div></div>)}
    <h4 className="form-group-title">Biên độ so với kịch bản cơ sở</h4>
    <div className="table-scroll"><table className="data-table spread-table"><thead><tr><th>Giả định</th><th className="num">Thận trọng</th><th className="num">Thuận lợi</th></tr></thead>
@@ -84,7 +91,8 @@ export function EconomicsPanel({value,onChange,design,latitude,print=false}:{val
    <div className="table-scroll"><table className="data-table cost-table"><caption>Dự toán kịch bản cơ sở</caption>
     <thead><tr><th>Khoản mục</th><th className="num">Giá trị</th><th className="share">Tỷ trọng</th></tr></thead>
     <tbody>{perKwp?<>
-     {row(`${CAPEX_LABEL} ${dec(R.capex_million_per_kwp??0)} triệu đ/kWp × ${dec(kwp,2)} kWp`,r.total)}
+     {row(`${CAPEX_LABEL} ${dec(R.capex_million_per_kwp??0)} triệu đ/kWp × ${dec(kwp,2)} kWp`,r.total-(r.battery.status==='ok'?r.battery.capex??0:0))}
+     {r.battery.status==='ok'&&row(`Pin lưu trữ (${dec(r.battery.kwh)} kWh, đã gồm thuế)`,r.battery.capex)}
      {row('Tổng đầu tư khách hàng',r.total,'total')}
     </>:<>
      {row(`Tấm pin (${design.metrics.panel_count} tấm)`,design.metrics.estimated_cost_vnd)}
@@ -93,11 +101,12 @@ export function EconomicsPanel({value,onChange,design,latitude,print=false}:{val
      {row('Dự phòng chi phí',r.contingency)}
      {row('Lãi gộp đơn vị lắp đặt',r.profit)}
      {row('Thuế',r.tax)}
+     {r.battery.status==='ok'&&row(`Pin lưu trữ (${dec(r.battery.kwh)} kWh, đã gồm thuế)`,r.battery.capex)}
      {row('Tổng đầu tư khách hàng',r.total,'total')}
     </>}</tbody></table></div>
   </details>}
   {!r.missing.length&&<details open={print}><summary>Dòng tiền từng năm, kịch bản cơ sở (đã trừ bảo trì, thay thiết bị và trả nợ)</summary><div className="table-scroll"><table className="data-table cashflow-table"><caption>Đơn vị: triệu đồng · sản lượng kWh · dòng tô vàng là năm hoàn vốn</caption>
-   <thead><tr><th className="num">Năm</th><th className="num">Sản lượng</th><th className="num">Tiết kiệm điện mua</th><th className="num">Thu điện dư</th><th className="num">Bảo trì</th><th className="num">Thay thiết bị</th><th className="num">Trả nợ</th><th className="num">Ròng</th><th className="num">Lũy kế</th></tr></thead>
-   <tbody>{r.rows.map((x,i)=><tr key={x.year} className={i===payback?'payback':i===0?'year-zero':''}><td className="num">{x.year}</td><td className="num">{x.energy?Math.round(x.energy).toLocaleString('vi-VN'):'—'}</td>{[x.saving,x.exportRevenue].map((v,j)=><td key={j} className="num pos">{v?tr(v):'—'}</td>)}{[x.maintenance,x.replacement,x.debt].map((v,j)=><td key={j} className="num cost">{v?'−'+tr(v):'—'}</td>)}<td className={`num strong ${x.net<0?'neg':'pos'}`}>{tr(x.net)}</td><td className={`num strong ${x.cumulative<0?'neg':'pos'}`}>{tr(x.cumulative)}</td></tr>)}</tbody></table></div></details>}
+   <thead><tr><th className="num">Năm</th><th className="num">Sản lượng</th><th className="num">Tiết kiệm điện mua</th><th className="num">Thu điện dư</th>{r.battery.status==='ok'&&<><th className="num">Nạp pin (kWh)</th><th className="num">Xả pin (kWh)</th><th className="num">Tiết kiệm nhờ pin</th><th className="num">Thay pin</th></>}<th className="num">Bảo trì</th><th className="num">Thay thiết bị</th><th className="num">Trả nợ</th><th className="num">Ròng</th><th className="num">Lũy kế</th></tr></thead>
+   <tbody>{r.rows.map((x,i)=><tr key={x.year} className={i===payback?'payback':i===0?'year-zero':''}><td className="num">{x.year}</td><td className="num">{x.energy?Math.round(x.energy).toLocaleString('vi-VN'):'—'}</td>{[x.saving,x.exportRevenue].map((v,j)=><td key={j} className="num pos">{v?tr(v):'—'}</td>)}{r.battery.status==='ok'&&<><td className="num">{x.batteryCharge?dec(x.batteryCharge,0):'—'}</td><td className="num">{x.batteryDischarge?dec(x.batteryDischarge,0):'—'}</td><td className="num pos">{x.batterySaving?tr(x.batterySaving):'—'}</td><td className="num cost">{x.batteryReplacement?'−'+tr(x.batteryReplacement):'—'}</td></>}{[x.maintenance,x.replacement,x.debt].map((v,j)=><td key={j} className="num cost">{v?'−'+tr(v):'—'}</td>)}<td className={`num strong ${x.net<0?'neg':'pos'}`}>{tr(x.net)}</td><td className={`num strong ${x.cumulative<0?'neg':'pos'}`}>{tr(x.cumulative)}</td></tr>)}</tbody></table></div></details>}
   <p className="muted-note">Nguồn giả định: {R.source} {fromHourly.has('self_use_pct')?(hourly?'Tỷ lệ tự dùng tính theo từng giờ từ điện tiêu thụ và kiểu tải đã nhập.':'Tỷ lệ tự dùng giới hạn theo điện dùng ban ngày đã nhập, chưa tính theo từng giờ.'):value.self_use_pct!=null?'Tỷ lệ tự dùng do kỹ sư nhập.':'Tỷ lệ tự dùng là giá trị tham khảo theo loại khách, chưa tính theo từng giờ vì chưa có điện tiêu thụ.'} Hoàn vốn là lần đầu dòng tiền lũy kế không âm. Đây là ước tính sơ bộ, không phải cam kết lợi nhuận.</p></section>
 }

@@ -13,7 +13,7 @@ from app.schemas import PanelSpec, Point, ProjectConfig, RectObstacle, RoofFace
 from app.services.advisor.llm import LLMError
 from app.services.advisor.models import AdvisorRequest, Customer
 from app.services.whatif import brain, sol
-from app.services.whatif.models import Change, Dossier, Idea, MAX_CHANGES, Outcome, Pick, Tested
+from app.services.whatif.models import Change, Dossier, Idea, MAX_CHANGES, Outcome, Pick, Tested as IdeaResult
 
 VN_TZ = timezone(timedelta(hours=7))
 
@@ -117,8 +117,8 @@ def base_outcome() -> Outcome:
     )
 
 
-def ok_result(idea_id: str, *, delta_panels: int = 2, delta_energy: float = 1_700, net_low: float = 24_000_000, net_high: float = 26_000_000) -> Tested:
-    return Tested(
+def ok_result(idea_id: str, *, delta_panels: int = 2, delta_energy: float = 1_700, net_low: float = 24_000_000, net_high: float = 26_000_000) -> IdeaResult:
+    return IdeaResult(
         idea_id=idea_id,
         status="ok",
         outcome=Outcome(
@@ -426,7 +426,7 @@ def test_pitch_with_fabricated_numbers_is_replaced_and_bad_status_or_negative_ne
     tested = [
         ok_result("N1", delta_panels=2, delta_energy=1_700, net_low=24_000_000, net_high=26_000_000),
         ok_result("N2", delta_panels=1, delta_energy=900, net_low=11_000_000, net_high=12_000_000),
-        Tested(idea_id="N3", status="no_gain", net_low_vnd=0, net_high_vnd=0),
+        IdeaResult(idea_id="N3", status="no_gain", net_low_vnd=0, net_high_vnd=0),
         ok_result("N4", delta_panels=1, delta_energy=500, net_low=-4_000_000, net_high=-1_000_000),
     ]
     reply = {

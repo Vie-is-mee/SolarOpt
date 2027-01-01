@@ -25,6 +25,21 @@ def request_for(index):
     return CASES[index].dossier.request.model_copy(deep=True)
 
 
+def test_whatif_uses_actual_array_power_at_the_price_break():
+    req = request_for(0)
+    req.obstacles = []
+    req.config = req.config.model_copy(update={"roof_width_m": 10, "roof_height_m": 8, "layout_angle_deg": 0})
+    req.panel.power_w = 500.04
+    req.customer = req.customer.model_copy(update={
+        "monthly_kwh": 1200, "tariff": "residential", "daytime_share_pct": 70,
+        "capex_million_per_kwp": None, "budget_vnd": 61_000_000,
+    })
+    result = engine.best_outcome(req)
+    # The displayed 5.000 kWp rounds down from 5.0004. It qualifies for the >5 kWp tier.
+    assert result.panel_count == 10
+    assert result.investment_vnd == pytest.approx(60_004_800)
+
+
 def test_zero_is_an_option_and_no_payback():
     req = request_for(0)
     req.customer.budget_vnd = 1

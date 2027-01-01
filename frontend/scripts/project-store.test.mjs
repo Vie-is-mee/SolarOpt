@@ -187,6 +187,62 @@ test('create, save, list (without draft) and open keep data in sync', async () =
   unsub()
 })
 
+test('offline project list entries never open as blank editable drafts', async () => {
+  const server = fakeServer(), shelf = memoryShelf()
+  const options = {call: server.call, identity: () => '1', delay: 60_000, onlineTarget: null}
+  const original = createProjectStore({...options, shelf: memoryShelf()})
+  const project = await original.createProject({name: 'Mái', draft: makeDraft('Mái')})
+  await original.syncProjects()
+  const other = createProjectStore({...options, shelf})
+  await other.listProjects()
+  server.setOnline(false)
+  await assert.rejects(other.openProject(project.id), /chưa tải|chưa được tải/i)
+  server.setOnline(true)
+  assert.deepEqual((await other.openProject(project.id)).draft, project.draft)
+  server.setOnline(false)
+  assert.deepEqual((await other.openProject(project.id)).draft, project.draft)
+})
+
+test('lost POST reply followed by an offline edit sends the newer draft after idempotent create', async () => {
+  const server = fakeServer(), shelf = memoryShelf()
+  let lost = false
+  const call = async (...args) => {
+    const res = await server.call(...args)
+    if (!lost) { lost = true; throw new TypeError('Lost reply') }
+    return res
+  }
+  const store = createProjectStore({shelf, call, identity: () => '1', delay: 60_000, onlineTarget: null})
+  const p = await store.createProject({name: 'Mái', draft: makeDraft()})
+  await store.syncProjects()
+  const draft = makeDraft('Mái', {roof_width_m: 24})
+  await store.saveProject(p.id, {draft})
+  await store.syncProjects()
+  assert.deepEqual(server.requests.map(r => r.method), ['POST', 'POST', 'PUT'])
+  assert.deepEqual(server.rows.get(p.id).draft, draft)
+  assert.deepEqual((await shelf.get('1', p.id)).draft, draft)
+})
+
+test('a delayed response from one tab cannot discard newer edits made in another tab', async () => {
+  const server = fakeServer(), shelf = memoryShelf(), started = deferred(), release = deferred()
+  const options = {shelf, identity: () => '1', delay: 60_000, onlineTarget: null}
+  const a = createProjectStore({...options, call: async (...args) => {
+    const res = await server.call(...args)
+    started.resolve()
+    await release.promise
+    return res
+  }})
+  const b = createProjectStore({...options, call: server.call})
+  const p = await a.createProject({name: 'Mái', draft: makeDraft()})
+  const saving = a.syncProjects()
+  await started.promise
+  await b.saveProject(p.id, {name: 'Mái sửa'})
+  release.resolve()
+  await saving
+  await b.syncProjects()
+  assert.equal((await shelf.get('1', p.id)).name, 'Mái sửa')
+  assert.equal(server.rows.get(p.id).name, 'Mái sửa')
+})
+
 test('offline edits stay dirty and push once connection returns', async () => {
   const shelf = memoryShelf()
   const server = fakeServer()

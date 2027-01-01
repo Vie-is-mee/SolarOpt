@@ -8,6 +8,7 @@ import {withReferenceCosts} from '../sizing'
 import {CardHead} from './CardHead'
 import type {SiteSurvey} from '../siteSurvey'
 import {Icon} from './Icon'
+import {SingleLineDiagram} from './SingleLineDiagram'
 
 const n=(v:number,d=1)=>v.toLocaleString('vi-VN',{maximumFractionDigits:d})
 const money=(v:number)=>Math.round(v).toLocaleString('vi-VN')+' đ'
@@ -41,7 +42,11 @@ function StringMap({config,design,obstacles,result}:{config:Config;design:Design
 export function ElectricalPanel({config,panel,design,obstacles,stale,result,onResult,settings,onSettings,economics,onEconomics,disabled,survey=null,siteKey=''}:{config:Config;panel:Panel;design:Design;obstacles:Obstacle[];stale:boolean;result:Electrical|null;onResult:(r:Electrical|null)=>void;settings:ElectricalSettings;onSettings:(s:ElectricalSettings)=>void;economics:Economics;onEconomics:(e:Economics)=>void;disabled:boolean;survey?:SiteSurvey|null;siteKey?:string}){
  const [catalog,setCatalog]=useState<Inverter[]>([]),[busy,setBusy]=useState(false),[error,setError]=useState(''),[pushed,setPushed]=useState(''),[rerun,setRerun]=useState(false)
  useEffect(()=>{api.inverters().then(setCatalog).catch(()=>setCatalog([]))},[])
- const set=(patch:Partial<ElectricalSettings>)=>onSettings({...settings,...patch})
+ const set=(patch:Partial<ElectricalSettings>)=>{
+  // Even a restored result counts as a previous attempt. Editing a field waits for an explicit run.
+  attempted.current={design,siteKey}
+  setError('');setPushed('');onSettings({...settings,...patch})
+ }
  // The layout and site inputs of the last automatic attempt: retry only when they change, never in a loop on errors.
  const attempted=useRef<{design:Design;siteKey:string}|null>(null)
  async function run(){
@@ -94,6 +99,7 @@ export function ElectricalPanel({config,panel,design,obstacles,stale,result,onRe
    {INVERTER_FIELDS.map(([k,label,unit])=><label className="field" key={k}><span>{label}</span><div className="input-wrap"><input aria-label={label} type="number" min="0" value={settings.custom_inverter![k] as number} onChange={e=>e.target.value!==''&&set({custom_inverter:{...settings.custom_inverter!,[k]:Number(e.target.value)}})}/>{unit&&<small>{unit}</small>}</div></label>)}
   </div></div>}
   {error&&<p className="tracer-error" role="alert">{error}</p>}
+  {!result&&!stale&&!busy&&!error&&design.panels.length>0&&<p className="muted-note">Bấm “Thiết kế điện” để tính theo thông số hiện tại.</p>}
   {result&&<div className="electrical-result">
    <p className={'electrical-summary '+(result.valid?'ok':'fail')}><Icon name={result.valid?'check':'alert'} size={15}/>{result.summary}</p>
    <div className="advisor-kpis">
@@ -109,7 +115,8 @@ export function ElectricalPanel({config,panel,design,obstacles,stale,result,onRe
    <div className="table-scroll"><table className="data-table"><caption>Các chuỗi · điện áp tính ở nhiệt độ thấp nhất và cao nhất</caption>
     <thead><tr><th>Chuỗi</th><th>Inverter / MPPT</th><th>Mặt mái</th><th className="num">Tấm</th><th className="num">Voc lạnh</th><th className="num">Vmp nóng</th><th className="num">Vmp lạnh</th><th className="num">Imp</th><th className="num">Cáp DC</th></tr></thead>
     <tbody>{result.strings.map(s=><tr key={s.id}><td className="strong">{s.id}</td><td>INV{s.inverter+1} · MPPT{s.mppt+1}</td><td>{s.orientation}</td><td className="num">{s.length}</td><td className="num">{n(s.voc_cold_v)} V</td><td className="num">{n(s.vmp_hot_v)} V</td><td className="num">{n(s.vmp_cold_v)} V</td><td className="num">{n(s.imp_a,2)} A</td><td className="num">{n(s.cable_m,0)} m</td></tr>)}</tbody></table></div>
-   <h4 className="form-group-title">Kiểm tra giới hạn điện</h4>
+    <SingleLineDiagram electrical={result} project={config.project_name}/>
+    <h4 className="form-group-title">Kiểm tra giới hạn điện</h4>
    <div className="check-results">{result.checks.map(c=><div key={c.id}><span className={`check-symbol ${c.status.toLowerCase()}`}><Icon name={c.status==='PASS'?'check':'alert'} size={14}/></span><div><strong>{c.label}</strong><p>{c.detail}</p></div><span className={`badge ${STATUS[c.status][1]}`}>{STATUS[c.status][0]}</span></div>)}</div>
    <h4 className="form-group-title">Bảng vật tư (BOM)</h4>
    <div className="table-scroll"><table className="data-table bom-table"><thead><tr><th>Hạng mục</th><th>Quy cách</th><th className="num">SL</th><th className="num">Đơn giá</th><th className="num">Thành tiền</th></tr></thead>

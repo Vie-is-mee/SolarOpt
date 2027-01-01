@@ -35,7 +35,7 @@ from app.services.assistant import AssistantReply, AssistantRequest, answer as a
 from app.services.advisor.llm import default_client
 from app.services.advisor.models import AdvisorRequest, Proposal
 from app import demo
-from app.services.dependency import trace_impact
+from app.services.dependency import repair_inputs, trace_impact
 from app.services.electrical import CATALOG, ElectricalRequest, ElectricalResult, design_electrical
 from app.services.site import SiteReview, SiteReviewRequest, review_site
 from app.services.roof_strength import RoofStrength, StrengthRequest, screen_strength
@@ -335,7 +335,9 @@ def design_generate(req: DesignRequest, request: Request, user=Depends(optional_
     if result.panels:
         quota.record()
     if user:
-        save_version(req.config.project_name, "design", f"Thiết kế: {req.objective}", {"config":req.config.model_dump(),"panel":req.panel.model_dump(),"obstacles": [o.model_dump() for o in req.obstacles],"design":result.model_dump(),"evidence":req.evidence.model_dump(mode='json') if req.evidence else None}, user_id=user["id"], owner=quota.owner, project_key=quota.key)
+        payload = req.model_dump(mode="json", exclude={"previous_panels"})
+        save_version(req.config.project_name, "design", f"Thiết kế: {req.objective}",
+                     {**payload, "design": result.model_dump()}, user_id=user["id"], owner=quota.owner, project_key=quota.key)
     return result
 
 
@@ -408,33 +410,7 @@ def validate_project(req: DesignRequest):
 def design_repair(req: RepairRequest, request: Request, user=Depends(optional_user)):
     quota = ProjectQuota(request, user, req.config)
     quota.check()
-    changed = []
-    before = {o.id: o for o in req.obstacles_before}
-    after = {o.id: o for o in req.obstacles_after}
-    if before.keys() != after.keys() or any(
-        any(getattr(before[oid], field) != getattr(after[oid], field)
-            for field in ("x", "y", "width_m", "depth_m", "scope", "shape", "rotation_deg", "points", "base_elevation_m"))
-        for oid in before.keys() & after.keys()
-    ):
-        changed.append("obstacle_geometry")
-    if any(before[oid].height_m != after[oid].height_m for oid in before.keys() & after.keys()):
-        changed.append("obstacle_height")
-    if req.previous_config:
-        for node, fields in {
-            "roof_dimensions": ("roof_width_m", "roof_height_m", "roof_polygon", "roof_faces", "roof_openings"),
-            "roof_orientation": ("north_rotation_deg", "roof_azimuth_deg", "roof_tilt_deg", "latitude", "longitude", "roof_elevation_m"),
-            "irradiance": ("annual_irradiance_kwh_m2", "irradiance_reference_tilt_deg", "irradiance_reference_azimuth_deg", "performance_ratio"),
-            "budget": ("budget_vnd",),
-            "design_rules": ("setback_m", "obstacle_clearance_m", "panel_gap_m", "layout_angle_deg", "layout_edge_reserve_m", "target_energy_kwh_year"),
-        }.items():
-            if any(getattr(req.previous_config, field) != getattr(req.config, field) for field in fields):
-                changed.append(node)
-    if req.previous_panel and req.previous_panel != req.panel:
-        changed.append("panel_spec")
-    if not changed:
-        changed.append("objective")
-    changed_input = ", ".join(changed)
-    impact = trace_impact(changed)
+    impact = trace_impact(repair_inputs(req))
     design = generate_design(DesignRequest(
         config=req.config,
         panel=req.panel,
@@ -448,8 +424,11 @@ def design_repair(req: RepairRequest, request: Request, user=Depends(optional_us
         config=req.config, panel=req.panel, obstacles=req.obstacles_after, design=design, sun=req.sun
     ))
     if user:
-        save_version(req.config.project_name, "repair", f"Self-heal after {changed_input}", {
-            "config":req.config.model_dump(),"panel":req.panel.model_dump(),"obstacles":[o.model_dump() for o in req.obstacles_after],"impact": impact.model_dump(), "design": design.model_dump(), "verification": verification.model_dump(),"evidence":req.evidence.model_dump(mode='json') if req.evidence else None
+        reason = f"Cập nhật thiết kế sau thay đổi {impact.changed_input}" if impact.changed_input else "Tính lại thiết kế"
+        save_version(req.config.project_name, "repair", reason, {
+            **req.model_dump(mode="json", include={"config", "panel", "objective", "sun", "evidence", "minimal_repair_weight"}),
+            "obstacles": [o.model_dump() for o in req.obstacles_after], "impact": impact.model_dump(),
+            "design": design.model_dump(), "verification": verification.model_dump(),
         }, user_id=user["id"], owner=quota.owner, project_key=quota.key)
     if design.panels:
         quota.record()
@@ -470,12 +449,12 @@ def account_history(user=Depends(require_user)):
     return visible_versions(list_versions(None, team_member_ids(user["id"])))
 
 
-@app.get("/api/projects/{project_name}/versions")
+@app.get("/api/projects/{project_name:path}/versions")
 def project_versions(project_name: str, user=Depends(require_user)):
     return visible_versions(list_versions(project_name, team_member_ids(user["id"])))
 
 
-@app.get('/api/projects/{project_name}/versions/{version_id}')
+@app.get('/api/projects/{project_name:path}/versions/{version_id}')
 def project_version(project_name:str,version_id:int,user=Depends(require_user)):
     version=get_version(project_name,version_id,team_member_ids(user["id"]))
     if version is None:raise HTTPException(404,'Không tìm thấy phiên bản của dự án này.')

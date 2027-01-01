@@ -16,7 +16,7 @@ from app.services import vision
 @pytest.fixture
 def client(tmp_path,monkeypatch):
     from app import database
-    monkeypatch.setattr(database,'DB_PATH',tmp_path/'test.db')
+    monkeypatch.setenv('SOLAROPT_DB_PATH', str(tmp_path / 'test.db'))
     database.init_db()
     return TestClient(app)
 

@@ -154,3 +154,17 @@ test('a neighbour is cut back to the wall of the designed roof, whatever its sha
  assert.ok(cut&&area(cut)>=.5*area(l)&&!cut.some(p=>p.x>40.001&&p.x<59.999&&p.y>40.001&&p.y<59.999))
  assert.equal(treeTop(16,4.9),8.8);assert.equal(treeTop(4,6),6);assert.equal(treeTop(60,3),18)
 })
+
+
+test('roof shape and safe object kind pass through findings without accepting proposals',()=>{
+ const reading={outline:rectPct(44,44,56,56),roof_kind:{id:'gable',label:'Mái chữ A',sure:false},roof_height_m:7,roof_seen:.9,
+ faces:[{polygon:rectPct(44,44,50,56),tilt_deg:21,downhill_deg:33,height_above_eave_m:1.3}],
+ objects:[{x_pct:48,y_pct:48,width_pct:2,depth_pct:2,rotation_deg:0,height_m:1.6,confidence:.9,kind:'tank'}],trees:[],houses:[],shift_m:{right:0,down:0},notes:[]}
+ const found=findingsFrom(reading,[],frame,region,allWanted)
+ assert.equal(found.find(f=>f.kind==='roof').roof_kind.id,'gable')
+ assert.equal(found.find(f=>f.kind==='roof').roof_kind.sure,false)
+ assert.equal(found.find(f=>f.kind==='object').kind_guess,'tank')
+ const applied=applyFindings(baseConfig,[],found)
+ assert.equal(applied.obstacles[0].kind,'tank');assert.equal(applied.obstacles[0].confirmed,false)
+ assert.equal(applied.config.geometry_confirmed,false)
+})

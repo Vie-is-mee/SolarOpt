@@ -21,7 +21,8 @@ from shapely.affinity import translate
 from shapely.geometry import Polygon
 
 from app.schemas import NormalizedPoint, StrictModel
-from app.services.roof_planes import DIRECTIONS, seat_planes, split_planes
+from app.services.roof_planes import split_sense
+from app.services.roof_kind import roof_kind
 
 MODEL = Path(os.getenv("ROOFSENSE_MODEL", Path(__file__).resolve().parents[2] / "models" / "roofsense.onnx"))
 MPP, SIDE = .3, 320            # what the network was trained on: 0.3 m per pixel, 96 m across
@@ -41,6 +42,54 @@ class ReadRequest(StrictModel):
     roof: list[NormalizedPoint] = Field(default_factory=list, max_length=200)
     houses: list[HouseOutline] = Field(default_factory=list, max_length=120)
     at: NormalizedPoint | None = Field(default=None, description="A spot on the house whose outline is wanted")
+
+
+class RoofKindAnswer(StrictModel):
+    id: str
+    label: str
+    sure: bool
+    alternatives: list[str] = Field(default_factory=list)
+
+
+class ReadFace(StrictModel):
+    polygon: list[NormalizedPoint]
+    tilt_deg: float = Field(ge=0, le=90)
+    downhill_deg: float = Field(ge=0, le=360)
+    height_above_eave_m: float = Field(ge=0)
+
+
+class ReadObject(StrictModel):
+    x_pct: float
+    y_pct: float
+    width_pct: float = Field(gt=0)
+    depth_pct: float = Field(gt=0)
+    rotation_deg: float
+    area_m2: float = Field(ge=0)
+    height_m: float | None
+    confidence: float = Field(ge=0, le=1)
+    kind: str = "other"
+    height_assumed: bool = True
+    label: str | None = None
+    shape: str = "rect"
+    polygon: list[NormalizedPoint] | None = None
+    kind_sure: bool | None = None
+    kind_margin: float | None = Field(default=None, ge=0, le=1)
+    decision_score: float | None = None
+    height_from: str | None = None
+    observation: str | None = None
+
+
+class ReadAnswer(StrictModel):
+    faces: list[ReadFace]
+    objects: list[ReadObject]
+    houses: list[dict]
+    trees: list[dict]
+    roof_kind: RoofKindAnswer | None = None
+    roof_height_m: float | None
+    roof_seen: float | None
+    outline: list[NormalizedPoint] | None
+    shift_m: dict[str, float]
+    notes: list[str]
 
 
 def available() -> bool:
@@ -156,7 +205,7 @@ def _objects(m, roof_px, n):
         out.append({"x_pct": round((cx - w / 2) / n * 100, 3), "y_pct": round((cy - h / 2) / n * 100, 3), "width_pct": round(w / n * 100, 3), "depth_pct": round(h / n * 100, 3),
                     "rotation_deg": round(-float(angle), 1), "area_m2": round(w * h * MPP ** 2, 2), "height_m": round(float(np.clip(rise, .4, 3.5)), 1),
                     "confidence": round(float(prob[labels == i].mean()), 2)})
-    return sorted(out, key=lambda o: -o["area_m2"])[:30]
+    return sorted(({**o, "kind": "other", "height_assumed": True} for o in out if o["confidence"] >= .5), key=lambda o: -o["confidence"])[:30]
 
 
 def _trees(m, keep_out, n):
@@ -285,31 +334,54 @@ def _storeys(m, inside):
 
 
 def read_picture(image_bgr, req: ReadRequest, maps=read_maps) -> dict:
-    m = maps(image_bgr, req.width_m)
+    old_available = maps is not read_maps or available()
+    m = maps(image_bgr, req.width_m) if old_available else np.zeros((max(SIDE, round(req.width_m / MPP)),) * 2 + (8,), np.float32)
     n = m.shape[0]
     scale = req.width_m / n                               # metres per pixel of the maps
     footprints = [(h.id, p) for h in req.houses if (p := _polygon(h.ring, n)).geom_type == "Polygon" and p.area > 20]
     shift = map_shift(m[..., 0], [p for _, p in footprints])
-    result = {"faces": [], "objects": [], "roof_height_m": None, "roof_seen": None, "outline": _house_at(m, req.at, n) if req.at else None}
+    result = {"faces": [], "objects": [], "roof_height_m": None, "roof_seen": None, "outline": _house_at(m, req.at, n) if req.at else None, "roof_kind": None}
     keep_out, own = np.zeros((n, n), bool), None
-    if len(req.roof) >= 3 and (roof_px := _polygon(req.roof, n)).geom_type == "Polygon" and roof_px.area > 30:
+    selected = req.roof or [NormalizedPoint(**p) for p in result["outline"] or []]
+    if len(selected) >= 3 and (roof_px := _polygon(selected, n)).geom_type == "Polygon" and roof_px.area > 30:
         inside, own = _fill(roof_px, n), roof_px
         keep_out = cv2.dilate(inside.astype(np.uint8), np.ones((5, 5), np.uint8)).astype(bool)
-        # Drawing directions: right and up; the picture's rows run down.
-        ys, xs = np.nonzero(cv2.erode(inside.astype(np.uint8), np.ones((3, 3), np.uint8)) if inside.sum() > 300 else inside)
-        points = np.stack([(xs + .5) * scale, -(ys + .5) * scale], 1)
-        slopes = m[ys, xs, 4:6].astype(float) * (1, -1)
         outline = Polygon([(x * scale, -y * scale) for x, y in roof_px.exterior.coords])
-        planes = split_planes(outline, points, slopes)
-        seats = seat_planes(planes) if planes else []
-        for (shape, k, tan), seat in zip(planes, seats):
+        planes = []
+        detail_note, detail_used = False, False
+        if image_bgr is not None:
+            from app.services import roof_detail
+            if roof_detail.available():
+                try:
+                    detailed = roof_detail.read_roof(image_bgr, req.width_m, Polygon([(x * scale, y * scale) for x, y in roof_px.exterior.coords]))
+                    if detailed is not None:
+                        planes, result["objects"], result["roof_seen"] = detailed
+                        detail_used = True
+                except (cv2.error, ValueError, OSError, RuntimeError):
+                    detail_note = True
+        # Only split the coarse maps if the close-up reader did not supply the faces.
+        if not detail_used and m[..., 0][inside].mean() >= .25:
+            mask = cv2.erode(inside.astype(np.uint8), np.ones((3, 3), np.uint8)) if inside.sum() > 300 else inside
+            ys, xs = np.nonzero(mask)
+            # Drawing directions: right and up; the picture's rows run down.
+            points = np.stack([(xs + .5) * scale, -(ys + .5) * scale], 1)
+            values = m[ys, xs]
+            planes = split_sense(outline, points, values[:, 4:6] * (1, -1), values[:, 0], values[:, 6])
+        result["roof_kind"] = roof_kind(planes, outline) if planes else None
+        for shape, direction, tan, seat in planes:
+            # A lone flat plane keeps the old answer's empty-face convention.
+            if len(planes) == 1 and tan < .001:
+                continue
             result["faces"].append({"polygon": _pct([(x / scale, -y / scale) for x, y in shape.exterior.coords[:-1]], n), "tilt_deg": round(math.degrees(math.atan(tan)), 1),
-                                    # Clockwise from "up" in the picture; the caller adds the direction the picture faces.
-                                    "downhill_deg": 180. if k is None else round(math.degrees(math.atan2(*DIRECTIONS[k])) % 360, 1), "height_above_eave_m": round(float(seat), 2)})
+                                    "downhill_deg": 180. if direction is None else round(math.degrees(math.atan2(*direction)) % 360, 1), "height_above_eave_m": round(float(seat), 2)})
         heights = m[..., 6][inside]
-        result["roof_height_m"] = round(float(np.clip(np.percentile(heights, 20 if planes else 50), 2.5, 200)), 1)
-        result["roof_seen"] = round(float(m[..., 0][inside].mean()), 2)
-        result["objects"] = _objects(m, roof_px, n)
+        result["roof_height_m"] = round(float(np.clip(np.percentile(heights, 20 if planes else 50), 2.5, 200)), 1) if old_available else None
+        if result["roof_seen"] is None:
+            result["roof_seen"] = round(float(m[..., 0][inside].mean()), 2)
+        if not detail_used:
+            result["objects"] = _objects(m, roof_px, n)
+        if detail_note:
+            result["detail_note"] = True
     others = [(i, p) for i, p in footprints if not keep_out[min(n - 1, max(0, int(p.centroid.y + shift[1]))), min(n - 1, max(0, int(p.centroid.x + shift[0])))]]
     houses = _houses(m, others, shift, keep_out, n, own)
     built = keep_out.copy()
@@ -317,4 +389,8 @@ def read_picture(image_bgr, req: ReadRequest, maps=read_maps) -> dict:
         built |= _fill(Polygon([(q["x"] * n / 100, q["y"] * n / 100) for q in h["ring"]]), n)
     result.update(houses=houses, trees=_trees(m, built, n), shift_m={"right": round(shift[0] * scale, 2), "down": round(shift[1] * scale, 2)},
                   notes=["Mô hình đọc từ một ảnh chụp thẳng xuống. Hướng dốc, chiều cao và vật nhỏ là ước lượng, cần kỹ sư xem lại."])
+    if result["roof_seen"] is not None and result["roof_seen"] < .25:
+        result["roof_height_m"] = None
+    if result.pop("detail_note", False):
+        result["notes"].append("Chưa đọc được mô hình chi tiết; đang dùng đề xuất từ mô hình cũ.")
     return result

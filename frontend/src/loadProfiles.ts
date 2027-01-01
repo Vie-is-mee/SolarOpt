@@ -39,7 +39,7 @@ export const seasonFactors=(p:LoadProfile,latitude:number)=>p.seasonal?(Math.abs
  * (the overlap of averages always overstates self-use). Mean factor 1, spread about ±27 %. */
 export const DAY_KINDS:[number,number][]=[[.5,.2],[1,.4],[1.25,.4]]
 // Mon–Fri, Saturday, Sunday as shares of the days of a month.
-const DAY_TYPES:[keyof Pick<LoadProfile,'workday'|'saturday'|'sunday'>,number,boolean][]=[['workday',5/7,false],['saturday',1/7,false],['sunday',1/7,true]]
+export const DAY_TYPES:[keyof Pick<LoadProfile,'workday'|'saturday'|'sunday'>,number,boolean][]=[['workday',5/7,false],['saturday',1/7,false],['sunday',1/7,true]]
 
 /** extraDaytimeKwhYear: load added evenly from 9:00 to 17:00 every day (EV charging, a heat pump). */
 export type Consumption={kind:CustomerKind;profile:LoadProfileId;monthlyKwh:number;voltage:Voltage;latitude:number;extraDaytimeKwhYear?:number}
@@ -65,11 +65,14 @@ export type SelfConsumption={productionKwh:number;loadKwh:number;selfKwh:number;
  months:{production:number;load:number;self:number}[];day:(month:number)=>{production:number[];load:number[]}}
 
 /** Year-one self-consumption and avoided bill. production: kWh per typical day of each month, 288 values. */
-export function selfConsumption(production:number[],c:Consumption):SelfConsumption{
+export function hourlyLoads(c:Consumption){
  const p=profileById(c.profile)!,season=seasonFactors(p,c.latitude),mean=DAYS.reduce((s,d)=>s+d,0)/12
  const norm=DAY_TYPES.reduce((s,[t,share])=>s+share*p[t].weight,0)
  const extra=Array.from({length:24},(_,h)=>h>=9&&h<17?(c.extraDaytimeKwhYear??0)/365/8:0)
- const loadOf=(m:number,type:'workday'|'saturday'|'sunday')=>{const daily=c.monthlyKwh*season[m]/mean*p[type].weight/norm,sum=p[type].shape.reduce((s,v)=>s+v,0);return p[type].shape.map((v,h)=>daily*v/sum+extra[h])}
+ return (m:number,type:'workday'|'saturday'|'sunday')=>{const daily=c.monthlyKwh*season[m]/mean*p[type].weight/norm,sum=p[type].shape.reduce((s,v)=>s+v,0);return p[type].shape.map((v,h)=>daily*v/sum+extra[h])}
+}
+export function selfConsumption(production:number[],c:Consumption):SelfConsumption{
+ const loadOf=hourlyLoads(c)
  const prices=c.kind==='residential'?null:TOU[c.kind][c.voltage]
  let selfKwh=0,prodKwh=0,loadKwh=0,avoided=0
  const months=[]

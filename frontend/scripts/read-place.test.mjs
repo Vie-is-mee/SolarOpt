@@ -33,3 +33,18 @@ test('only outlines wholly inside the picture are sent, and the picture has room
  const at=(x,y)=>G.frameToLngLat(frame,{x,y}),b=(id,x)=>({id,ring:[at(x,0),at(x+8,0),at(x+8,8)]})
  assert.deepEqual(P.housesInPicture(frame,96,[b('in',16),b('out',50)]).map(h=>h.id),['in'])
  assert.equal(P.pictureSide(frame),96);assert.equal(P.pictureSide({...frame,roof_width_m:80}),140)})
+
+
+test('typed close-up objects keep supported kinds and unknowns stay generic',()=>{
+ const c=P.toPct(frame,96)({x:4,y:15}),base={x_pct:c.x-1,y_pct:c.y-1,width_pct:2,depth_pct:2,rotation_deg:17,height_m:1.6,confidence:.9}
+ const [tank,other]=P.readObjects(reading({objects:[{...base,kind:'tank',shape:'ellipse'},{...base,kind:'invented',height_m:null}]}),frame,96)
+ assert.equal(tank.kind,'tank');assert.equal(tank.shape,'ellipse');assert.equal(tank.height_assumed,true)
+ assert.equal(other.kind,null);assert.equal(other.height_m,0)
+})
+
+test('arbitrary face directions and rounded shared vertices survive into RoofFace',()=>{
+ const a=[{x:45,y:45},{x:50,y:45},{x:50,y:55},{x:45,y:55}],b=[{x:50,y:45},{x:55,y:45},{x:55,y:55},{x:50,y:55}]
+ const out=P.readFaces(reading({faces:[a,b].map((polygon,i)=>({polygon,tilt_deg:17+i*3,downhill_deg:33+i*180,height_above_eave_m:1.27+i*.3}))}),frame,96,6)
+ near(out[0].azimuth_deg,63);near(out[0].elevation_m,7.27)
+ assert.deepEqual(out[0].polygon[1],out[1].polygon[0]);assert.deepEqual(out[0].polygon[2],out[1].polygon[3])
+})

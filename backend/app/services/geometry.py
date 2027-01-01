@@ -1,6 +1,6 @@
 from __future__ import annotations
 import math
-from dataclasses import dataclass,field
+from dataclasses import dataclass,field,replace
 from functools import lru_cache
 from shapely.affinity import rotate,scale
 from shapely.geometry import MultiPoint,Polygon,Point,box
@@ -23,6 +23,8 @@ class Surface:
     mount:str|None=None
     mount_tilt:float=0
     mount_azimuth:float=180
+    # A raised top hides the plane below, but its supports still stand on that original plane.
+    support_planes:list[Surface]|None=field(default=None,repr=False,compare=False)
 
 @dataclass
 class GeometryContext:
@@ -170,10 +172,14 @@ def _project_prism(base,top_z,target,sun,config,bottom_z=None):
 TOP_PREFIX='top-'
 
 
+def _supports(planes):
+    return next((s.support_planes for s in planes if s.support_planes is not None),planes)
+
+
 def obstacle_source_surface(o,config,all_surfaces=None):
     base=obstacle_polygon(o)
     # An obstacle stands on the roof below it, never on the installable top derived from itself.
-    return next((s for s in (all_surfaces or surfaces(config)) if not s.id.startswith(TOP_PREFIX) and s.polygon.covers(base.centroid)),
+    return next((s for s in _supports(all_surfaces or surfaces(config)) if not s.id.startswith(TOP_PREFIX) and s.polygon.covers(base.centroid)),
         Surface('base','Mái cơ sở (ngoại suy)',roof_polygon(config),config.roof_elevation_m,config.roof_tilt_deg,config.roof_azimuth_deg))
 
 
@@ -185,7 +191,7 @@ def roof_under(o,config,planes):
     """Heights of the roof really under a roof object's footprint, or [] when it stands on nothing there.
     A plane peaks at a corner, so the corners of each overlap are enough."""
     footprint=obstacle_polygon(o)
-    return [surface_z(s,x,y,config) for s in planes if not s.id.startswith(TOP_PREFIX)
+    return [surface_z(s,x,y,config) for s in _supports(planes) if not s.id.startswith(TOP_PREFIX)
             for part in _parts(footprint.intersection(s.polygon)) for x,y in part.exterior.coords]
 
 
@@ -198,7 +204,7 @@ def obstacle_seat_z(o,config,planes):
 
 
 def obstacle_elevations(config,obstacles,planes=None):
-    planes=planes or surfaces(config);roof=roof_polygon(config);records=[]
+    planes=_supports(planes or surfaces(config));roof=roof_polygon(config);records=[]
     for o in obstacles:
         footprint=obstacle_polygon(o);source=obstacle_source_surface(o,config,planes)
         bases=[obstacle_base_z(o,x,y,source,config) for x,y in footprint.exterior.coords]
@@ -243,10 +249,27 @@ def with_obstacle_tops(config:ProjectConfig,obstacles:list[RectObstacle])->Proje
         footprint=obstacle_polygon(o);source=obstacle_source_surface(o,config,planes)
         seat=obstacle_seat_z(o,config,planes)
         top=(seat if seat is not None else max(obstacle_base_z(o,x,y,source,config) for x,y in footprint.exterior.coords))+o.height_m
-        coords=[(round(x,4),round(y,4)) for x,y in footprint.exterior.coords[:-1]][:80]
+        coords=list(footprint.exterior.coords)[:-1]
         faces.append(RoofFace(id=TOP_PREFIX+o.id,label=f'Nóc {o.label}',polygon=[{'x':x,'y':y} for x,y in coords],
                               elevation_m=min(300,top),tilt_deg=0,azimuth_deg=180,installable=True))
     return config.model_copy(update={'roof_faces':faces})
+
+
+def _exposed_planes(original,config):
+    planes=surfaces(config)
+    if config is original:return planes
+    # Only the uppermost surface can receive light or a panel at a given position.
+    supports=surfaces(original)
+    top_ids={face.id for face in config.roof_faces[len(original.roof_faces):]}
+    tops=sorted((s for s in planes if s.id in top_ids),key=lambda s:-s.elevation)
+    covered=Polygon();visible=[]
+    for s in tops:
+        exposed=s.polygon.difference(covered)
+        if exposed.area>1e-8:visible.append(replace(s,polygon=exposed,support_planes=supports))
+        covered=covered.union(s.polygon)
+    # Preserve each face's original datum even when clipping shifts its centroid.
+    lower=[replace(s,polygon=s.polygon.difference(covered)) for s in supports]
+    return [s for s in lower if s.polygon.area>1e-8]+visible
 
 
 # Fire Police guidance 3288/C07-P4 (Cục Cảnh sát PCCC & CNCH, 08/9/2020) for rooftop solar, replaced by 207/C07-P4 (09/8/2024):
@@ -298,8 +321,9 @@ def installable_regions(planes,margin):
 
 
 def build_context(config:ProjectConfig,obstacles:list[RectObstacle],sun:SunPosition|None)->GeometryContext:
+    original=config
     config=with_obstacle_tops(config,obstacles)
-    roof=roof_polygon(config);planes=surfaces(config)
+    roof=roof_polygon(config);planes=_exposed_planes(original,config)
     if config.mounting!='flush':
         for s in planes:
             if s.installable and s.tilt<=SLOPED_TILT:
@@ -311,10 +335,11 @@ def build_context(config:ProjectConfig,obstacles:list[RectObstacle],sun:SunPosit
     if config.fire_code:
         keep=fire_keepout(config,obstacles,roof)
         if keep is not None:usable=usable.difference(keep)
+    tops={s.id for s in planes if s.support_planes is not None}
     def blocked(o):
         shape=obstacle_polygon(o).buffer(config.obstacle_clearance_m,join_style=2)
         # Installable top: only the clearance ring and the top's own edge setback stay blocked.
-        return shape.difference(obstacle_polygon(o).buffer(-config.setback_m,join_style=2)) if o.top_installable and o.scope=='roof' else shape
+        return shape.difference(obstacle_polygon(o).buffer(-config.setback_m,join_style=2)) if o.top_installable and TOP_PREFIX+o.id in tops else shape
     obstacle_shapes=[blocked(o) for o in obstacles]
     records=[]
     for o in obstacles:

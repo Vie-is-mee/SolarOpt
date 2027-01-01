@@ -14,7 +14,9 @@ from contextlib import contextmanager
 from functools import lru_cache
 from threading import BoundedSemaphore
 
+import cv2
 import numpy as np
+from shapely.geometry import Polygon
 import requests
 from fastapi import APIRouter, HTTPException, Query
 from pydantic import Field, model_validator
@@ -23,12 +25,33 @@ from starlette.concurrency import run_in_threadpool
 from app.compute import background_slot
 from app.memory import release_memory
 from app.schemas import NormalizedPoint, StrictModel
-from app.services import roof_sense, roof_outline
+from app.services import roof_sense, roof_outline, roof_detail, roof_fit
 from app.services.roof_extract import decode_image
 from app.services.roof_objects import find_objects
 from app.services.roof_sense import ReadRequest
 
 router = APIRouter(prefix="/api/map")
+
+class RoofFitRequest(StrictModel):
+    outline: list[dict[str, float]] = Field(min_length=3, max_length=40)
+    kind: str = Field(default='gable', max_length=20)
+    ridge_deg: float | None = None
+    tilt_deg: float | None = Field(default=None, ge=0, le=60)
+    params: dict[str, float | str] = Field(default_factory=dict)
+    lines: list[list[dict[str, float]]] | None = Field(default=None, max_length=40)
+    slopes: list[dict[str, float]] | None = Field(default=None, max_length=100)
+
+@router.post('/roof-fit')
+def fit_roof(req: RoofFitRequest):
+    try:
+        result = roof_fit.folds_to_faces(req.outline, req.lines, req.slopes, req.tilt_deg, details=True) if req.lines is not None else dict(faces=roof_fit.fit_shape(req.outline, req.kind, req.ridge_deg, req.tilt_deg, req.params))
+        measured = req.lines is not None and req.slopes is not None
+        notes = [] if measured else ['Độ dốc là giả định có thể sửa; cần đo tại hiện trường.']
+        if result.pop('adjusted', False): notes.append('Đã nắn nhẹ các nếp để các mặt khớp nhau')
+        return {**result, 'tilt_from': 'measured' if measured else 'assumed', 'notes': notes}
+    except (ValueError, TypeError) as exc:
+        raise HTTPException(422, str(exc)) from exc
+
 FLOOR_M = 3.3
 _outbound = BoundedSemaphore(4)
 _OVERPASS = ("https://overpass-api.de/api/interpreter", "https://overpass.kumi.systems/api/interpreter")
@@ -70,7 +93,7 @@ def map_config():
             maxzoom = 20
         layers.insert(0, {"id": "custom", "label": os.getenv("MAP_TILE_LABEL", "Ảnh riêng").strip()[:40] or "Ảnh riêng",
                           "tiles": custom, "maxzoom": maxzoom, "attribution": os.getenv("MAP_TILE_ATTRIBUTION", "").strip()[:200], "dated": False})
-    return {"layers": layers, "keyed": bool(key), "geocoder": "arcgis" if key else "photon", "reader": roof_sense.available(),
+    return {"layers": layers, "keyed": bool(key), "geocoder": "arcgis" if key else "photon", "reader": roof_sense.available() or roof_detail.available(),
             "outliner": roof_outline.available()}
 
 
@@ -236,8 +259,6 @@ class TreeRequest(StrictModel):
 def detect_trees(req: TreeRequest):
     """Crowns from colour and texture: vegetation is greener than its brightness explains, and a crown is
     rougher than a lawn. Each blob is split at its distance-transform peaks. Heights are never measured."""
-    import cv2
-    import numpy as np
     image = decode_image(req.image_data_url)
     h, w = image.shape[:2]
     scale = min(1.0, 1400 / max(h, w))
@@ -434,10 +455,10 @@ def _read_place(req: ReadRequest) -> dict:
         return roof_sense.read_picture(decode_image(req.image_data_url), req)
 
 
-@router.post("/read")
+@router.post("/read", response_model=roof_sense.ReadAnswer)
 async def read_place(req: ReadRequest):
     """Roof planes, rooftop objects, trees and neighbours in one straight-down picture (our own network, no outside service)."""
-    if not roof_sense.available():
+    if not (roof_sense.available() or roof_detail.available()):
         raise HTTPException(503, "Máy chủ chưa có mô hình đọc mái.")
     return await run_in_threadpool(_read_place, req)
 
@@ -453,10 +474,28 @@ class ObjectsRequest(StrictModel):
 def rooftop_objects(req: ObjectsRequest) -> dict:
     with _map_compute():
         image = decode_image(req.image_data_url)
-        # The network hints at objects when it is installed; contrast and shadow find them without it.
+        if roof_detail.available():
+            try:
+                outline = Polygon([(p.x * req.width_m / 100, p.y * req.width_m / 100) for p in req.roof]).buffer(0)
+                detail = roof_detail.read_roof(image, req.width_m, outline)
+                if detail is not None:
+                    return {"objects": [{"ring": _object_ring(o), "kind_guess": o["kind"], "kind": o["kind"],
+                                         "height_m": o["height_m"], "height_from": "guess", "height_assumed": True,
+                                         "score": o["confidence"], "seen_by": ["roofdetail"]} for o in detail[1]],
+                            "notes": ["Loại vật và chiều cao là giả định có thể sửa; kỹ sư cần xác nhận."]}
+            except (ValueError, OSError, RuntimeError, cv2.error):
+                pass
         maps = roof_sense.read_maps(image, req.width_m) if roof_sense.available() else None
         return find_objects(image, req.width_m, [p.model_dump() for p in req.roof], req.latitude, req.longitude,
                             None if maps is None else maps[..., 2])
+
+
+def _object_ring(o):
+    angle = -math.radians(o["rotation_deg"])
+    cx, cy = o["x_pct"] + o["width_pct"] / 2, o["y_pct"] + o["depth_pct"] / 2
+    return [{"x": cx + x * math.cos(angle) - y * math.sin(angle), "y": cy + x * math.sin(angle) + y * math.cos(angle)}
+            for x, y in ((-o["width_pct"] / 2, -o["depth_pct"] / 2), (o["width_pct"] / 2, -o["depth_pct"] / 2),
+                         (o["width_pct"] / 2, o["depth_pct"] / 2), (-o["width_pct"] / 2, o["depth_pct"] / 2))]
 
 
 @router.post("/objects")

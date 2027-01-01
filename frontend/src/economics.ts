@@ -1,5 +1,6 @@
 import {consumptionOf,scaleProfile,selfConsumption,type LoadProfileId,type SelfConsumption} from './loadProfiles'
 import type {Voltage} from './tariff'
+import {batteryFields,batteryFlow,batterySpec,batteryLimits,type BatteryFields} from './battery'
 export type CostItem={name:string;amount:number|null}
 export type CustomerType='residential'|'business'|'industrial'
 /** Changes from the base case to the pessimistic ('low') or optimistic ('high') case. */
@@ -8,7 +9,7 @@ export type Economics={costs:CostItem[];contingency_pct:number|null;markup_pct:n
  // Consumption for the hour-by-hour self-use: average monthly kWh, or the monthly bill it is derived from.
  monthly_use_kwh?:number|null;monthly_bill_vnd?:number|null;load_profile?:LoadProfileId|null;voltage?:Voltage|null;extra_daytime_kwh_month?:number|null;
  // false: the customer does not sell surplus (zero export: anti-reverse-power meter, no export revenue).
- sell_surplus?:boolean|null}
+ sell_surplus?:boolean|null}&BatteryFields
 /** The layout's typical-day output (288 month-hour values, kWh) and the site latitude for the load seasons. */
 export type Site={profile?:number[]|null;latitude:number}
 // 'per_kwp': one all-in installed price (EPC, tax included) in million VND per kWp, for estimates before itemised quotes.
@@ -65,7 +66,7 @@ export const economicFields:[keyof Economics,string,string][]=[['contingency_pct
 // Quote build-up fields that an all-in price per kWp already contains.
 const QUOTE_KEYS=new Set<keyof Economics>(['contingency_pct','markup_pct','vat_pct'])
 export const CAPEX_LABEL='Suất đầu tư trọn gói'
-export function economicsErrors(a:Economics){
+export function economicsErrors(a:Economics,batteryPriceLimit=1e9){
  const errors:string[]=[],perKwp=a.cost_mode==='per_kwp'
  if(perKwp){const v=a.capex_million_per_kwp;if(v==null||!Number.isFinite(v)||v<=0||v>200)errors.push(CAPEX_LABEL)}
  else for(const item of a.costs)if(item.amount===null||!Number.isFinite(item.amount)||item.amount<0||item.amount>1e12)errors.push(item.name)
@@ -75,12 +76,13 @@ export function economicsErrors(a:Economics){
  if(!Number.isInteger(a.loan_years)||a.loan_years<1||a.loan_years>40)errors.push('Kỳ hạn vay')
  if((a.loan_amount??0)>0&&a.loan_years>a.years)errors.push('Kỳ hạn vay phải nằm trong kỳ phân tích')
  if(!a.source.trim())errors.push('Nguồn báo giá và phạm vi chi phí')
+ for(const [key,label,,lo,hi] of batteryFields){const v=a[key];if(v!=null&&(!Number.isFinite(v)||v<lo||v>(key==='battery_price_kwh'?batteryPriceLimit:hi)||(key==='battery_power_kw'&&v===0)||(key==='battery_life_years'&&!Number.isInteger(v))))errors.push(label)}
  return errors
 }
 /** Hour-by-hour self-use for this economics, or null when the output profile or the consumption is unknown. */
 export function hourlyFor(a:Economics,annualEnergy:number,site?:Site|null):SelfConsumption|null{
  const c=site?consumptionOf(a,site.latitude):null
- if(!c||!site?.profile||site.profile.length!==288||!(annualEnergy>0))return null
+ if(!c||!site?.profile||site.profile.length!==288||site.profile.some(v=>!Number.isFinite(v)||v<0)||!(annualEnergy>0))return null
  return selfConsumption(scaleProfile(site.profile,annualEnergy),c)
 }
 /** Fill self-use and the avoided price from the hourly model when the engineer left them empty, then the market
@@ -101,36 +103,47 @@ export function prepareEconomics(input:Economics,annualEnergy:number,kwp:number,
 }
 /** kwp is the installed peak power: it prices the per-kWp mode and gives the all-in cost per kWp in both modes.
  * Empty assumptions take the market reference (resolveEconomics); only unpriced itemised quote lines stay missing. */
-export function calculateEconomics(input:Economics,panelCost:number,annualEnergy:number,kwp=0,site?:Site|null){
+export function calculateEconomics(input:Economics,panelCost:number,annualEnergy:number,kwp=0,site?:Site|null,batteryPriceLimit=1e9){
  const {value:a,hourly}=prepareEconomics(input,annualEnergy,kwp,site)
- const missing=economicsErrors(a),n=(v:number|null|undefined)=>v!=null&&Number.isFinite(v)?Math.min(1e12,Math.max(0,v)):0
+ const missing=economicsErrors(a,batteryPriceLimit),n=(v:number|null|undefined)=>v!=null&&Number.isFinite(v)?Math.min(1e12,Math.max(0,v)):0
  const years=Math.min(40,Math.max(1,Math.trunc(a.years)||1)),loanYears=Math.min(40,Math.max(1,Math.trunc(a.loan_years)||1))
  const perKwp=a.cost_mode==='per_kwp'
  if(perKwp&&!(kwp>0))missing.push('Công suất hệ (kWp)')
  // An all-in price already holds equipment, labour, margin and tax: nothing is built up on top of it.
  const direct=perKwp?n(a.capex_million_per_kwp)*1e6*Math.max(0,kwp):panelCost+a.costs.reduce((s,c)=>s+n(c.amount),0)
  const contingency=perKwp?0:direct*n(a.contingency_pct)/100,cost=direct+contingency
- const profit=perKwp?0:cost*n(a.markup_pct)/100,preTax=cost+profit,tax=perKwp?0:preTax*n(a.vat_pct)/100,total=preTax+tax
+ const profit=perKwp?0:cost*n(a.markup_pct)/100,preTax=cost+profit,tax=perKwp?0:preTax*n(a.vat_pct)/100,solarTotal=preTax+tax
+ const spec=batterySpec(a),kwh=batteryLimits(spec).kwh,c=site?consumptionOf(a,site.latitude):null
+ const hasHourly=!!(hourly&&c&&site?.profile),hasPrice=a.battery_price_kwh!=null&&Number.isFinite(a.battery_price_kwh)&&a.battery_price_kwh>=0&&a.battery_price_kwh<=batteryPriceLimit
+ const status:'off'|'no_hourly'|'no_price'|'ok'=kwh<=0?'off':!hasHourly?'no_hourly':!hasPrice?'no_price':'ok'
+ const flow=kwh>0&&hasHourly?batteryFlow(scaleProfile(site!.profile!,annualEnergy),c!,spec):{chargedKwh:0,deliveredKwh:0,lossKwh:0,avoidedVnd:0}
+ const available=Math.max(0,annualEnergy*(1-Math.min(100,n(a.self_use_pct))/100)),flowRatio=flow.chargedKwh>0?Math.min(1,available/flow.chargedKwh):0
+ const battery={status,kwh,capex:kwh===0?0:hasPrice?kwh*a.battery_price_kwh!:null,chargedKwh:flow.chargedKwh*flowRatio,deliveredKwh:flow.deliveredKwh*flowRatio,lossKwh:flow.lossKwh*flowRatio,avoidedVnd:flow.avoidedVnd*flowRatio}
+ const batteryCost=status==='ok'?battery.capex!:0,total=solarTotal+batteryCost
+ const life=Math.max(1,Math.min(40,Math.trunc(Number.isFinite(a.battery_life_years)&&a.battery_life_years!=null?a.battery_life_years:12))),fade=a.battery_fade_pct!=null&&Number.isFinite(a.battery_fade_pct)?Math.min(20,Math.max(0,a.battery_fade_pct))/100:.02
  if(n(a.loan_amount)>total)missing.push('Khoản vay vượt tổng đầu tư')
  const loan=n(a.loan_amount),rate=n(a.loan_rate_pct)/100
  const debt=rate?loan*rate/(1-(1+rate)**-loanYears):loan/loanYears
- const rows=[{year:0,energy:0,selfUse:0,exportEnergy:0,saving:0,exportRevenue:0,maintenance:0,replacement:0,debt:0,net:-total+loan,cumulative:-total+loan,discounted:-total+loan}]
+ const rows=[{year:0,energy:0,selfUse:0,exportEnergy:0,saving:0,exportRevenue:0,maintenance:0,replacement:0,batteryCharge:0,batteryDischarge:0,batterySaving:0,batteryReplacement:0,debt:0,net:-total+loan,cumulative:-total+loan,discounted:-total+loan}]
  let cumulative=-total+loan,npv=cumulative,payback:number|null=null
  for(let year=1;year<=years;year++){
-  const energy=annualEnergy*(1-n(a.degradation_pct)/100)**(year-1),selfUse=energy*n(a.self_use_pct)/100,exportEnergy=energy-selfUse
+  const energy=annualEnergy*(1-n(a.degradation_pct)/100)**(year-1),selfUse=energy*n(a.self_use_pct)/100,age=(year-1)%life
+  const batteryCharge=status==='ok'?Math.min(battery.chargedKwh*Math.max(0,1-fade*age),Math.max(0,energy-selfUse)):0
+  const ratio=battery.chargedKwh>0?batteryCharge/battery.chargedKwh:0,batteryDischarge=battery.deliveredKwh*ratio,exportEnergy=energy-selfUse-batteryCharge
   // Only part of the output may be sold; the rest of any surplus is curtailed or given away unpaid.
   const paidExport=a.sell_surplus===false?0:Math.min(exportEnergy,energy*EXPORT_CAP)
   const growth=(1+n(a.price_growth_pct)/100)**(year-1),saving=selfUse*n(a.buy_price)*growth,exportRevenue=paidExport*n(a.sell_price)*growth
+  const batterySaving=battery.avoidedVnd*ratio*growth,batteryReplacement=status==='ok'&&year>1&&age===0?batteryCost:0
   const maintenance=n(a.maintenance_year),replacement=year===a.replacement_year?n(a.replacement_cost):0,payment=year<=loanYears?debt:0
-  const net=saving+exportRevenue-maintenance-replacement-payment,previous=cumulative;cumulative+=net
+  const net=saving+exportRevenue+batterySaving-maintenance-replacement-batteryReplacement-payment,previous=cumulative;cumulative+=net
   if(total>loan&&payback===null&&cumulative>=0&&net>0)payback=year-1+Math.max(0,-previous)/net
   const discounted=net/(1+n(a.discount_pct)/100)**year;npv+=discounted
-  rows.push({year,energy,selfUse,exportEnergy,saving,exportRevenue,maintenance,replacement,debt:payment,net,cumulative,discounted})
+  rows.push({year,energy,selfUse,exportEnergy,saving,exportRevenue,maintenance,replacement,batteryCharge,batteryDischarge,batterySaving,batteryReplacement,debt:payment,net,cumulative,discounted})
  }
  // Levelised cost: lifetime cost over lifetime output, both discounted (what each kWh really costs the owner).
  const d=n(a.discount_pct)/100
- const pvEnergy=rows.slice(1).reduce((s,r)=>s+r.energy/(1+d)**r.year,0),pvCost=total+rows.slice(1).reduce((s,r)=>s+(r.maintenance+r.replacement)/(1+d)**r.year,0)
- return {missing,costPerKwp:kwp>0?total/kwp:null,direct,contingency,cost,profit,preTax,tax,total,rows,npv,payback,netBenefit:cumulative,annualDebt:debt,totalLoanInterest:debt*loanYears-loan,irr:irr(rows.map(r=>r.net)),lcoe:pvEnergy>0?pvCost/pvEnergy:null,resolved:a,hourly}
+ const pvEnergy=rows.slice(1).reduce((s,r)=>s+r.energy/(1+d)**r.year,0),pvCost=solarTotal+rows.slice(1).reduce((s,r)=>s+(r.maintenance+r.replacement)/(1+d)**r.year,0)
+ return {missing,costPerKwp:kwp>0?solarTotal/kwp:null,direct,contingency,cost,profit,preTax,tax,total,rows,npv,payback,netBenefit:cumulative,annualDebt:debt,totalLoanInterest:debt*loanYears-loan,irr:irr(rows.map(r=>r.net)),lcoe:pvEnergy>0?pvCost/pvEnergy:null,resolved:a,hourly,battery}
 }
 /** Internal rate of return of yearly cash flows (year 0 first); null when the flows never change sign. */
 export function irr(flows:number[]){
@@ -153,6 +166,7 @@ export function scenarioInputs(input:Economics,kwp:number,id:ScenarioId,annualEn
  const capexFactor=Math.max(.1,1+s.capex_pct/100),om=Math.max(0,1+s.om_pct/100)
  const econ:Economics={...base,
   capex_million_per_kwp:base.capex_million_per_kwp!=null?base.capex_million_per_kwp*capexFactor:null,
+  ...(base.battery_price_kwh!=null?{battery_price_kwh:base.battery_price_kwh*capexFactor}:{}),
   costs:base.costs.map(c=>c.amount==null?c:{...c,amount:c.amount*capexFactor}),
   self_use_pct:clamp((base.self_use_pct??0)+s.self_use_pts,0,100),
   buy_price:Math.max(0,(base.buy_price??0)*(1+s.buy_price_pct/100)),
@@ -171,5 +185,23 @@ export function scenarioInputs(input:Economics,kwp:number,id:ScenarioId,annualEn
  return {econ,yieldFactor:Math.max(0,1+s.yield_pct/100),capexFactor}
 }
 export function calculateScenarios(a:Economics,panelCost:number,annualEnergy:number,kwp:number,site?:Site|null){
- return SCENARIOS.map(sc=>{const {yieldFactor,capexFactor,econ:input}=scenarioInputs(a,kwp,sc.id,annualEnergy,site);const result=calculateEconomics(input,panelCost*capexFactor,annualEnergy*yieldFactor,kwp,site);return {...sc,econ:result.resolved,yieldFactor,energy:annualEnergy*yieldFactor,result}})
+ return SCENARIOS.map(sc=>{const {yieldFactor,capexFactor,econ:input}=scenarioInputs(a,kwp,sc.id,annualEnergy,site);const result=calculateEconomics(input,panelCost*capexFactor,annualEnergy*yieldFactor,kwp,site,1e9*capexFactor);return {...sc,econ:result.resolved,yieldFactor,energy:annualEnergy*yieldFactor,result}})
+}
+/** Incremental cash flows isolate the battery, including solar export revenue it displaces. */
+export function compareBatteries(input:Economics,panelCost:number,annualEnergy:number,kwp:number,site?:Site|null,sizes=[0,5,10,15,20,30]){
+ const base=calculateEconomics({...input,battery_kwh:0},panelCost,annualEnergy,kwp,site),typed=batteryLimits(batterySpec(input)).kwh
+ const capacities=[...new Set([...sizes,typed])].filter(v=>Number.isFinite(v)&&v>=0&&v<=10000).sort((a,b)=>a-b)
+ const priced=input.battery_price_kwh!=null&&Number.isFinite(input.battery_price_kwh)&&input.battery_price_kwh>=0&&input.battery_price_kwh<=1e9
+ const rows=capacities.map(kwh=>{
+  const power=input.battery_power_kw!=null&&typed>0?input.battery_power_kw*kwh/typed:input.battery_power_kw
+  const r=calculateEconomics({...input,battery_kwh:kwh,...(power!=null&&kwh>0?{battery_power_kw:power}:{})},panelCost,annualEnergy,kwp,site)
+  const known=priced&&(kwh===0||r.battery.status==='ok'),flows=r.rows.map((row,i)=>row.net-base.rows[i].net)
+  let cumulative=flows[0],payback:number|null=known&&cumulative>=0?0:null
+  for(let i=1;i<flows.length;i++){const previous=cumulative;cumulative+=flows[i];if(payback===null&&cumulative>=0&&flows[i]>0)payback=i-1+Math.max(0,-previous)/flows[i]}
+  const first=r.rows[1],paidAfter=r.resolved.sell_surplus===false?0:Math.min(Math.max(0,first.energy-first.selfUse-r.battery.chargedKwh),first.energy*EXPORT_CAP)
+  const firstYearGain=r.battery.status==='no_hourly'?null:r.battery.avoidedVnd+paidAfter*(r.resolved.sell_price??0)-base.rows[1].exportRevenue
+  return {kwh,capex:known?r.battery.capex:null,deliveredKwh:r.battery.deliveredKwh,firstYearGain,payback:known?payback:null,npv:known?r.npv-base.npv:null}
+ })
+ const best=rows.reduce<(typeof rows)[number]|null>((best,row)=>row.kwh>0&&row.npv!=null&&row.npv>0&&(!best||row.npv>best.npv!)?row:best,null)
+ return {rows,best}
 }
