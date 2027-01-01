@@ -3,7 +3,6 @@ import type {RoofFitKind,RoofFitOptions} from './readPlace'
 // Review panel for region detection results before anything is committed to the drawing.
 import {Icon} from '../components/Icon'
 import {ringDims,type Finding,type FindingKind} from './detect'
-import {fromEN,toEN,type LngLat} from './geo'
 
 export type FindingsPanelProps={
  findings:Finding[]
@@ -18,8 +17,9 @@ export type FindingsPanelProps={
  onEdit?:(id:string|null)=>void
  onExtend?:(add:boolean)=>void
  onSquare?:()=>void
- onFit?:(options:RoofFitOptions,label:string)=>void
- onLines?:(lines:LngLat[][])=>void
+ onFit?:(options:RoofFitOptions,label:string,keepFolds?:boolean)=>void
+ onDrawFold?:()=>void
+ drawingFold?:boolean
 }
 
 const GROUPS:{id:string;title:string;icon:string;kinds:FindingKind[]}[]=[
@@ -42,8 +42,9 @@ function sizeText(f:Finding):string{
  return `${num(area_m2)} m²`
 }
 
-export function FindingsPanel({findings,busy=false,onToggle,onToggleGroup,onAccept,onDrop,onRescan,editing,onEdit,onExtend,onSquare,onFit,onLines}:FindingsPanelProps){
- const [changing,setChanging]=useState(false),[picked,setKind]=useState<RoofFitKind>('gable'),[order,setOrder]=useState<string[]>([]),[tilt,setTilt]=useState(20),[ridge,setRidge]=useState(0),[count,setCount]=useState(4)
+export function FindingsPanel({findings,busy=false,onToggle,onToggleGroup,onAccept,onDrop,onRescan,editing,onEdit,onExtend,onSquare,onFit,onDrawFold,drawingFold=false}:FindingsPanelProps){
+ const [changing,setChanging]=useState(false),[picked,setKind]=useState<RoofFitKind>('gable'),[order,setOrder]=useState<string[]>([]),[tilt,setTilt]=useState('20'),[ridge,setRidge]=useState(0),[count,setCount]=useState(4)
+ const validTilt=tilt.trim()!==''&&Number.isFinite(Number(tilt))&&Number(tilt)>=0&&Number(tilt)<=60
  const pickedCount=findings.filter(f=>f.picked).length
  const shape=findings.find(f=>f.roof_kind)
  // Pitch and direction change the shape that is on the map now, not the one picked last.
@@ -56,9 +57,9 @@ export function FindingsPanel({findings,busy=false,onToggle,onToggleGroup,onAcce
   </>:<>
    {shape?.roof_kind&&<p className="ed-note">Đọc được: {shape.roof_kind.label.charAt(0).toLocaleLowerCase('vi-VN')+shape.roof_kind.label.slice(1)}, {shape.face_count||1} mặt. {onFit&&<button type="button" className="text-button" onClick={()=>{setOrder([shape.roof_kind!.id,...(shape.roof_kind!.alternatives??[])]);setChanging(!changing)}}>Đổi dạng mái</button>}</p>}
    {shape?.roof_kind&&!shape.roof_kind.sure&&<p className="ed-note">Chưa chắc dạng mái, hãy đối chiếu ảnh</p>}
-   {changing&&onFit&&<div style={{display:'grid',gap:8}}><div style={{display:'flex',flexWrap:'wrap',gap:4}}>{[...ROOF_KINDS].sort((a,b)=>{return (order.includes(a.id)?order.indexOf(a.id):99)-(order.includes(b.id)?order.indexOf(b.id):99)}).map(k=><button type="button" className="ed-btn" key={k.id} title={k.label} aria-label={k.label} aria-pressed={kind===k.id} disabled={busy} style={{padding:4,borderRadius:0,...(kind===k.id?{outline:'2px solid currentColor',outlineOffset:-2}:{})}} onClick={()=>{setKind(k.id);onFit({kind:k.id,tilt_deg:tilt,ridge_deg:ridge,params:{count}},k.label)}}><svg width="42" height="30" viewBox="0 0 42 30" fill="none" stroke="currentColor" strokeWidth="1.4" aria-hidden="true"><path d={k.path}/></svg></button>)}</div><label className="field"><span>Độ dốc (giả định có thể sửa)</span><input aria-label="Độ dốc mái" type="number" min="0" max="60" value={tilt} onChange={e=>{const v=Number(e.target.value);setTilt(v);if(v>=0&&v<=60)onFit({kind,tilt_deg:v,ridge_deg:ridge,params:{count}},ROOF_KINDS.find(k=>k.id===kind)!.label)}}/></label><button type="button" className="ed-btn" disabled={busy} onClick={()=>{const v=(ridge+90)%360;setRidge(v);onFit({kind,tilt_deg:tilt,ridge_deg:v,params:{count}},ROOF_KINDS.find(k=>k.id===kind)!.label)}}>Xoay nóc 90°</button>{(kind==='vault'||kind==='sawtooth')&&<label className="field"><span>{kind==='vault'?'Số dải':'Số nhịp'}</span><input type="number" min="2" max="24" value={count} onChange={e=>{const v=Number(e.target.value);setCount(v);if(Number.isInteger(v)&&v>=2&&v<=24)onFit({kind,tilt_deg:tilt,ridge_deg:ridge,params:{count:v}},ROOF_KINDS.find(k=>k.id===kind)!.label)}}/></label>}<p className="ed-note">Độ dốc cần đo tại hiện trường. Ctrl Z để hoàn tác.</p></div>}
+   {changing&&onFit&&<div style={{display:'grid',gap:8}}><div style={{display:'flex',flexWrap:'wrap',gap:4}}>{[...ROOF_KINDS].sort((a,b)=>{return (order.includes(a.id)?order.indexOf(a.id):99)-(order.includes(b.id)?order.indexOf(b.id):99)}).map(k=><button type="button" className="ed-btn" key={k.id} title={k.label} aria-label={k.label} aria-pressed={kind===k.id} disabled={busy||!validTilt} style={{padding:4,borderRadius:0,...(kind===k.id?{outline:'2px solid currentColor',outlineOffset:-2}:{})}} onClick={()=>{setKind(k.id);onFit({kind:k.id,tilt_deg:Number(tilt),ridge_deg:ridge,params:{count}},k.label)}}><svg width="42" height="30" viewBox="0 0 42 30" fill="none" stroke="currentColor" strokeWidth="1.4" aria-hidden="true"><path d={k.path}/></svg></button>)}</div><label className="field"><span>Độ dốc (giả định có thể sửa)</span><input aria-label="Độ dốc mái" type="number" min="0" max="60" value={tilt} onChange={e=>{const raw=e.target.value,v=Number(raw);setTilt(raw);if(raw.trim()!==''&&Number.isFinite(v)&&v>=0&&v<=60)onFit({kind,tilt_deg:v,ridge_deg:ridge,params:{count}},ROOF_KINDS.find(k=>k.id===kind)!.label,true)}}/></label><button type="button" className="ed-btn" disabled={busy||!validTilt} onClick={()=>{const v=(ridge+90)%360;setRidge(v);onFit({kind,tilt_deg:Number(tilt),ridge_deg:v,params:{count}},ROOF_KINDS.find(k=>k.id===kind)!.label)}}>Xoay nóc 90°</button>{(kind==='vault'||kind==='sawtooth')&&<label className="field"><span>{kind==='vault'?'Số dải':'Số nhịp'}</span><input disabled={busy||!validTilt} type="number" min="2" max="24" value={count} onChange={e=>{const v=Number(e.target.value);setCount(v);if(Number.isInteger(v)&&v>=2&&v<=24)onFit({kind,tilt_deg:Number(tilt),ridge_deg:ridge,params:{count:v}},ROOF_KINDS.find(k=>k.id===kind)!.label)}}/></label>}<p className="ed-note">Độ dốc cần đo tại hiện trường. Ctrl Z để hoàn tác.</p></div>}
    <p className="ed-note">Bấm từng mục trên bản đồ hoặc chọn bên dưới. Mọi chiều cao đều là ước tính.</p>
-   {onLines&&findings.some(f=>f.kind==='roof')&&<div style={{display:'grid',gap:6}}><strong>Nếp mái</strong><p className="ed-note">Kéo đầu nếp trên bản đồ để chỉnh, bấm đúp để xóa. Ctrl Z để hoàn tác.</p><button type="button" className="ed-btn" disabled={busy} onClick={()=>{const roof=findings.find(f=>f.kind==='roof')!,origin=roof.ring[0],points=roof.ring.map(p=>toEN(origin,p)),xs=points.map(p=>p.x),ys=points.map(p=>p.y),lines=roof.fit_lines??[],y=Math.min(...ys)+(Math.max(...ys)-Math.min(...ys))*(lines.length+1)/(lines.length+2);onLines([...lines,[fromEN(origin,{x:Math.min(...xs),y}),fromEN(origin,{x:Math.max(...xs),y})]])}}>Thêm nếp mái</button></div>}
+   {onDrawFold&&findings.some(f=>f.kind==='roof')&&<div style={{display:'grid',gap:6}}><strong>Nếp mái</strong><p className="ed-note" role="status">{drawingFold?'Chọn điểm đầu, rồi điểm cuối trên bản đồ. Dùng phím mũi tên và Enter cũng được. Escape để hủy.':'Kéo đầu nếp để chỉnh; dùng Tab và phím mũi tên cũng được. Bấm đúp hoặc Delete để xóa. Ctrl Z để hoàn tác.'}</p><button type="button" className="ed-btn" disabled={busy} aria-pressed={drawingFold} onClick={onDrawFold}>{drawingFold?'Hủy vẽ nếp mái':'Thêm nếp mái'}</button></div>}
    {GROUPS.map(g=>{
     const items=findings.filter(f=>g.kinds.includes(f.kind))
     if(!items.length)return null
@@ -77,7 +78,7 @@ export function FindingsPanel({findings,busy=false,onToggle,onToggleGroup,onAcce
      </label>
      {outline&&!open&&onEdit&&<button type="button" className="text-button" disabled={busy} onClick={()=>onEdit(f.id)}>Sửa viền</button>}
      {open&&<div className="fd-edit">{!!weak(f)&&<p className="weak"><i/>{weak(f)} cạnh nét đứt đỏ khó thấy trên ảnh, xem trước. Các cạnh khác cũng nên nhìn qua.</p>}
-      <p>Kéo node để khớp mái. Bấm chấm nhỏ giữa cạnh để thêm node, bấm đúp để xóa.</p>
+      <p>Kéo đỉnh để khớp mái, hoặc dùng Tab và phím mũi tên. Chấm giữa cạnh: Enter để thêm đỉnh; Delete để xóa đỉnh.</p>
       {(onExtend||onSquare)&&<div>{onSquare&&<button type="button" className="ed-btn" disabled={busy} onClick={onSquare}>Nắn vuông góc</button>}{onExtend&&<><button type="button" className="ed-btn" disabled={busy} onClick={()=>onExtend(true)}>Thêm phần thiếu</button><button type="button" className="ed-btn" disabled={busy} onClick={()=>onExtend(false)}>Bớt phần thừa</button></>}</div>}</div>}
      </div>})}
     </div>

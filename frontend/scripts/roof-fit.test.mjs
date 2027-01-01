@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import {readFile} from 'node:fs/promises'
 import ts from 'typescript'
 import {loadTs} from './tsload.mjs'
-const {applyFindings,fittedFindings}=await loadTs('editor/detect')
+const {applyFindings,fittedFindings,followFindingOutline}=await loadTs('editor/detect')
 const {frameToLngLat,fromEN,toEN}=await loadTs('editor/geo')
 const {fitRoof}=await loadTs('editor/readPlace')
 const findings=await readFile(new URL('../src/editor/FindingsPanel.tsx',import.meta.url),'utf8')
@@ -25,12 +25,12 @@ test('a changed concave outline drops a manual face whose edge crosses outside',
 
 // Execute the production transaction with controlled HTTP completion order.
 const app=await readFile(new URL('../src/App.tsx',import.meta.url),'utf8')
-const transaction=ts.transpileModule(app.slice(app.indexOf(' async function fitFinding('),app.indexOf(' function changeFolds(')),{compilerOptions:{target:ts.ScriptTarget.ES2022}}).outputText
+const transaction=ts.transpileModule(app.slice(app.indexOf(' function setFindingRing('),app.indexOf(' function changeFolds(')),{compilerOptions:{target:ts.ScriptTarget.ES2022}}).outputText
 function harness(){
  const ring=config.roof_polygon.map(p=>frameToLngLat(config,p)),roof={...finding,id:'roof',kind:'roof',ring,fit_lines:[[ring[0],ring[2]]]},state={current:[roof]},findingLive=state,fitRevision={current:0},fitPending={current:false},findingSteps={current:{past:[],future:[]}},notices=[]
  const setFindings=list=>{state.current=list;fitRevision.current++;fitPending.current=false}
- const run=new Function('findingLive','fitRevision','fitPending','findingSteps','setFindings','setNotice','fromEN','toEN','fitRoof','fittedFindings',transaction+';return fitFinding')(findingLive,fitRevision,fitPending,findingSteps,setFindings,v=>notices.push(v),fromEN,toEN,fitRoof,fittedFindings)
- return {run,state,fitRevision,findingSteps,notices,setFindings,roof}
+ const functions=new Function('findingLive','fitRevision','fitPending','findingSteps','setFindings','setNotice','fromEN','toEN','fitRoof','fittedFindings','followFindingOutline','reviseFindings',transaction+';return {fitFinding,setFindingRing}')(findingLive,fitRevision,fitPending,findingSteps,setFindings,v=>notices.push(v),fromEN,toEN,fitRoof,fittedFindings,followFindingOutline,change=>setFindings(state.current.map(change)))
+ return {run:functions.fitFinding,setRing:functions.setFindingRing,state,fitRevision,findingSteps,notices,setFindings,roof}
 }
 const answer={faces:[{polygon:[{x:0,y:0},{x:12,y:0},{x:12,y:10},{x:0,y:10}],tilt_deg:20,downhill_deg:180,height_above_eave_m:0}],notes:['Giả định']}
 test('folds stay optimistic and stale HTTP answers cannot replace a newer drag or undo',async()=>{
@@ -50,4 +50,83 @@ test('422 restores the previous folds and displays the server sentence',async()=
 test('roof correction exposes shape choice, orientation and editable pitch',()=>{
  for(const label of ['Đổi dạng mái','Xoay nóc','Độ dốc'])assert(findings.includes(label),label)
  assert.match(findings,/<svg/)
+})
+
+test('outline attachments follow their edge fraction and leave interior fold junctions fixed',()=>{
+ const before=[[0,0],[12,0],[12,10],[0,10]].map(([x,y])=>fromEN([106.7,10.78],{x,y})),after=before.map((p,i)=>i===1?fromEN(p,{x:2,y:-1}):p)
+ const middle=fromEN(before[0],{x:6,y:0}),inside=fromEN(before[0],{x:6,y:5}),lines=[[middle,inside],[inside,before[1]]],moved=followFindingOutline(before,after,lines)
+ assert(Math.hypot(toEN(fromEN(before[0],{x:7,y:-.5}),moved[0][0]).x,toEN(fromEN(before[0],{x:7,y:-.5}),moved[0][0]).y)<.001)
+ assert.equal(moved[0][1],inside);assert.equal(moved[1][0],inside);assert.deepEqual(moved[1][1],after[1]);assert.equal(lines[0][0],middle)
+})
+test('outline rebuild keeps the chosen kind, direction and count with one undo for the drag',async()=>{
+ const original=globalThis.fetch,requests=[];globalThis.fetch=(_url,body)=>new Promise(resolve=>requests.push({resolve,body:JSON.parse(body.body)}))
+ try{const h=harness(),first=h.run({kind:'hip',tilt_deg:25,ridge_deg:90,params:{count:6}},'Bốn dốc');requests[0].resolve({ok:true,json:async()=>answer});await first
+ const before=h.state.current,ring=before[0].ring.map((p,i)=>i===1?fromEN(p,{x:1,y:0}):p),edit=h.setRing('roof',ring)
+ assert.equal(h.findingSteps.current.past.length,2);assert.equal(h.findingSteps.current.past.at(-1),before)
+ assert.equal(requests[1].body.kind,'hip');assert.equal(requests[1].body.ridge_deg,90);assert.deepEqual(requests[1].body.params,{count:6});assert.equal(requests[1].body.lines,undefined)
+ assert.deepEqual(h.state.current[0].ring,ring);assert(!h.state.current.some(f=>f.kind==='face'),'old faces disappear while rebuilding')
+ requests[1].resolve({ok:true,json:async()=>answer});await edit;assert(h.state.current.some(f=>f.kind==='face'));assert.deepEqual(h.state.current[0].ring,ring)
+ }finally{globalThis.fetch=original}
+})
+test('hand-edited folds survive pitch and outline changes but rotation replaces them',async()=>{
+ const original=globalThis.fetch,bodies=[];globalThis.fetch=async(_url,body)=>{bodies.push(JSON.parse(body.body));return {ok:true,json:async()=>answer}}
+ try{const h=harness(),lines=[[{x:0,y:4},{x:12,y:4}]];await h.run({kind:'gable',tilt_deg:20,lines},'Tự chỉnh')
+ await h.run({kind:'gable',tilt_deg:30},'Đổi độ dốc',{keepFolds:true});for(let i=0;i<2;i++)for(const axis of ['x','y'])assert(Math.abs(bodies[1].lines[0][i][axis]-lines[0][i][axis])<1e-6);assert.equal(bodies[1].tilt_deg,30)
+ const roof=h.state.current[0],ring=roof.ring.map((p,i)=>i===1||i===2?fromEN(p,{x:2,y:0}):p);await h.setRing('roof',ring)
+ assert(Math.abs(bodies[2].lines[0][1].x-14)<.002);assert(Math.abs(bodies[2].lines[0][0].x)<.002)
+ await h.run({kind:'gable',tilt_deg:30,ridge_deg:90},'Xoay');assert.equal(bodies[3].lines,undefined);assert.equal(h.state.current[0].fit_manual,false)
+ }finally{globalThis.fetch=original}
+})
+test('failed outline refit restores the whole outline, folds, faces and history',async()=>{
+ const original=globalThis.fetch;globalThis.fetch=async()=>({ok:true,json:async()=>answer})
+ try{const h=harness();await h.run({kind:'gable',tilt_deg:20,lines:[[{x:0,y:4},{x:12,y:4}]]},'Tự chỉnh');const before=h.state.current,n=h.findingSteps.current.past.length
+ globalThis.fetch=async()=>({ok:false,json:async()=>({detail:'Nếp mái không hợp lệ.'})});await h.setRing('roof',before[0].ring.map((p,i)=>i===0?fromEN(p,{x:1,y:1}):p))
+ assert.equal(h.state.current,before);assert.equal(h.findingSteps.current.past.length,n);assert.equal(h.notices.at(-1),'Nếp mái không hợp lệ.')
+ }finally{globalThis.fetch=original}
+})
+const stage=await readFile(new URL('../src/editor/StageEditor.tsx',import.meta.url),'utf8'),tree=ts.createSourceFile('StageEditor.tsx',stage,ts.ScriptTarget.Latest,true,ts.ScriptKind.TSX)
+function definition(name){let found;function visit(n){if(ts.isFunctionDeclaration(n)&&n.name?.text===name)found=n;ts.forEachChild(n,visit)}visit(tree);assert(found,name);return ts.transpileModule(found.getText(tree),{compilerOptions:{target:ts.ScriptTarget.ES2022}}).outputText}
+test('two picked fold points share outline snapping and only the second click submits',()=>{
+ const roof={kind:'roof',ring:[[0,0],[12,0],[12,10],[0,10]],fit_lines:[]},live={current:{findings:[roof],onFindingLines:lines=>calls.push(lines),onFindingFoldDone:()=>ended++,onNotice:assert.fail}},calls=[];let start=null,ended=0
+ const map={project:([x,y])=>({x:x*10,y:y*10})},toEN=(a,b)=>({x:b[0]-a[0],y:b[1]-a[1]})
+ const pick=p=>new Function('map','live','toEN','foldStart','setFoldStart',definition('snappedFold')+definition('foldPoint')+';foldPoint(arguments[5])')(map,live,toEN,start,v=>start=v,p)
+ pick([.5,3]);assert.deepEqual(start,[0,3]);assert.equal(calls.length,0);pick([11.7,7]);assert.deepEqual(calls,[[[[0,3],[12,7]]]]);assert.equal(ended,1)
+})
+test('fold drawing Escape cancels without submitting and outline handles are keyboard reachable',()=>{
+ let block;function visit(n){if(ts.isIfStatement(n)&&n.expression.getText(tree)==='P.drawingFindingFold'&&n.thenStatement.getText(tree).includes("k==='Escape'"))block=n.thenStatement;ts.forEachChild(n,visit)}visit(tree);assert(block)
+ let cancelled=0,start=[1,2],prevented=0
+ new Function('P','k','foldCursor','setFoldStart','done',block.getText(tree))({onFindingFoldDone:()=>cancelled++},'Escape',null,v=>start=v,()=>prevented++)
+ assert.equal(cancelled,1);assert.equal(start,null);assert.equal(prevented,1)
+ assert.match(stage,/aria-label={mid\?'Thêm đỉnh/);assert(stage.includes('tabIndex={0} role="button" aria-label={mid'))
+})
+
+test('clearing the pitch keeps the empty text and sends no fit; typed zero remains valid',()=>{
+ const tree=ts.createSourceFile('FindingsPanel.tsx',findings,ts.ScriptTarget.Latest,true,ts.ScriptKind.TSX);let handler
+ function visit(n){if(ts.isJsxSelfClosingElement(n)&&n.tagName.getText(tree)==='input'&&n.attributes.properties.some(a=>ts.isJsxAttribute(a)&&a.name.getText(tree)==='aria-label'&&a.initializer?.text==='Độ dốc mái'))handler=n.attributes.properties.find(a=>ts.isJsxAttribute(a)&&a.name.getText(tree)==='onChange').initializer.expression;ts.forEachChild(n,visit)}visit(tree);assert(handler)
+ const js=ts.transpileModule('const handle='+handler.getText(tree),{compilerOptions:{target:ts.ScriptTarget.ES2022}}).outputText,calls=[],values=[]
+ const handle=new Function('setTilt','onFit','kind','ridge','count','ROOF_KINDS',js+';return handle')(v=>values.push(v),v=>calls.push(v),'gable',0,4,[{id:'gable',label:'Mái chữ A'}])
+ handle({target:{value:''}});assert.equal(values.at(-1),'');assert.equal(calls.length,0)
+ handle({target:{value:'0'}});assert.equal(calls.at(-1).tilt_deg,0)
+ handle({target:{value:'25.5'}});assert.equal(calls.at(-1).tilt_deg,25.5)
+ for(const value of ['','-1','61','NaN'])handle({target:{value}})
+ assert.equal(calls.length,2)
+})
+test('drawing folds on an unclassified reading uses a supported request kind',()=>{
+ const tree=ts.createSourceFile('App.tsx',app,ts.ScriptTarget.Latest,true,ts.ScriptKind.TSX);let fn
+ function visit(n){if(ts.isFunctionDeclaration(n)&&n.name?.text==='changeFolds')fn=n;ts.forEachChild(n,visit)}visit(tree)
+ const js=ts.transpileModule(fn.getText(tree),{compilerOptions:{target:ts.ScriptTarget.ES2022}}).outputText,roof={kind:'roof',ring:[[106.7,10.78]],roof_kind:{id:'odd',label:'Mái dạng tự do'}},calls=[]
+ new Function('findingLive','toEN','fitFinding',js+';changeFolds([[[106.7,10.78],[106.7001,10.78]]])')({current:[roof]},toEN,o=>calls.push(o))
+ assert.equal(calls[0].kind,'gable');assert.equal(calls[0].lines.length,1)
+})
+
+test('faces of a slanted outline land on the stored outline within the millimetre the server allows',()=>{
+ const edge=(p,a,b)=>{const dx=b.x-a.x,dy=b.y-a.y,t=Math.max(0,Math.min(1,((p.x-a.x)*dx+(p.y-a.y)*dy)/(dx*dx+dy*dy)));return Math.hypot(p.x-a.x-t*dx,p.y-a.y-t*dy)}
+ for(let n=0;n<60;n++){
+  const w=v=>Math.sin(n*12.9898+v*78.233)*1.5,corners=[{x:1+w(1),y:1+w(2)},{x:16+w(3),y:1+w(4)},{x:16+w(5),y:17+w(6)},{x:1+w(7),y:17+w(8)}],mix=(a,b,t)=>({x:a.x+(b.x-a.x)*t,y:a.y+(b.y-a.y)*t})
+  const left=mix(corners[3],corners[0],.37),right=mix(corners[1],corners[2],.61),ll=p=>frameToLngLat(config,p)
+  const face=(id,ring)=>({...finding,id,user_made:true,ring:ring.map(ll)}),roof={...finding,id:'roof',kind:'roof',ring:corners.map(ll)}
+  const out=applyFindings(config,[],[roof,face('a',[corners[0],corners[1],right,left]),face('b',[left,right,corners[2],corners[3]])]).config
+  assert.equal(out.roof_faces.length,2)
+  for(const f of out.roof_faces){let on=0;for(const p of f.polygon)on+=Math.min(...out.roof_polygon.map((a,i)=>edge(p,a,out.roof_polygon[(i+1)%4])))<1e-4;assert.equal(on,4)}
+ }
 })

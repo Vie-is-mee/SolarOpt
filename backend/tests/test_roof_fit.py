@@ -81,6 +81,14 @@ def test_hand_drawn_ends_near_the_eave_still_split_the_roof(line):
     check_surface(RECT,faces)
     assert len(faces)==2
 
+def test_fold_keeps_splitting_while_a_corner_is_dragged():
+    for seed in range(200):
+        rng=random.Random(seed); dx,dy=rng.uniform(-3,3),rng.uniform(-3,3); t,u=rng.uniform(.2,.8),rng.uniform(.2,.8)
+        outline=[(0,0),(18+dx,dy),(18,-19),(0,-19)]
+        ends=[((18+dx)*(1-t)+18*t,dy*(1-t)-19*t),(0,-19*u)]
+        faces=folds_to_faces(outline,[ends],tilt_deg=30)
+        check_surface(outline,faces); assert len(faces)==2
+
 @pytest.mark.parametrize('outline,kind,params',[(RECT,'hip',{}),(CONCAVE,'gable',{}),(RECT,'sawtooth',{'count':2})])
 def test_multiple_assumed_folds_rebuild_the_original_surface(outline,kind,params):
     original=fit_shape(outline,kind,tilt_deg=23,params=params)

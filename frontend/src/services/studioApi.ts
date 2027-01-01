@@ -16,7 +16,7 @@ async function request<T>(path:string,body?:unknown,signal?:AbortSignal,waitMs=1
   if(response.status===401&&typeof window!=='undefined')window.dispatchEvent(new CustomEvent('solaropt-auth-required',{detail:identity}))
   // Quota: 402 opens the plan dialog; billable calls refresh the usage meter.
   if(typeof window!=='undefined'){if(response.status===402)window.dispatchEvent(new Event('solaropt-quota'));else if(response.ok&&/^\/api\/(design\/(generate|repair|robust-audit)|vision\/analyze|advisor\/propose)/.test(path))window.dispatchEvent(new Event('solaropt-usage'))}
-  if(!response.ok){let detail='';try{const data=await response.json();detail=typeof data.detail==='string'?data.detail:JSON.stringify(data.detail)}catch{}throw Object.assign(new Error(detail||`Yêu cầu chưa thành công (${response.status}).`),{status:response.status})}
+  if(!response.ok){let detail='';try{const data=await response.json();detail=typeof data.detail==='string'?data.detail:(data.detail as {type:string;msg:string;loc:unknown[]}[]).map(d=>d.type==='value_error'?d.msg.replace(/^Value error, /,''):`Giá trị chưa hợp lệ: ${d.loc.slice(1).join('.')}`).join(' ')}catch{}throw Object.assign(new Error(detail||`Yêu cầu chưa thành công (${response.status}).`),{status:response.status})}
   return response.json()
 }
 export const studioApi={

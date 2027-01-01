@@ -134,11 +134,12 @@ def folds_to_faces(outline, lines, slopes=None, tilt_deg=None):
         try: segment=LineString([_xy(p) for p in line])
         except (TypeError,ValueError): raise ValueError('Đường nóc cần hai tọa độ phẳng hợp lệ.') from None
         if not segment.is_valid or segment.length<.05: raise ValueError('Đường nóc quá ngắn hoặc không hợp lệ.')
-        # An end a hand's width from the eave is meant to touch it: push it through, the outline cuts it.
+        # An end a hand's width from the eave is meant to touch it: push it through and leave it
+        # long, because a line cut exactly at the eave can miss it by a rounding error.
         a,b=map(np.asarray,segment.coords); out=(b-a)/segment.length*.3
         if poly.exterior.distance(Point(a))<.15: a=a-out
         if poly.exterior.distance(Point(b))<.15: b=b+out
-        segments.append(LineString([a,b]).intersection(poly))
+        segments.append(LineString([a,b]))
     if not segments: return fit_shape(outline,'flat')
     cells=[p for p in polygonize(unary_union([poly.boundary,*segments])) if poly.covers(p.representative_point())]
     if len(cells)<2: raise ValueError('Đường nóc phải chia biên mái thành ít nhất hai mặt; hãy kéo hai đầu chạm biên mái.')

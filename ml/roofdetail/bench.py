@@ -80,7 +80,8 @@ def score_planes(truth, predicted):
 
 def score_objects(truth, predicted, roof_area, known=None):
     """Unknown ground is removed before detection matching and false-alarm counting."""
-    a, b = [_polygon(p) for p in truth], [_polygon(p) for p in predicted]
+    a = [p for item in truth if (p := _polygon(item)).area >= .3]
+    b = [_polygon(p) for p in predicted]
     if known is not None:
         a = [p.intersection(known) for p in a]
         b = [p.intersection(known) for p in b]
@@ -95,7 +96,8 @@ def score_objects(truth, predicted, roof_area, known=None):
     return dict(_ratios(len(matches), len(a), len(b)), true=len(a), predicted=len(b), tp=len(matches),
                 roof_area=roof_area, false_alarms=len(b) - len(matches),
                 false_per_100m2=100 * (len(b) - len(matches)) / roof_area if roof_area else 0.,
-                size_true=totals, size_found=hits, recall_by_size=[h / t if t else None for h, t in zip(hits, totals)])
+                size_true=totals, size_found=hits, recall_by_size=[h / t if t else None for h, t in zip(hits, totals)],
+                at_least_1m2=dict(true=sum(p.area >= 1 for p in a), tp=sum(a[i].area >= 1 for i in found)))
 
 
 def _components(mask, gsd=GSD):
@@ -118,6 +120,9 @@ def _sum(rows, objects=False):
     out.update(_ratios(out['tp'], out['true'], out['predicted']))
     if objects:
         out['false_per_100m2'] = 100 * out['false_alarms'] / out['roof_area'] if out['roof_area'] else 0.
+        out['at_least_1m2'] = {k: sum(r.get('at_least_1m2', {}).get(k, 0) for r in rows) for k in ('true', 'tp')}
+        large = out['at_least_1m2']
+        large['recall'] = large['tp'] / large['true'] if large['true'] else None
         out['size_true'] = [sum(r['size_true'][k] for r in rows) for k in range(3)]
         out['size_found'] = [sum(r['size_found'][k] for r in rows) for k in range(3)]
         out['recall_by_size'] = [h / t if t else None for h, t in zip(out['size_found'], out['size_true'])]
@@ -315,6 +320,39 @@ def _old_alignment(area, path):
     return alignment(module.make(area))
 
 
+def _network_objects(image, width_m, outline, source, maps=None, *, threshold=None):
+    """Decode the instances used by each product reader, in image metres."""
+    from app.services import roof_detail, roof_sense
+    from app.services.roof_objects import from_maps
+    from shapely.affinity import rotate, scale
+    if source == 'roofsense':
+        maps = roof_sense.read_maps(image, width_m) if maps is None else maps
+        n = len(maps)
+        roof_px = scale(outline, n / width_m, n / width_m, origin=(0, 0))
+        instances = roof_sense._objects(maps, roof_px, n)
+        result = []
+        for o in instances:
+            x, y, w, h = (o[k] * width_m / 100 for k in ('x_pct', 'y_pct', 'width_pct', 'depth_pct'))
+            p = rotate(Polygon([(x, y), (x+w, y), (x+w, y+h), (x, y+h)]), -o['rotation_deg'])
+            result.append((p, o['confidence']))
+        return result
+    if maps is None:
+        model = roof_detail.MODEL
+        try:
+            roof_detail.MODEL = Path(source)
+            output = roof_detail.read_maps(image, width_m, outline)
+        finally:
+            roof_detail.MODEL = model
+        if output is None:
+            raise RuntimeError('Requested object model is missing; no substitute scores produced.')
+        maps, origin = output
+    else:
+        origin = np.zeros(2)
+    instances = from_maps(maps, origin, outline, width_m, **({} if threshold is None else dict(threshold=threshold)))
+    return [(Polygon([(p['x'] * width_m / 100, p['y'] * width_m / 100) for p in o['polygon']]),
+             o['decision_score']) for o in instances]
+
+
 def _object_score(data, h, source):
     from app.services.roof_sense import read_maps
     from app.services.roof_objects import find_objects
@@ -330,9 +368,8 @@ def _object_score(data, h, source):
         detected = find_objects(image, side * GSD, roof)['objects']
         objects = [Polygon([((p['x'] / 100 * side + ox) * GSD, (p['y'] / 100 * side + oy) * GSD) for p in o['ring']]) for o in detected]
     else:
-        maps = read_maps(image, side_m) if source == 'roofsense' else _detail_maps(image, source)
-        prob = cv2.resize(maps[..., 2 if source == 'roofsense' else 5], (side, side))
-        objects = [translate(p, ox * GSD, oy * GSD) for p in _components(prob > .5)]
+        outline = affine_transform(h['polygon'], [GSD, 0, 0, GSD, -ox*GSD, -oy*GSD])
+        objects = [translate(p, ox*GSD, oy*GSD) for p, _ in _network_objects(image, side_m, outline, source)]
     return score_objects(real, objects, float(valid.sum()) * GSD**2, known)
 
 
@@ -452,8 +489,141 @@ def run(args):
     return result
 
 
+def object_audit(cache, out, labels_path):
+    """Frozen scores on cached Dutch dev roofs; picture labels only affect reporting."""
+    import hashlib
+    from shapely import wkt
+    out = Path(out); out.mkdir(parents=True, exist_ok=True)
+    labels = {}
+    if Path(labels_path).is_file():
+        entries = json.loads(Path(labels_path).read_text(encoding='utf-8'))
+        labels = {e['id']: e['verdict'] for e in entries}
+        if len(labels) != len(entries) or any(v not in ('real', 'not real', 'unclear') for v in labels.values()):
+            raise ValueError('Picture labels need unique ids and real / not real / unclear verdicts.')
+    native = out.parent / 'old_instances.json'
+    old = json.loads(native.read_text(encoding='utf-8')) if native.is_file() else {}
+    records, roofs = [], []
+    for path in sorted(Path(cache).glob('*_object.npz')):
+        with np.load(path) as d:
+            image, maps, width = d['image'], d['maps'], float(d['width'])
+            outline, known = wkt.loads(str(d['outline'])), wkt.loads(str(d['known']))
+            truth = [wkt.loads(str(p)) for p in d['truth']]
+            if path.stem not in old:
+                old[path.stem] = [(p.wkt, score) for p, score in _network_objects(image, width, outline, 'roofsense')]
+                native.write_text(json.dumps(old), encoding='utf-8')
+            roof = dict(name=path.stem, truth=truth, known=known, area=float(d['roof_area']), objects={})
+            sources = dict(old=[(wkt.loads(p), score) for p, score in old[path.stem]],
+                           new=_network_objects(image, width, outline, 'cached', maps, threshold=0.))
+            for source, candidates in sources.items():
+                roof['objects'][source] = []
+                assessed = [(p.intersection(known), score) for p, score in candidates]
+                assessed = [(p, score) for p, score in assessed if not p.is_empty and p.area > 0]
+                eligible = [t.intersection(known) for t in truth if t.area >= .3]
+                matched = {j for _, j, _ in _matches(eligible, [p for p, _ in assessed], .3, True)}
+                for j, (shape, score) in enumerate(assessed):
+                    ident = source + ':' + path.stem + ':' + hashlib.sha256(shape.wkb).hexdigest()[:12]
+                    roof['objects'][source].append((shape, score, ident))
+                    if j not in matched:
+                        records.append(dict(id=ident, roof=path.stem, network=source, score=score, polygon=shape.wkt,
+                                            index=len(records), verdict=labels.get(ident)))
+            roofs.append(roof)
+            print(path.stem, len(records), 'unmatched so far', flush=True)
+    if not roofs:
+        raise RuntimeError('No cached development roofs; no success report written.')
+    # Review a candidate once across every threshold, with score and network hidden.
+    for page in range(math.ceil(len(records) / 16)):
+        tiles = []
+        for row in records[page*16:(page+1)*16]:
+            with np.load(Path(cache) / (row['roof'] + '.npz')) as d:
+                image = d['image']; shape = wkt.loads(row['polygon'])
+            cx, cy = np.asarray(shape.centroid.coords[0]) / GSD
+            radius = max(24, math.ceil(max(shape.bounds[2]-shape.bounds[0], shape.bounds[3]-shape.bounds[1]) / GSD / 2 + 8))
+            x, y = round(cx)-radius, round(cy)-radius
+            crop = cv2.resize(_crop(image, x, y, radius*2), (160, 160), interpolation=cv2.INTER_CUBIC)
+            marked = crop.copy()
+            for part in _parts(shape):
+                ring = ((np.asarray(part.exterior.coords)/GSD - (x, y)) * 160/(radius*2)).astype(np.int32)
+                cv2.polylines(marked, [ring], True, (0, 255, 255), 1)
+            tile = np.hstack((crop, marked))
+            cv2.putText(tile, str(row['index']), (4, 17), 0, .6, (255, 255, 255), 2)
+            tiles.append(tile)
+        tiles += [np.zeros((160, 320, 3), np.uint8)] * (16-len(tiles))
+        cv2.imwrite(str(out / f'objects_{page:02d}.jpg'), np.vstack([np.hstack(tiles[i:i+4]) for i in range(0, 16, 4)]))
+    (out / 'detections.json').write_text(json.dumps(records, indent=2), encoding='utf-8')
+    report = dict(region='Dutch development roofs, not measured accuracy in Vietnam', houses=len(roofs),
+                  protocol='Same cached roof crops for both product instance readers. New maps are cached single-view maps; old maps use production half-turn averaging. No thresholds fitted to picture labels.',
+                  size_rule='Laser truth >=0.3 m2; >=1 m2 recall separately. Unknown areas excluded. Unclear counts as not real.',
+                  unmatched=len(records), unlabelled=sum(r['verdict'] is None for r in records), networks={})
+    for source in ('old', 'new'):
+        thresholds = sorted({0., .3, .4, .5, .55, .6, .65, .7, .72, .75, .8, .85, .9, .95, 1., 1.001} |
+                            {score for r in roofs for _, score, _ in r['objects'][source]})
+        curve = []
+        for threshold in thresholds:
+            rows, verified, missing = [], 0, 0
+            for roof in roofs:
+                selected = [(p, ident) for p, score, ident in roof['objects'][source] if score >= threshold]
+                truth = [p.intersection(roof['known']) for p in roof['truth'] if p.area >= .3]
+                truth = [p for p in truth if p.area > 0]
+                matched = {j for _, j, _ in _matches(truth, [p for p, _ in selected], .3, True)}
+                for j, (_, ident) in enumerate(selected):
+                    if j not in matched:
+                        verified += labels.get(ident) == 'real'
+                        missing += ident not in labels
+                rows.append(score_objects(roof['truth'], [p for p, _ in selected], roof['area'], roof['known']))
+            total = _sum(rows, True)
+            total.update(threshold=threshold, picture_real=verified, unlabelled=missing,
+                         reviewed_precision=(total['tp']+verified)/total['predicted'] if total['predicted'] else None,
+                         reviewed_false=total['false_alarms']-verified)
+            curve.append(total)
+        report['networks'][source] = dict(default_threshold=.5 if source == 'old' else .72, curve=curve)
+    (out / 'metrics.json').write_text(json.dumps(report, indent=2, allow_nan=False), encoding='utf-8')
+    print(json.dumps({k: report[k] for k in ('houses', 'unmatched', 'unlabelled')}), flush=True)
+    return report
+
+
+def profile_roof(path, model):
+    """Measure one serving sequence, keeping old maps alive as read_picture does."""
+    import threading
+    import psutil
+    from shapely import wkt
+    from app.services import roof_detail, roof_sense
+    from app.services.roof_objects import from_maps
+    process = psutil.Process(); peak = [process.memory_info().rss]; stop = threading.Event()
+    def sample():
+        while not stop.wait(.005):
+            peak[0] = max(peak[0], process.memory_info().rss)
+    with np.load(path) as d:
+        image, width, outline = d['image'], float(d['width']), wkt.loads(str(d['outline']))
+    roof_detail.MODEL = Path(model)
+    baseline = process.memory_info().rss
+    thread = threading.Thread(target=sample, daemon=True); thread.start()
+    try:
+        start = time.perf_counter()
+        old = roof_sense.read_maps(image, width)
+        first = time.perf_counter()
+        new, origin = roof_detail.read_maps(image, width, outline)
+        objects = from_maps(new, origin, outline, width)
+        end = time.perf_counter()
+        peak[0] = max(peak[0], process.memory_info().rss)
+    finally:
+        stop.set(); thread.join()
+    memory = process.memory_info()
+    peak_bytes = max(peak[0], getattr(memory, 'peak_wset', 0))
+    report = dict(roof=str(path), old_seconds=first-start, new_and_objects_seconds=end-first,
+                  total_seconds=end-start, baseline_mib=baseline/2**20, peak_mib=peak_bytes/2**20,
+                  budget_mib=512, within_512mib=peak_bytes <= 512*2**20,
+                  input_width_m=width, old_shape=list(old.shape), new_shape=list(new.shape), objects=len(objects),
+                  method='Fresh process; OpenCV one thread; 5 ms RSS sampling plus Windows peak working set where available. Includes Python, imports, both maps and sequential inference. One roof, not a worst-case or concurrency guarantee.')
+    print(json.dumps(report), flush=True)
+    return report
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--object-cache', help='Audit cached *_object.npz development roofs only')
+    parser.add_argument('--review-labels', default='var/review/labels.json')
+    parser.add_argument('--profile-roof')
+    parser.add_argument('--object-model', default='var/model/roofdetail.onnx')
     parser.add_argument('--planes', choices=('old', 'new'), default='new')
     parser.add_argument('--slopes', default='laser')
     parser.add_argument('--objects', default='contrast')
@@ -464,6 +634,11 @@ def main():
     parser.add_argument('--before', help='saved legacy labels.py for --compare alignment')
     parser.add_argument('--all', action='store_true')
     args = parser.parse_args()
+    cv2.setNumThreads(1)
+    if args.profile_roof:
+        return profile_roof(args.profile_roof, args.object_model)
+    if args.object_cache:
+        return object_audit(args.object_cache, args.out, args.review_labels)
     if args.count < 1:
         parser.error('--count must be positive')
     if args.compare:

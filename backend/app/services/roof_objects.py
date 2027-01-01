@@ -136,6 +136,43 @@ def find_objects(image: np.ndarray, width_m: float, roof: list[dict], latitude: 
     return {"objects": objects[:30], "notes": ["Chưa biết góc nắng để ước tính chiều cao."] if objects else []}
 
 
+def _merge_fragments(labels, rim, gsd):
+    """Join nearby incomplete pieces only when they still make one compact body."""
+    ids = [int(i) for i in np.unique(labels) if i]
+    kernel = np.ones((3, 3), np.uint8)
+    def profile(core):
+        yy, xx = np.nonzero(core)
+        rect = cv2.minAreaRect(np.c_[xx, yy].astype(np.float32))
+        sides = np.asarray(rect[1]) + 1
+        fill = core.sum() / np.prod(sides)
+        inner = cv2.erode(core.astype(np.uint8), kernel).astype(bool)
+        boundary = core & ~inner
+        closed = inner.any() and np.mean(rim[boundary] >= .6) >= .75 and rim[inner].mean() < .3
+        round_body = max(sides) / min(sides) <= 1.3 and fill >= .7
+        return sides, fill, closed, round_body
+    for pos, i in enumerate(ids):
+        if not (labels == i).any():
+            continue
+        for j in ids[pos+1:]:
+            a, b = labels == i, labels == j
+            if not b.any() or not np.any(cv2.dilate(a.astype(np.uint8), np.ones((5, 5), np.uint8)) & b):
+                continue
+            # Complete neighbouring rims and two round tops are evidence of separate tanks.
+            sa, fa, ca, ra = profile(a); sb, fb, cb, rb = profile(b)
+            if (ca and cb) or (ra and rb and min(a.sum(), b.sum()) >= .5 * max(a.sum(), b.sum())):
+                continue
+            distance = cv2.distanceTransform((~a).astype(np.uint8), cv2.DIST_L2, cv2.DIST_MASK_PRECISE)
+            if (float(distance[b].min()) - 1) * gsd >= .3 - 1e-6:
+                continue
+            joined = cv2.morphologyEx((a | b).astype(np.uint8), cv2.MORPH_CLOSE, kernel).astype(bool)
+            sides, fill, _, _ = profile(joined)
+            if max(sides) > 4 * min(sides) or fill < .72 or cv2.connectedComponents(joined.astype(np.uint8))[0] != 2:
+                continue
+            # Fill only the small bridge; a third object's pixels keep their owner.
+            labels[(joined & ((labels == 0) | a | b))] = i
+    return labels
+
+
 def from_maps(maps, origin, outline, width_m, *, threshold=.72):
     """Read calibrated probabilities; rim-separated instances keep their measured outline."""
     from scipy.ndimage import distance_transform_edt
@@ -164,6 +201,7 @@ def from_maps(maps, origin, outline, width_m, *, threshold=.72):
         return []
     _, nearest = distance_transform_edt(labels == 0, return_indices=True)
     labels = np.where(body, labels[tuple(nearest)], 0)
+    labels = _merge_fragments(labels, maps[..., spec.RIM], spec.GSD)
     distance = cv2.distanceTransform(mask.astype(np.uint8), cv2.DIST_L2, 3) * spec.GSD
     hazard = np.maximum(maps[..., spec.FOLD], maps[..., spec.STEP])
     mapping = {spec.TANK: ('tank', 'Bồn nước', 1.6), spec.SOLAR_PANEL: ('other', 'Tấm pin mặt trời', .1),

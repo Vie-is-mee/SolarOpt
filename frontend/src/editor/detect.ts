@@ -7,10 +7,10 @@ import {carryObstacles,centreOf,frameFromRing,frameToLngLat,fromEN,lngLatToFrame
 import type {LngLat} from './geo'
 import type {Building,RoofThing} from './mapImagery'
 import {besideRoof,lngLatToPct,pctToLngLat,readObjects,squareFrame,treeTop,unsureSides} from './readPlace'
-import type {Reading,FittedFace,RoofFitKind} from './readPlace'
+import type {Reading,FittedFace,RoofFitKind,RoofFitOptions} from './readPlace'
 
 export type FindingKind='roof'|'face'|'object'|'tree'|'house'
-export type Finding={fit_lines?:LngLat[][];fit_tilt?:number;user_made?:boolean;roof_kind?:Reading['roof_kind'];face_count?:number;id:string;kind:FindingKind;label:string;ring:LngLat[];height_m:number|null;height_from:'model'|'shadow'|'map'|'guess';score:number;picked:boolean;tilt_deg?:number;downhill_deg?:number;diameter_m?:number;kind_guess?:string;/** Sides the picture shows poorly, as pairs of corners. */unsure?:[LngLat,LngLat][]}
+export type Finding={fit_options?:RoofFitOptions;fit_manual?:boolean;fit_lines?:LngLat[][];fit_tilt?:number;user_made?:boolean;roof_kind?:Reading['roof_kind'];face_count?:number;id:string;kind:FindingKind;label:string;ring:LngLat[];height_m:number|null;height_from:'model'|'shadow'|'map'|'guess';score:number;picked:boolean;tilt_deg?:number;downhill_deg?:number;diameter_m?:number;kind_guess?:string;/** Sides the picture shows poorly, as pairs of corners. */unsure?:[LngLat,LngLat][]}
 export type Wanted={roof:boolean;objects:boolean;trees:boolean;houses:boolean}
 
 const r1=(v:number)=>Math.round(v*10)/10
@@ -198,6 +198,24 @@ function faceFits(face:Point[],roof:Point[]):boolean{
  return face.every((a,i)=>{if(!contains(a))return false;const b=face[(i+1)%face.length],r=sub(b,a),cuts=[0,1];roof.forEach((c,j)=>{const s=sub(roof[(j+1)%roof.length],c),den=cross(r,s);if(Math.abs(den)<1e-10)return;const q=sub(c,a),t=cross(q,s)/den,u=cross(q,r)/den;if(t>0&&t<1&&u>=0&&u<=1)cuts.push(t)});cuts.sort((x,y)=>x-y);return cuts.slice(1).every((t,j)=>contains({x:a.x+r.x*(t+cuts[j])/2,y:a.y+r.y*(t+cuts[j])/2}))})
 }
 
+export function followFindingOutline(before:LngLat[],after:LngLat[],lines:LngLat[][]):LngLat[][]{
+ if(before.length<3||after.length<3)return lines
+ const origin=before[0],old=before.map(p=>toEN(origin,p)),next=after.map(p=>toEN(origin,p))
+ const project=(p:Point,ring:Point[])=>{let best={distance:Infinity,index:0,t:0,point:p};ring.forEach((a,i)=>{const b=ring[(i+1)%ring.length],dx=b.x-a.x,dy=b.y-a.y,t=clamp(((p.x-a.x)*dx+(p.y-a.y)*dy)/(dx*dx+dy*dy||1),0,1),point={x:a.x+t*dx,y:a.y+t*dy},distance=Math.hypot(p.x-point.x,p.y-point.y);if(distance<best.distance)best={distance,index:i,t,point}});return best}
+ return lines.map(line=>line.map(q=>{const p=toEN(origin,q),at=project(p,old);if(at.distance>.15)return q
+  if(old.length!==next.length)return fromEN(origin,project(p,next).point)
+  const a=next[at.index],b=next[(at.index+1)%next.length];return fromEN(origin,{x:a.x+(b.x-a.x)*at.t,y:a.y+(b.y-a.y)*at.t})}))
+}
+
+/** The outline is stored rounded, so a face corner that belongs on it is put back on it: the server allows 1 mm. */
+function ontoOutline(p:Point,roof:Point[]):Point{
+ let best=.03,out=p
+ for(const q of roof)if(Math.hypot(p.x-q.x,p.y-q.y)<best){best=Math.hypot(p.x-q.x,p.y-q.y);out=q}
+ if(out!==p)return out
+ roof.forEach((a,i)=>{const b=roof[(i+1)%roof.length],dx=b.x-a.x,dy=b.y-a.y,t=clamp(((p.x-a.x)*dx+(p.y-a.y)*dy)/(dx*dx+dy*dy||1),0,1),q={x:a.x+t*dx,y:a.y+t*dy},d=Math.hypot(p.x-q.x,p.y-q.y);if(d<best){best=d;out=q}})
+ return {x:Math.round(out.x*1e5)/1e5,y:Math.round(out.y*1e5)/1e5}
+}
+
 export function findingFolds(list:Finding[]):LngLat[][]{
  const faces=list.filter(f=>f.kind==='face'),lines:LngLat[][]=[],near=(a:LngLat,b:LngLat)=>distM(a,b)<.03
  faces.forEach((face,i)=>face.ring.forEach((a,k)=>{const b=face.ring[(k+1)%face.ring.length];if(faces.slice(0,i).some(other=>other.ring.some((p,n)=>{const q=other.ring[(n+1)%other.ring.length];return near(a,p)&&near(b,q)||near(a,q)&&near(b,p)}))&&!lines.some(([p,q])=>near(a,p)&&near(b,q)||near(a,q)&&near(b,p)))lines.push([a,b])}))
@@ -243,7 +261,7 @@ export function applyFindings(config:Config,obstacles:Obstacle[],findings:Findin
  const hasManual=nextConfig.roof_faces.some(face=>!face.id.startsWith('detected:'))
  for(const f of picked){
   if(f.kind!=='face'||f.ring.length<3||hasManual)continue
-  const poly=f.ring.map(p=>lngLatToFrame(nextConfig,p)).map(p=>({x:r3(clamp(p.x,0,nextConfig.roof_width_m)),y:r3(clamp(p.y,0,nextConfig.roof_height_m))}))
+  const poly=f.ring.map(p=>lngLatToFrame(nextConfig,p)).map(p=>({x:r3(clamp(p.x,0,nextConfig.roof_width_m)),y:r3(clamp(p.y,0,nextConfig.roof_height_m))})).map(p=>nextConfig.roof_polygon.length>=3?ontoOutline(p,nextConfig.roof_polygon):p)
   if(ringArea(poly)<.5||nextConfig.roof_polygon.length>=3&&!faceFits(poly,nextConfig.roof_polygon))continue
   const face:RoofFace={
    id:(f.user_made?'':'detected:')+crypto.randomUUID(),
