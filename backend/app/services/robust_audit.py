@@ -261,5 +261,6 @@ def run_robust_audit(req: DesignRequest, *, time_limit_s: float = 2.5, seed: int
         caveats=[
             "Phân tích độ bền sơ bộ (DRAFT_RESEARCH); các kịch bản nhiễu là biên kỹ thuật tổng hợp, không phải phân phối xác suất đo đạc thực địa.",
             "Không thay thế kiểm định kết cấu mái, PCCC, an toàn điện chi tiết hoặc cam kết sản lượng điện thực tế.",
+            *(["Đã hết thời gian giải trước khi chứng minh tối ưu; kết quả là bố trí hợp lệ tốt nhất đã tìm được."] if any('Time limit' in note for note in (*r0.notes, *r2.notes)) else []),
         ],
     )

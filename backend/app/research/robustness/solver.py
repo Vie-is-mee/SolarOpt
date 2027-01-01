@@ -185,7 +185,7 @@ def evaluate_fixed_layout_across_scenarios(
 
 def _configure_solver(time_limit_s: float, threads: int, seed: int) -> cp_model.CpSolver:
     solver = cp_model.CpSolver()
-    solver.parameters.max_time_in_seconds = max(0.05, float(time_limit_s))
+    solver.parameters.max_time_in_seconds = max(0.000001, float(time_limit_s))
     solver.parameters.num_search_workers = max(1, int(threads))
     solver.parameters.random_seed = int(seed)
     return solver
@@ -245,6 +245,26 @@ def _status_name(status_code: int) -> str:
     }.get(status_code, f"STATUS_{status_code}")
 
 
+def _greedy_start(elig, edges, scenarios, *, max_panels=None, min_panels=0):
+    """Keep a feasible incumbent even when presolve consumes the entire solver budget."""
+    neighbours = {i: set() for i in elig}
+    for u, v in edges:
+        neighbours[u].add(v)
+        neighbours[v].add(u)
+    blocked, chosen = set(), set()
+    costs = [0] * len(scenarios)
+    for i in sorted(elig, key=lambda i: (-min(s.energy_centi_kwh[i] for s in scenarios), i)):
+        if i in blocked or (max_panels is not None and len(chosen) >= max_panels):
+            continue
+        if any(costs[k] + s.cost_vnd[i] > s.budget_vnd for k, s in enumerate(scenarios)):
+            continue
+        chosen.add(i)
+        blocked.update(neighbours[i])
+        for k, s in enumerate(scenarios):
+            costs[k] += s.cost_vnd[i]
+    return {i: int(i in chosen) for i in elig} if len(chosen) >= min_panels else None
+
+
 def solve_r0_nominal(
     universe: CandidateUniverse,
     coeffs: ScenarioCoefficients,
@@ -257,7 +277,7 @@ def solve_r0_nominal(
     """R0: Standard nominal CP-SAT on nominal scenario only (unaware of other scenarios)."""
     t0 = perf_counter_ns()
     nom = coeffs.per_scenario[coeffs.nominal_index]
-    model, elig, x, _ = _build_hard_model(universe, [nom], max_panels=max_panels)
+    model, elig, x, edges = _build_hard_model(universe, [nom], max_panels=max_panels)
     if not elig:
         return RobustSolveResult(
             "R0_nominal", "EMPTY_FEASIBLE", "NOMINAL_UNIVERSE", (), 0, 0, 0, 0,
@@ -265,20 +285,27 @@ def solve_r0_nominal(
         )
     nom_expr = sum(nom.energy_centi_kwh[i] * x[i] for i in elig)
     model.Maximize(nom_expr)
+    start = _greedy_start(elig, edges, [nom], max_panels=max_panels)
+    for i in elig:
+        model.AddHint(x[i], start[i])
     solver = _configure_solver(time_limit_s, threads, seed)
     st = solver.Solve(model)
-    if st not in (cp_model.OPTIMAL, cp_model.FEASIBLE):
+    if st not in (cp_model.OPTIMAL, cp_model.FEASIBLE, cp_model.UNKNOWN):
         return RobustSolveResult(
             "R0_nominal", _status_name(st), "NOMINAL_UNIVERSE", (), 0, 0, 0, 0,
             (perf_counter_ns() - t0) / 1e6, coeffs.scenario_set.scenario_set_sha, universe.universe_sha,
         )
-    chosen = tuple(sorted(universe.candidates[i].candidate_id for i in elig if solver.Value(x[i]) == 1))
+    vals = start if st == cp_model.UNKNOWN else {i: int(solver.Value(x[i])) for i in elig}
+    if sum(nom.energy_centi_kwh[i]*start[i] for i in elig) > sum(nom.energy_centi_kwh[i]*vals[i] for i in elig):
+        vals = start
+    chosen = tuple(sorted(universe.candidates[i].candidate_id for i in elig if vals[i] == 1))
     ev = evaluate_fixed_layout_across_scenarios("R0_nominal", chosen, universe, coeffs, max_panels=max_panels)
-    nom_cost = sum(nom.cost_vnd[i] for i in elig if solver.Value(x[i]) == 1)
+    nom_cost = sum(nom.cost_vnd[i] for i in elig if vals[i] == 1)
     return RobustSolveResult(
-        "R0_nominal", _status_name(st), "NOMINAL_UNIVERSE", chosen, len(chosen),
+        "R0_nominal", "FEASIBLE" if st == cp_model.UNKNOWN else _status_name(st), "NOMINAL_UNIVERSE", chosen, len(chosen),
         ev.worst_case_energy_centi_kwh, ev.nominal_energy_centi_kwh, nom_cost,
         (perf_counter_ns() - t0) / 1e6, coeffs.scenario_set.scenario_set_sha, universe.universe_sha,
+        notes=("Time limit reached before optimality was proven; returning a feasible layout.",) if st != cp_model.OPTIMAL else (),
     )
 
 
@@ -340,7 +367,7 @@ def solve_r2_robust_maxmin(
     """
     t0 = perf_counter_ns()
     nom = coeffs.per_scenario[coeffs.nominal_index]
-    model, elig, x, _ = _build_hard_model(universe, coeffs.per_scenario, max_panels=max_panels, min_panels=min_panels)
+    model, elig, x, edges = _build_hard_model(universe, coeffs.per_scenario, max_panels=max_panels, min_panels=min_panels)
     if not elig and min_panels == 0:
         return RobustSolveResult(
             "R2_robust_maxmin", "EMPTY_ROBUST", "ROBUST_MAXMIN_UNIVERSE", (), 0, 0, 0, 0,
@@ -357,27 +384,39 @@ def solve_r2_robust_maxmin(
 
     # Phase 1: maximize worst-case energy z
     model.Maximize(z)
-    p1_budget = max(0.1, time_limit_s * 0.55)
+    start = _greedy_start(elig, edges, coeffs.per_scenario, max_panels=max_panels, min_panels=min_panels)
+    if start is not None:
+        for i in elig:
+            model.AddHint(x[i], start[i])
+        model.AddHint(z, min(sum(s.energy_centi_kwh[i] * start[i] for i in elig) for s in coeffs.per_scenario))
+    p1_budget = time_limit_s * 0.55
     solver1 = _configure_solver(p1_budget, threads, seed)
     st1 = solver1.Solve(model)
-    if st1 not in (cp_model.OPTIMAL, cp_model.FEASIBLE):
+    if st1 not in (cp_model.OPTIMAL, cp_model.FEASIBLE) and not (st1 == cp_model.UNKNOWN and start is not None):
         return RobustSolveResult(
             "R2_robust_maxmin", "INFEASIBLE_ROBUST" if st1 == cp_model.INFEASIBLE else _status_name(st1),
             "ROBUST_MAXMIN_UNIVERSE", (), 0, 0, 0, 0,
             (perf_counter_ns() - t0) / 1e6, coeffs.scenario_set.scenario_set_sha, universe.universe_sha,
-            notes=("Hard constraints infeasible across design scenarios; never relaxed.",),
+            notes=("Hard constraints infeasible across design scenarios; never relaxed.",) if st1 == cp_model.INFEASIBLE else ("Time limit reached without finding a feasible layout.",),
         )
-    z_star = int(solver1.Value(z))
-    best_vals = {i: int(solver1.Value(x[i])) for i in elig}
-    final_status = _status_name(st1)
+    best_vals = start if st1 == cp_model.UNKNOWN else {i: int(solver1.Value(x[i])) for i in elig}
+    if start is not None:
+        def incumbent_rank(values):
+            return (min(sum(s.energy_centi_kwh[i]*values[i] for i in elig) for s in coeffs.per_scenario),
+                    sum(nom.energy_centi_kwh[i]*values[i] for i in elig))
+        if incumbent_rank(start) > incumbent_rank(best_vals): best_vals = start
+    z_star = min(sum(s.energy_centi_kwh[i] * best_vals[i] for i in elig) for s in coeffs.per_scenario)
+    final_status = "FEASIBLE"
 
     # Phase 2: fix z >= z_star, maximize nominal energy (warm-started from Phase 1)
     model.Add(z >= z_star)
     nom_expr = sum(nom.energy_centi_kwh[i] * x[i] for i in elig)
     model.Maximize(nom_expr)
+    model.ClearHints()
     for i in elig:
         model.AddHint(x[i], best_vals[i])
-    p2_budget = max(0.1, time_limit_s * 0.30)
+    model.AddHint(z, z_star)
+    p2_budget = time_limit_s * 0.30
     solver2 = _configure_solver(p2_budget, threads, seed)
     st2 = solver2.Solve(model)
     if st2 in (cp_model.OPTIMAL, cp_model.FEASIBLE):
@@ -391,13 +430,17 @@ def solve_r2_robust_maxmin(
         # Phase 3: minimize nominal cost at exact (z_star, nom_star)
         model.Add(nom_expr >= nom_star)
         model.Minimize(sum(nom.cost_vnd[i] * x[i] for i in elig))
+        model.ClearHints()
         for i in elig:
             model.AddHint(x[i], best_vals[i])
-        p3_budget = max(0.05, time_limit_s * 0.15)
+        model.AddHint(z, z_star)
+        p3_budget = time_limit_s * 0.15
         solver3 = _configure_solver(p3_budget, threads, seed)
         st3 = solver3.Solve(model)
         if st3 in (cp_model.OPTIMAL, cp_model.FEASIBLE):
             best_vals = {i: int(solver3.Value(x[i])) for i in elig}
+        if st3 != cp_model.OPTIMAL:
+            final_status = "FEASIBLE"
 
     chosen = tuple(sorted(universe.candidates[i].candidate_id for i in elig if best_vals[i] == 1))
     ev = evaluate_fixed_layout_across_scenarios("R2_robust_maxmin", chosen, universe, coeffs, max_panels=max_panels)
@@ -414,6 +457,7 @@ def solve_r2_robust_maxmin(
         (perf_counter_ns() - t0) / 1e6,
         coeffs.scenario_set.scenario_set_sha,
         universe.universe_sha,
+        notes=("Time limit reached before optimality was proven; returning a feasible layout.",) if final_status != "OPTIMAL" else (),
     )
 
 
