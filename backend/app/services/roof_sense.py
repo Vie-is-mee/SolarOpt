@@ -21,6 +21,7 @@ from shapely.affinity import translate
 from shapely.geometry import Polygon
 
 from app.schemas import NormalizedPoint, StrictModel
+from app.services.roof_clean import fit_clean
 from app.services.roof_planes import split_sense
 from app.services.roof_kind import roof_kind
 
@@ -367,6 +368,7 @@ def read_picture(image_bgr, req: ReadRequest, maps=read_maps) -> dict:
             points = np.stack([(xs + .5) * scale, -(ys + .5) * scale], 1)
             values = m[ys, xs]
             planes = split_sense(outline, points, values[:, 4:6] * (1, -1), values[:, 0], values[:, 6])
+            planes = fit_clean(outline, points, values[:, 4:6] * (1, -1), planes)
         result["roof_kind"] = roof_kind(planes, outline) if planes else None
         for shape, direction, tan, seat in planes:
             # A lone flat plane keeps the old answer's empty-face convention.

@@ -23,7 +23,7 @@ export function picture(points:LngLat[]){
  const f=squareFrame(centre,side)
  return {centre,side,pct:(p:LngLat)=>lngLatToPct(f,side,p),ll:(p:{x:number;y:number})=>pctToLngLat(f,side,p)}
 }
-async function request(layer:MapLayer,points:LngLat[],kind:'at'|'box'|'hint',plus:LngLat[]=[],minus:LngLat[]=[]){
+async function request(layer:MapLayer,points:LngLat[],kind:'at'|'box'|'hint',plus:LngLat[]=[],minus:LngLat[]=[],signal?:AbortSignal){
  try{
   const {centre,side,pct,ll}=picture(points)
   const ground=await captureGround(layer,centre,side,side,0,Math.min(1200,side*10))
@@ -32,7 +32,7 @@ async function request(layer:MapLayer,points:LngLat[],kind:'at'|'box'|'hint',plu
   if(kind==='hint')body.hint=points.map(pct)
   if(kind==='box'){const ps=points.map(pct),xs=ps.map(p=>p.x),ys=ps.map(p=>p.y)
    body.box=[{x:Math.min(...xs),y:Math.min(...ys)},{x:Math.max(...xs),y:Math.max(...ys)}]}
-  const r=await outlineAnywhere(body)
+  const r=await outlineAnywhere(body,signal)
   return r.ring&&r.ring.length>=3?{...r,ring:r.ring.map(ll)}:null
  }catch(e){if((e as Error)?.message===OFFLINE)throw e;return null}
 }
@@ -86,6 +86,6 @@ function crossed(r:XY[]){const side=(a:XY,b:XY,c:XY)=>Math.sign((b.x-a.x)*(c.y-a
  for(let i=0;i<n;i++)for(let j=i+2;j<n;j++){if(!i&&j===n-1)continue
   const a=r[i],b=r[i+1],c=r[j],d=r[(j+1)%n];if(side(a,b,c)!==side(a,b,d)&&side(c,d,a)!==side(c,d,b))return true}
  return false}
-export const outlineAt=(layer:MapLayer,p:LngLat,plus:LngLat[]=[],minus:LngLat[]=[])=>request(layer,[p],'at',plus,minus)
+export const outlineAt=(layer:MapLayer,p:LngLat,plus:LngLat[]=[],minus:LngLat[]=[],signal?:AbortSignal)=>request(layer,[p],'at',plus,minus,signal)
 export const outlineBox=(layer:MapLayer,box:LngLat[])=>request(layer,box,'box')
-export const snapRing=(layer:MapLayer,ring:LngLat[],plus:LngLat[]=[],minus:LngLat[]=[])=>request(layer,ring,'hint',plus,minus)
+export const snapRing=(layer:MapLayer,ring:LngLat[],plus:LngLat[]=[],minus:LngLat[]=[],signal?:AbortSignal)=>request(layer,ring,'hint',plus,minus,signal)

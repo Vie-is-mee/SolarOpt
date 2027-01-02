@@ -2,12 +2,13 @@
 import * as ort from 'onnxruntime-web/webgpu'
 import wasmUrl from 'onnxruntime-web/ort-wasm-simd-threaded.asyncify.wasm?url'
 import {cubicTile,packMasks} from './outlineTile'
+import {hasGPU} from './outlineGPU'
 import type {OutlineAnswer,OutlinePrompt} from './mapImagery'
 
 ort.env.wasm.numThreads=1
 ort.env.wasm.wasmPaths={wasm:new URL(wasmUrl,self.location.href).href}
 
-type Job={id:number;n:number;crop:[number,number,number];prompts:OutlinePrompt[]}&(
+type Job={id:number;n:number;crop:[number,number,number];prompts:OutlinePrompt[];gpu?:boolean}&(
  {bitmap:ImageBitmap;rgba?:never}|{bitmap?:never;rgba:Uint8ClampedArray|Uint8Array})
 const sizes={encoder:28_157_093,decoder:16_496_559},total=sizes.encoder+sizes.decoder
 const progress=(loaded:number)=>self.postMessage({status:{phase:'tai',loaded,total}})
@@ -42,15 +43,6 @@ async function model(part:keyof typeof sizes,offset:number){
  if(loaded!==reported)progress(offset+loaded)
  try{await cache?.put(url,new Response(data))}catch{}
  return data
-}
-
-async function hasGPU(){
- type Adapter={isFallbackAdapter?:boolean;info?:{isFallbackAdapter?:boolean}}
- try{
-  const gpu=(navigator as Navigator&{gpu?:{requestAdapter():Promise<Adapter|null>}}).gpu
-  const a=await gpu?.requestAdapter()
-  return !!a&&!a.isFallbackAdapter&&!a.info?.isFallbackAdapter
- }catch{return false}
 }
 
 let encoder:ort.InferenceSession|undefined,decoder:ort.InferenceSession|undefined,useGPU:boolean|undefined
@@ -123,6 +115,7 @@ function pixels({bitmap,rgba,n}:Job){
 }
 
 async function run(job:Job){
+ useGPU??=job.gpu
  const rgba=pixels(job),key=`${fingerprint(rgba)}:${job.n}:${job.crop}`
  const enc=encoder?undefined:await model('encoder',decoder?sizes.decoder:0)
  const dec=decoder?undefined:await model('decoder',sizes.encoder)

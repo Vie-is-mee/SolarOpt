@@ -35,9 +35,9 @@ export async function loadWithRetry<T>(ask:()=>Promise<T>,waits:number[]=[2000,5
 /** Works before the calculation server answers: the free satellite layer needs no key. */
 export const FALLBACK_MAP:MapConfig={keyed:false,geocoder:'photon',layers:[{id:'satellite',label:'Ảnh vệ tinh Esri',tiles:'https://services.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}?blankTile=false',maxzoom:19,attribution:'Esri, Maxar, Earthstar Geographics',dated:true}]}
 export const mapApi={
- outline:(body:OutlineBody)=>get<OutlineResult>('outline',{method:'POST',body:JSON.stringify(body),signal:AbortSignal.timeout(90_000)}),
- outlinePlan:(body:OutlineBody)=>get<OutlinePlan>('outline/plan',{method:'POST',body:JSON.stringify(body)}),
- outlineFinish:(body:OutlineBody&{answers:OutlineAnswer[]})=>get<OutlineResult>('outline/finish',{method:'POST',body:JSON.stringify(body),signal:AbortSignal.timeout(90_000)}),
+ outline:(body:OutlineBody,signal?:AbortSignal)=>get<OutlineResult>('outline',{method:'POST',body:JSON.stringify(body),signal:signal??AbortSignal.timeout(90_000)}),
+ outlinePlan:(body:OutlineBody,signal?:AbortSignal)=>get<OutlinePlan>('outline/plan',{method:'POST',body:JSON.stringify(body),signal}),
+ outlineFinish:(body:OutlineBody&{answers:OutlineAnswer[]},signal?:AbortSignal)=>get<OutlineResult>('outline/finish',{method:'POST',body:JSON.stringify(body),signal:signal??AbortSignal.timeout(90_000)}),
  outlines:(body:Picture&{houses:{id:string;ring:Point[]}[]})=>get<(OutlineResult&{id:string})[]>('outlines',{method:'POST',body:JSON.stringify(body),signal:AbortSignal.timeout(90_000)}),
  config:()=>get<MapConfig>('config'),
  search:(q:string,near:{latitude:number;longitude:number}|null,signal?:AbortSignal)=>get<{results:Place[]}>(`search?q=${encodeURIComponent(q)}${near?`&lat=${near.latitude}&lon=${near.longitude}`:''}`,{signal}).then(r=>r.results),

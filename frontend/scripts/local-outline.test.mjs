@@ -105,7 +105,7 @@ function setup(...steps){
   async outline(arg){calls.push('server');assert.deepEqual(arg,body);return remote}
  }
  const client=createLocalOutline({
-  api,available:()=>true,
+  api,available:()=>true,gpu:async()=>true,
   bitmap:async()=>({close(){}}),
   schedule(fn,ms){
    const t={fn,ms,active:true}
@@ -142,7 +142,7 @@ test('plan, transfer bitmap, ordered answers, progress and unsubscribe',async()=
  assert.equal(await s.run(),local)
  assert.deepEqual(s.calls,['plan','worker','finish'])
  const {job,transfer}=s.sent[0]
- assert.deepEqual(job,{id:1,n:640,crop:plan.crop,prompts:plan.prompts,bitmap:transfer[0]})
+ assert.deepEqual(job,{id:1,n:640,crop:plan.crop,prompts:plan.prompts,bitmap:transfer[0],gpu:true})
  assert.deepEqual(s.events,[{phase:'tai',loaded:8,total:12},{phase:'chay',loaded:12,total:12},{phase:'xong',loaded:12,total:12}])
  s.unsubscribe()
  assert.equal(await s.run(),local)
